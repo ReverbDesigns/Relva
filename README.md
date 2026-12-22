@@ -127,7 +127,7 @@ Also refused: using a value that may be missing, forgetting a case in a `match`,
 
 ## A short tour
 
-**All of it, or none of it.** `reject` undoes the whole `attempt`, including rows it added and deleted.
+**All of it, or none of it.** `reject` undoes the whole `attempt`, including rows it added and deleted. An `attempt` costs what it changes, however large the tables are.
 
 ```rust verdigris
 table Account { owner: text, cents: int }
@@ -273,27 +273,29 @@ cd verdigris-lang
 node bin/vg.js run examples/cities.vg
 node bin/vg.js build examples/maze.vg
 ./maze
-node bin/vg.js effects examples/undo.vg
 node bin/vg.js run examples/library/main.vg -- lend "Dune" Ada
+node bin/vg.js effects examples/library/main.vg
 ```
 
-`effects` shows what every function can touch, files included. You never write this down, and the compiler checks its promises against it:
+`effects` shows what every function can touch, and what its deletions take along. You never write this down, and the compiler checks its promises against it:
 
 ```
-pay(Account, Account, int)
-  changes  Account.cents
-  adds     Payment
+leave(text)
+  reads    Reader.name
+  deletes  Reader
+  empties  Book.reader
+  commits
 ```
 
 ## How far to trust it
 
-This is version 0.2, a prototype. Please don't build anything important on it yet.
+This is version 0.3, a prototype. Please don't build anything important on it yet. If you have 0.1 or 0.2, please update. Their compiler had [three bugs](CHANGELOG.md) that could change values in rows you kept, or read memory that was already freed, without any error.
 
 What has been checked:
 
 <!-- checks -->
-* 90 test programs run four ways each, one of them as native code under memory detectors, and 73 more must be refused.
-* 10,000 random programs printed 1,376,267 lines, and all of them matched a separate model of the rules.
+* 129 test programs run four ways each, one of them as native code under memory detectors, and 73 more must be refused.
+* 4,000 random programs printed 178,962 lines, and all of them matched a separate model of the rules.
 * Every code block on this page is run by the tests.
 <!-- /checks -->
 

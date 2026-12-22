@@ -44,6 +44,39 @@ Cat ["Bob"] Bob
 
 Ann needs her team, so she goes with it. She disappears from both lists of friends, and Bob no longer has a boss.
 
+A `?` decides whether something goes or stays, so it is worth seeing before you delete. `vg effects` shows it:
+
+```rust verdigris
+table Property { address: text key }
+table Lease { property: Property, tenant: text }
+table Receipt { lease: Lease?, paid: int }
+
+fn sell(p: Property) {
+  delete p
+  commit
+}
+
+let elm = new Property("12 Elm St")
+let ada = new Lease(elm, "Ada")
+new Receipt(ada, 1500)
+sell(elm)
+print(len(Lease), "leases,", len(Receipt), "receipt")
+```
+
+```text prints
+0 leases, 1 receipt
+```
+
+```text effects
+sell(Property)
+  deletes  Property
+  with it  Lease
+  empties  Receipt.lease
+  commits
+```
+
+A lease needs its property, so it goes too. A receipt may exist without a lease, so it stays. Had the field been `lease: Lease`, then `Receipt` would be listed under `with it`, and the record of the payment would be gone.
+
 After a `commit`, or a call that may commit, a link in a variable counts as possibly empty. `if let`, `??`, `?.` and `!` all deal with that.
 
 `commit` is refused where a row number could be in use: inside a loop over a table, inside `attempt` and `par`, and in the middle of an expression.
@@ -225,7 +258,7 @@ error: `save` writes a file, so it can't run inside `attempt`
 6. **Parallel loops** are accepted only if each turn changes nothing but its own row, reads no changing column of another row, and touches shared totals only with `+=`.
 7. **What can't be known early** stops the program with a clear message.
 
-This is an argument, not a mathematical proof. You also have to trust the compiler (about 2,700 dense lines of JavaScript), the runtime (about 550 lines of C), and `gcc` or your browser.
+This is an argument, not a mathematical proof. You also have to trust the compiler (about 2,900 dense lines of JavaScript), the runtime (about 570 lines of C), and `gcc` or your browser.
 
 ## What stops a running program
 
@@ -237,9 +270,11 @@ Not caught: rows you no longer need but never delete. They stay, as in a databas
 
 ## What it costs
 
-* **A `commit` looks at every link that could point at a deleted row**, in every table that can hold one. The cost depends on the amount of linked data, not on how many rows were deleted. Delete many rows and commit once, such as once per frame, per request or per batch.
+* **A `commit` looks at every link that could point at a deleted row**, in every table that can hold one. Deleting one row costs almost as much as deleting many, so delete many and commit once, such as once per frame, per request or per batch.
+* **Rows that go along are found in a few passes over the tables.** When that isn't enough, as with a long chain of rows that need each other, the program lists once who needs whom and follows the list. So the time depends on the number of rows, and hardly on how deep a chain is or in which order it is stored.
+* **An `attempt` costs what it changes.** Just before the first change to a cell, the program saves the 64 bytes around it, and `reject` puts them back. A list that changes is saved whole, except a list in a variable that the block only adds to. A loop that changes a whole table saves the whole column.
 * **Tables stay dense and in order.** Closing the gaps moves the rows after the first deleted one.
-* **Links are 32 bits**, so a table holds at most four billion rows.
+* **Links are 32 bits**, and a table holds at most two billion rows.
 * **Lists and text are copied when changed while shared.** A list with one owner is changed in place.
 
 What you get for it: links half the size of a pointer, no counting or checking when a link is followed, and fields laid out by how the program uses them.
@@ -258,4 +293,4 @@ What you get for it: links half the size of a pointer, no counting or checking w
 | `src/host.js`, `src/disk.js` | running WebAssembly, and its access to real files |
 | `bin/vg.js` | `run`, `build`, `check`, `effects`, `c`, with `--wasm`, `--checked` and `-o` |
 
-Tests: `node tests/run.mjs` runs every program in `tests/*.txt` as WebAssembly, with overflow checks, as native code, and as native code under memory detectors. `node tests/disk.mjs` tries real files, full disks and links. `node tests/fuzz.mjs 1 1000 50` makes a thousand random programs that create, link, change, delete, commit and roll back, compares their output with a separate model of the rules, and runs every fiftieth under the memory detectors too.
+Tests: `node tests/run.mjs` runs every program in `tests/*.txt` as WebAssembly, with overflow checks, as native code, and as native code under memory detectors. `node tests/disk.mjs` tries real files, full disks and links, and `node tests/cost.mjs` checks that costs follow the size of a change and not the size of the tables. `node tests/fuzz.mjs 1 1000 50` makes a thousand random programs and compares what they print with a separate model of the rules. There are four kinds, made in `tests/random`: tables with links, nested `attempt` blocks, values that are read and changed in the same statement, and loops over list positions, many of which have to stop at a bad index. Each one runs twice, the second time on a version of the runtime that overwrites freed memory and never uses it again. Every fiftieth of each kind also runs under the memory detectors.

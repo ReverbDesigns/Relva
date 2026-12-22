@@ -424,3 +424,15 @@ for i in 0..3 { print("item", i); print(xs[i]) }
 //> 20
 //> item 2
 //x index 2 is outside a list of length 2
+=== recursion without a value
+table Step { n: int }
+fn down(n: int) { new Step(n); if n > 0 { down(n - 1) } }
+fn even(n: int) { if n == 0 { print("even"); return }; odd(n - 1) }
+fn odd(n: int) { if n == 0 { print("odd") } else { even(n - 1) } }
+down(3)
+even(7)
+even(8)
+print([s.n for s in Step])
+//> odd
+//> even
+//> [3, 2, 1, 0]

@@ -1,0 +1,65 @@
+// Costs have to follow what a program changes, not how large its tables are. Each limit is many times what the work takes, and far below what it took before 0.3.
+import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
+import { compile, formatError } from '../src/verdigris.js'; import { instantiate } from '../src/host.js';
+const rt = new WebAssembly.Module(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../runtime/rt.wasm'))); let bad = 0, n = 0;
+// each program prints the milliseconds that count
+const CASES = [
+  ['delete a chain of 40,000 rows in the worst order', 60, 0, `
+table Root { n: int }
+enum Up { Top(r: Root), Under(n: Node) }
+table Node { up: Up }
+let root = new Root(0)
+for i in 0..40_000 { new Node(Top(root)) }
+let all = [n for n in Node]
+for i in 0..39_999 { all[i].up = Under(all[i + 1]) }
+delete root
+let t = clock()
+commit
+print((clock() - t) * 1000.0)
+assert(len(Node) == 0)`],
+  ['10,000 payments between a million accounts', 150, 0, `
+table Account { id: int key, cents: int, name: text = "someone" }
+table Payment { from_acct: Account, to_acct: Account, cents: int }
+for i in 0..1_000_000 { new Account(i, 100) }
+let a = Account[5]!
+attempt { a.cents += 0 }
+let t = clock()
+for i in 0..10_000 { attempt { let x = Account[i * 97]!; let y = Account[999_999 - i]!; x.cents -= 5; y.cents += 5; new Payment(x, y, 5); if i % 3 == 0 { reject } } }
+print((clock() - t) * 1000.0)
+assert(sum(a.cents for a in Account) == 100_000_000 and len(Payment) == 6666)`],
+  ['2,000 rejected rows in a table of a million keys', 60, 0, `
+table Word { spelling: int key, n: int }
+for i in 0..1_000_000 { new Word(i, i) }
+let t = clock()
+for i in 0..2_000 { attempt { new Word(2_000_000 + i, 0); reject } }
+print((clock() - t) * 1000.0)
+assert(len(Word) == 1_000_000 and Word[2_000_005] == none and Word[999_999]!.n == 999_999)`],
+  ['a list that grows by one in each of 100,000 attempts', 250, 0, `
+var log: [int] = []
+let t = clock()
+for i in 0..100_000 { attempt { log.push(i); if i % 2 == 0 { reject } } }
+print((clock() - t) * 1000.0)
+assert(log.len == 50_000)`],
+  ['200 commits with nothing left to do, after deletions that were rejected', 40, 0, `
+table Row { n: int }
+for i in 0..1_000_000 { new Row(i) }
+let all = [r for r in Row]
+let t = clock()
+for i in 0..200 { attempt { delete all[i]; reject }; commit }
+print((clock() - t) * 1000.0)
+assert(len(Row) == 1_000_000 and all[5].n == 5)`],
+  ['300,000 attempts inside one attempt, without piling up memory', 1500, 8, `
+table Row { n: int, t: text, xs: [int] }
+for i in 0..100 { new Row(0, "a", [1, 2, 3]) }
+let rows = [r for r in Row]
+let t = clock()
+attempt { for i in 0..300_000 { attempt { let r = rows[i % 100]; r.n += 1; r.t = "b"; r.xs[0] = i; if i % 7 < 3 { reject } } }; reject }
+print((clock() - t) * 1000.0)
+assert(all(r.n == 0 and r.t == "a" and r.xs == [1, 2, 3] for r in Row))`],
+];
+for (const [name, limit, mb, src] of CASES) {
+  const r = compile(src); if (!r.ok) { console.log(r.errors.map(e => formatError(src, e)).join('\n')); process.exit(1); }
+  let best = Infinity, mem = 0; for (let k = 0; k < 3 && best > limit; k++) { let out = ''; const p = instantiate(rt, r.bytes, r.data, { write: s => { out += s; } }); p.main(); best = Math.min(best, parseFloat(out)); mem = p.memory() / 2 ** 20; }
+  const ok = best <= limit && (!mb || mem <= mb); n++; if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${best.toFixed(1)} ms, at most ${limit}${mb ? `; ${mem.toFixed(0)} MB, at most ${mb}` : ''}`);
+}
+console.log(`${n - bad} of ${n} costs stay in proportion`); process.exit(bad ? 1 : 0);

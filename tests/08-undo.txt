@@ -1,0 +1,251 @@
+=== nested attempts, every combination
+table T { id: int key, n: int, t: text, xs: [int] }
+let a = new T(1, 0, "a", [])
+let b = new T(2, 0, "b", [])
+fn touch(x: T, k: int) { x.n += k; x.t += "{k}"; x.xs.push(k) }
+for outer in 0..2 {
+  for inner in 0..2 {
+    attempt {
+      touch(a, 1)
+      attempt {
+        touch(a, 2)
+        touch(b, 3)
+        let c = new T(10 + outer * 2 + inner, 5, "new", [1])
+        touch(c, 4)
+        if inner == 1 { reject }
+      }
+      touch(b, 5)
+      for x in T where x.id > 2 { touch(x, 6) }
+      if outer == 1 { reject }
+    }
+    print(outer, inner, a.n, a.t, a.xs, b.n, b.t, b.xs, [(x.t + "{x.n}") for x in T where x.id > 2])
+  }
+}
+//> 0 0 3 a12 [1, 2] 8 b35 [3, 5] ["new4615"]
+//> 0 1 4 a121 [1, 2, 1] 13 b355 [3, 5, 5] ["new46621"]
+//> 1 0 4 a121 [1, 2, 1] 13 b355 [3, 5, 5] ["new46621"]
+//> 1 1 4 a121 [1, 2, 1] 13 b355 [3, 5, 5] ["new46621"]
+=== rows made in an outer attempt and changed in an inner one
+table T { t: text, xs: [text] }
+for k in 0..3 {
+  attempt {
+    let r = new T("start", ["one"])
+    attempt { r.t = "changed {k}"; r.xs.push("two {k}"); r.xs[0] = "uno {k}"; if k == 1 { reject } }
+    r.t += "!"
+    if k == 2 { reject }
+  }
+}
+print([r.t for r in T], [r.xs for r in T])
+//> ["changed 0!", "start!"] [["uno 0", "two 0"], ["one"]]
+=== keys that were taken back are free again
+table User { name: text key, n: int }
+table Seat { user: User key, no: int }
+for i in 0..70 { new User("u{i}", i) }
+for round in 0..3 {
+  attempt {
+    for i in 0..500 { new User("x{i}", i); if i % 7 == 0 { new Seat(User["x{i}"]!, i) } }
+    if round < 2 { reject }
+  } else { print(round, len(User), len(Seat), User["x5"] == none, User["u69"]!.n, User["u0"]!.n) }
+}
+print(len(User), len(Seat), User["x499"]!.n, Seat[User["x7"]!]!.no, Seat[User["x8"]!] == none, all(User[u.name] == u for u in User))
+//> 0 70 0 true 69 0
+//> 1 70 0 true 69 0
+//> 570 72 499 7 true true
+=== whole tables, in parallel and one by one
+table P { x: float, n: int, b: byte, on: bool }
+for i in 0..20_000 { new P(float(i), i, byte(i % 200), i % 3 == 0) }
+fn push_all(p: P) { p.x += 1.0; p.b = byte(9) }
+fn total() -> float = sum(p.x for p in P)
+let before = total()
+attempt { par for p in P { p.x *= 2.0; p.on = not p.on; if p.n % 2 == 0 { delete p } }; print(total() == before * 2.0, count(p for p in P where doomed(p))); reject }
+print(total() == before, count(p for p in P where p.on), count(p for p in P where doomed(p)), sum(int(p.b) for p in P))
+attempt { for p in P { push_all(p) }; for p in P { p.n += 1 }; attempt { for p in P { p.n += 1 }; reject }; print(sum(p.n for p in P)); reject }
+print(total() == before, sum(p.n for p in P), sum(int(p.b) for p in P))
+attempt { clear P; attempt { reject }; print(count(p for p in P where doomed(p))); reject }
+commit
+print(len(P), first(p.b for p in P where p.n == 199))
+//> true 10000
+//> true 6667 0 1990000
+//> 200010000
+//> true 199990000 1990000
+//> 20000
+//> 20000 199
+=== back-links return in their old order
+table Team { name: text, players: back Player.team }
+table Player { no: int, team: Team? }
+let a = new Team("a")
+let b = new Team("b")
+for i in 0..6 { new Player(i, if i % 2 == 0 { a } else { b }) }
+fn show(when: text) { print(when, [[p.no for p in t.players] for t in Team], [t.players.len for t in Team]) }
+show("start")
+attempt {
+  for p in Player { p.team = b }
+  for i in 6..9 { new Player(i, a) }
+  show("moved")
+  attempt { for p in [p for p in a.players] { p.team = none }; for p in Player where p.no < 2 { p.team = a }; show("inner"); reject }
+  show("inner undone")
+  first(p for p in Player where p.no == 7)!.team = none
+  show("before")
+  reject
+}
+show("end")
+new Player(9, a)
+show("one more")
+//> start [[0, 2, 4], [1, 3, 5]] [3, 3]
+//> moved [[6, 7, 8], [1, 3, 5, 0, 2, 4]] [3, 6]
+//> inner [[0, 1], [3, 5, 2, 4]] [2, 4]
+//> inner undone [[6, 7, 8], [1, 3, 5, 0, 2, 4]] [3, 6]
+//> before [[6, 8], [1, 3, 5, 0, 2, 4]] [2, 6]
+//> end [[0, 2, 4], [1, 3, 5]] [3, 3]
+//> one more [[0, 2, 4, 9], [1, 3, 5]] [4, 3]
+=== lists in variables
+var log = ["start"]
+var nums = [3, 1, 2]
+var deep = [[1]]
+var word = "w"
+for k in 0..4 {
+  attempt { log.push("try {k}"); log += ["again", word]; word += "!"; if k == 1 { reject }; if k == 2 { log.push("last"); reject } } else { log.push("undone {k}") }
+  attempt { nums.push(k); nums.sort(); if k % 2 == 0 { reject } }
+  attempt { deep.push([k]); deep[0].push(k); if k < 3 { reject } }
+}
+print(log, word)
+print(nums, deep)
+var quiet: [text] = []
+attempt { quiet.push("x"); quiet.extend(["y"]); reject }
+attempt { attempt { quiet.push("kept"); }; attempt { quiet.push("gone"); reject } }
+print(quiet)
+//> ["start", "try 0", "again", "w", "undone 1", "undone 2", "try 3", "again", "w!"] w!!
+//> [1, 1, 2, 3, 3] [[1, 3], [3]]
+//> ["kept"]
+=== recursion that tries and takes back
+table Cell { at: int key, v: int }
+for i in 0..16 { new Cell(i, 0) }
+fn free(at: int, v: int) -> bool = not any(c.v == v and (c.at / 4 == at / 4 or c.at % 4 == at % 4 or (c.at / 8 == at / 8 and c.at % 4 / 2 == at % 4 / 2)) for c in Cell)
+fn solve(at: int) -> bool {
+  if at == 16 { return true }
+  if Cell[at]!.v != 0 { return solve(at + 1) }
+  for v in 1..5 {
+    var done = false
+    if free(at, v) { attempt { Cell[at]!.v = v; done = solve(at + 1); if not done { reject } } }
+    if done { return true }
+  }
+  return false
+}
+Cell[1]!.v = 4
+Cell[4]!.v = 3
+Cell[14]!.v = 1
+Cell[11]!.v = 2
+print(solve(0))
+for r in 0..4 { print([Cell[r * 4 + c]!.v for c in 0..4]) }
+//> true
+//> [1, 4, 2, 3]
+//> [3, 2, 4, 1]
+//> [4, 1, 3, 2]
+//> [2, 3, 1, 4]
+=== structs, enums and single items
+struct V { x: float, y: float }
+enum State { Idle, Say(s: text, n: int), Many(l: [V]) }
+table U { p: V, s: State, on: bool, small: i32 }
+let u = new U(V(1.0, 2.0), Say("hi", 1), false, i32(7))
+let w = new U(V(0.0, 0.0), Many([V(1.0, 1.0), V(2.0, 2.0)]), true, i32(8))
+fn nudge(mut v: V, by: float) { v.x += by; v.y -= by }
+fn grow(mut l: [V]) { l.push(V(9.0, 9.0)) }
+for k in 0..2 {
+  attempt {
+    nudge(mut u.p, 0.5)
+    u.p.x *= 2.0
+    u.s = Many([u.p])
+    w.s = match w.s { Many(l) => Say("{l.len}", 3)
+      s => s }
+    u.on = not u.on; u.small += i32(1); w.small = i32(0)
+    print("in", u, w)
+    if k == 0 { reject }
+  }
+  print("out", u, w)
+}
+//> in U#0 U#1
+//> out U#0 U#1
+//> in U#0 U#1
+//> out U#0 U#1
+=== single items of a list in a column
+table L { xs: [int], ts: [[text]] }
+let l = new L([1, 2, 3], [["a"], ["b", "c"]])
+fn show(l: L) { print(l.xs, l.ts) }
+attempt { l.xs[1] = 20; l.ts[1][0] = "B"; l.ts[0].push("z"); show(l); reject }
+show(l)
+attempt { l.xs[1] += 5; l.xs.swap(0, 2); l.ts[1].remove(0); attempt { l.xs[0] = 0; l.ts.clear(); show(l); reject }; show(l) }
+show(l)
+//> [1, 20, 3] [["a", "z"], ["B", "c"]]
+//> [1, 2, 3] [["a"], ["b", "c"]]
+//> [0, 7, 1] []
+//> [3, 7, 1] [["a"], ["c"]]
+//> [3, 7, 1] [["a"], ["c"]]
+=== undo in a file of its own
+use Stock, take from "stock.vg"
+new Stock("nail", 10)
+print(take("nail", 4), take("nail", 40), take("screw", 1), [s.n for s in Stock])
+attempt { print(take("nail", 6)); reject }
+print([s.n for s in Stock])
+//@ stock.vg
+table Log { line: text }
+pub table Stock { name: text key, n: int }
+pub fn take(name: text, n: int) -> int {
+  var got = 0
+  attempt {
+    let s = Stock[name] ?? new Stock(name, 0)
+    s.n -= n
+    new Log("{n} of {name}")
+    if s.n < 0 { reject }
+    got = n
+  }
+  return got * 100 + len(Log)
+}
+//> 401 1 1 [6]
+//> 602
+//> [6]
+=== variables that lost their rows get new ones in an attempt
+struct Pair { a: P, b: P }
+enum Seat { Empty, Taken(by: P) }
+table P { name: text }
+fn show(p: Pair?, s: Seat?, l: P?, o: P?, xs: [P]) {
+  let a = if let q = p { q.a.name + q.b.name } else { "gone" }
+  let b = if let t = s {
+    match t {
+      Empty => "empty"
+      Taken(w) => w.name
+    }
+  } else { "gone" }
+  print(a, b, if let r = l { r.name } else { "gone" }, if let r = o { r.name } else { "none" }, [x.name for x in xs])
+}
+for round in 0..2 {
+  let x = new P("x{round}")
+  let y = new P("y{round}")
+  var pair = Pair(x, y)
+  var seat = Taken(y)
+  var link = y
+  var maybe: P? = y
+  var all = [x, y]
+  show(pair, seat, link, maybe, all)
+  delete y
+  commit
+  show(pair, seat, link, maybe, all)
+  attempt {
+    let z = new P("z{round}")
+    pair = Pair(z, z)
+    seat = Taken(z)
+    link = z
+    maybe = z
+    all.push(z)
+    show(pair, seat, link, maybe, all)
+    if round == 0 { reject }
+  }
+  show(pair, seat, link, maybe, all)
+}
+//> x0y0 y0 y0 y0 ["x0", "y0"]
+//> gone gone gone none ["x0"]
+//> z0z0 z0 z0 z0 ["x0", "z0"]
+//> gone gone gone none ["x0"]
+//> x1y1 y1 y1 y1 ["x1", "y1"]
+//> gone gone gone none ["x1"]
+//> z1z1 z1 z1 z1 ["x1", "z1"]
+//> z1z1 z1 z1 z1 ["x1", "z1"]

@@ -1,19 +1,19 @@
 #!/usr/bin/env node
 // vg: the Verdigris command line.   vg run|build|check|effects|c file.vg
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import { spawnSync, execFileSync } from 'node:child_process'; import { fileURLToPath } from 'node:url';
-import { check, compile, formatError, describeEffects } from '../src/verdigris.js'; import { instantiate, Stop } from '../src/host.js'; import { diskFiles, fileLoader } from '../src/disk.js';
+import { check, compile, formatError, describeEffects, effectText } from '../src/verdigris.js'; import { instantiate, Stop } from '../src/host.js'; import { diskFiles, fileLoader } from '../src/disk.js';
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), rtc = path.join(root, 'runtime/rt.c');
 let args = process.argv.slice(2); const dd = args.indexOf('--'), given = dd < 0 ? [] : args.splice(dd).slice(1), at = args.indexOf('-o'), out0 = at < 0 ? null : args.splice(at, 2)[1];
 const flags = args.filter(a => a.startsWith('--')), [cmd, file, ...more] = args.filter(a => !a.startsWith('--')), flag = f => flags.includes(f);
 const odd = flags.find(f => !['--wasm', '--checked', '--paranoid'].includes(f)); if (odd) { console.error(`I don't know the option ${odd}`); process.exit(2); }
-const HELP = `Verdigris 0.2
+const HELP = `Verdigris 0.3
 
   vg run file.vg            compile to native code and run it
   vg run file.vg -- a b     give the program some words: \`args()\` is ["a", "b"]
   vg run file.vg --wasm     run it as WebAssembly instead
   vg build file.vg -o out   make a native program
   vg check file.vg          look for mistakes only
-  vg effects file.vg        show what every function reads and changes
+  vg effects file.vg        show what every function reads and changes, and what deletions take along
   vg c file.vg              print the generated C
 
   --checked   stop when a whole number overflows (off by default, like Rust's release mode)
@@ -30,7 +30,7 @@ export function build(c, out, paranoid) {
 }
 const noGcc = 'gcc was not found, and making a native program needs it';
 if (cmd === 'check') { const r = check(src, from); if (!r.ok) bail(r.errors); console.log('no mistakes found'); }
-else if (cmd === 'effects') { const r = check(src, from); if (!r.ok) bail(r.errors); for (const e of describeEffects(r.ck)) console.log(`${e.name}(${e.sig})${e.pure ? '  pure' : ''}${e.reads.length ? '\n  reads    ' + e.reads.join(', ') : ''}${e.writes.length ? '\n  changes  ' + e.writes.join(', ') : ''}${e.adds.length ? '\n  adds     ' + e.adds.join(', ') : ''}${e.deletes.length ? '\n  deletes  ' + e.deletes.join(', ') : ''}${e.commits ? '\n  commits' : ''}${e.loads ? '\n  reads files' : ''}${e.saves ? '\n  writes files' : ''}`); }
+else if (cmd === 'effects') { const r = check(src, from); if (!r.ok) bail(r.errors); for (const e of describeEffects(r.ck)) console.log(effectText(e)); }
 else if (cmd === 'run' && flag('--wasm')) runWasm();
 else if (cmd === 'run' || cmd === 'build' || cmd === 'c') {
   const r = compile(src, { ...from, target: 'c', checked: flag('--checked'), leaks: flag('--paranoid'), runtime: rtc }); if (!r.ok) bail(r.errors);

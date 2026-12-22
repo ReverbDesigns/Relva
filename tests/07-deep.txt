@@ -1,0 +1,118 @@
+=== a long chain in the worst order
+table Root { n: int }
+enum Up { Top(r: Root), Under(n: Node) }
+table Node { id: int key, name: text, up: Up }
+let keep = new Root(1)
+let root = new Root(2)
+for i in 0..3000 { new Node(i, "node {i}", Top(keep)) }
+for i in 0..2500 { let n = Node[i]!; n.up = if i == 2499 { Top(root) } else { Under(Node[i + 1]!) } }
+delete root
+commit
+print(len(Node), len(Root), Node[2499] == none, Node[2500]!.name, sum(n.id for n in Node))
+delete keep!
+commit
+print(len(Node))
+//> 500 1 true node 2500 1374750
+//> 0
+=== a long chain zigzagging between tables
+table Root { n: int }
+enum Need { Top(r: Root), OnB(b: B), OnC(c: C) }
+table A { r: Root, b: B? }
+table B { i: int, up: Need, back_a: [A] }
+table C { i: int, up: Need, note: text }
+let keep = new Root(1)
+let gone = new Root(2)
+for i in 0..200 { new B(i, Top(keep)); new C(i, Top(keep), "c{i}") }
+let bs = [b for b in B]
+let cs = [c for c in C]
+for i in 0..150 { bs[i].up = OnC(cs[i]); if i < 149 { cs[i].up = OnB(bs[i + 1]) } else { cs[i].up = Top(gone) } }
+for i in 0..200 { new A(if i % 2 == 0 { keep } else { gone }, bs[i]) }
+for b in bs { b.back_a = [a for a in A where a.b == b] }
+delete gone
+commit
+print(len(A), len(B), len(C), bs.len, cs.len)
+print(count(a for a in A where a.b == none), sum(b.back_a.len for b in B), [c.note for c in C where c.i < 153])
+//> 100 50 50 50 50
+//> 75 25 ["c150", "c151", "c152"]
+=== a chain with side branches, two needs and a ring
+table Item { id: int key, a: Slot, b: Slot, tags: [Item], boss: Item? }
+enum Slot { Free, On(i: Item) }
+for i in 0..400 { new Item(i, Free, Free) }
+fn at(i: int) -> Item = Item[i]!
+for i in 0..99 { at(i).a = On(at(i + 1)) }
+for i in 100..200 { at(i).a = On(at(i + 100)); at(i).b = On(at(i - 100)) }
+for i in 300..399 { at(i).b = On(at(i + 1)) }
+at(399).b = On(at(300))
+for i in 200..300 { at(i).tags = [at(i - 100), at(i - 200), at(i + 100)]; at(i).boss = at(i - 200) }
+delete at(99)
+commit
+print(len(Item), [i.id for i in Item where i.id < 202], count(i for i in Item where i.boss == none), Item[250]!.tags.len, Item[399]!.b)
+delete Item[350]!
+commit
+print(len(Item), all(i.id >= 200 and i.id < 300 for i in Item), sum(i.tags.len for i in Item))
+//> 200 [200, 201] 200 1 On(Item#100)
+//> 100 true 0
+=== variables and back-links after a long chain
+table Page { id: int, prev: Prev, next: Page?, notes: back Note.page }
+enum Prev { First, After(p: Page) }
+table Note { page: Page, words: text }
+let first_page = new Page(0, First)
+var last_page = first_page
+for i in 1..60 { let p = new Page(i, After(last_page)); last_page.next = p; last_page = p }
+for p in Page { p.prev = First }
+for p in Page { if let q = p.next { p.prev = After(q) } }
+for p in Page where p.id % 10 == 5 { new Note(p, "on {p.id}") }
+var held: [Page] = [p for p in Page where p.id % 20 == 0]
+let mid = first(p for p in Page where p.id == 40)!
+delete mid
+commit
+print(len(Page), len(Note), mid == none, first_page == none, held.len, last_page!.id, [n.words for n in Note], [p.notes.len for p in Page])
+//> 19 2 true true 0 59 ["on 45", "on 55"] [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0]
+=== two small fields side by side survive a cleanup
+table Lamp { id: int key, on: bool, level: byte }
+table Room { no: int, lamp: Lamp? }
+for i in 0..40 { new Lamp(i, i % 3 == 0, byte(10 + i)) }
+for i in 0..40 { new Room(i, Lamp[i]) }
+delete l for l in Lamp where l.id % 5 == 1
+commit
+var good = 0
+for r in Room { if let l = r.lamp { if l.level == byte(10 + r.no) and l.on == (r.no % 3 == 0) { good += 1 } } }
+print(good, count(r for r in Room where r.lamp != none))
+//> 32 32
+=== effects show what goes along
+table Property { address: text key }
+table Lease { property: Property, tenant: text }
+table Receipt { lease: Lease, paid: int }
+table Letter { about: Lease?, words: text }
+table Folder { letters: [Letter], leases: [Lease] }
+fn sell(p: Property) { delete p; commit }
+fn burn(l: Letter) { delete l }
+fn tidy() { commit }
+let p = new Property("12 Elm St")
+let l = new Lease(p, "Ada")
+new Receipt(l, 1500)
+let t = new Letter(l, "hello")
+new Folder([t], [l])
+sell(p)
+print(len(Lease), len(Receipt), len(Letter), [f.leases.len for f in Folder], [f.letters.len for f in Folder])
+//> 0 0 1 [0] [1]
+//~ sell(Property)
+//~   deletes  Property
+//~   with it  Lease, Receipt
+//~   empties  Folder.leases, Letter.about
+//~ burn(Letter)
+//~   deletes  Letter
+//~   empties  Folder.letters
+//~ tidy()
+=== effects: a table that takes its own rows along
+enum Place { Top, Under(c: Comment) }
+table Comment { words: text, place: Place }
+fn drop(c: Comment) { delete c }
+let a = new Comment("a", Top)
+new Comment("b", Under(a))
+drop(a)
+commit
+print(len(Comment))
+//> 0
+//~   deletes  Comment
+//~   with it  Comment

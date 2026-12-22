@@ -118,6 +118,10 @@ static void rt_refill(u64 sz) {
 #else
 static COLD void rt_refill(u64 sz) { u64 n = sz > (1 << 20) ? sz : (1 << 20); rt_bump = malloc(n); if (!rt_bump) rt_trap_(T_MEM, 0, 0, 0); rt_end = rt_bump + n; }
 #endif
+#ifdef VG_CHECK // for the random tests: freed memory is overwritten and never handed out again, and freeing it twice stops the program
+RT(rt_alloc) P rt_alloc(i64 n) { u64 sz = rt_room((u64)n); rt_live++; if ((u64)(rt_end - rt_bump) < sz || !rt_bump) rt_refill(sz); P p = rt_bump; rt_bump += sz; memset(p, 0xCD, (size_t)sz); return p; }
+RT(rt_free) void rt_free(P p, i64 n) { u64 v; memcpy(&v, p, 8); if (v == 0xDBDBDBDBDBDBDBDBull) rt_trap_(T_ASSERT, 0, 0, 0); rt_live--; memset(p, 0xDB, (size_t)rt_room((u64)n)); }
+#else
 RT(rt_alloc) P rt_alloc(i64 n) {
   int c = rt_class((u64)n); rt_live++;
 #ifndef __wasm__
@@ -134,6 +138,7 @@ RT(rt_free) void rt_free(P p, i64 n) {
 #endif
   *(P *)p = rt_bins[c]; rt_bins[c] = p;
 }
+#endif
 #endif
 RT(rt_blocks) i64 rt_blocks(void) { return rt_live; }
 
@@ -509,7 +514,7 @@ RT(rt_compact) void rt_compact(P b, i32 w, P holes, i32 nd, i32 n) { // slide th
   u32 *h = (u32 *)holes; i64 to = h[0];
   if (w <= 8 && (w & (w - 1)) == 0 && nd > n / 24) { // many small runs: move item by item
 #define RUNS(T) { T *a = (T *)b; for (i32 k = 0; k < nd; k++) { i64 z = k + 1 < nd ? h[k + 1] : n; for (i64 i = (i64)h[k] + 1; i < z; i++) a[to++] = a[i]; } return; }
-    if (w == 8) RUNS(u64) if (w == 4) RUNS(u32) RUNS(u8)
+    if (w == 8) RUNS(u64) if (w == 4) RUNS(u32) if (w == 2) RUNS(uint16_t) RUNS(u8)
   }
   for (i32 k = 0; k < nd; k++) { i64 a = (i64)h[k] + 1, z = k + 1 < nd ? h[k + 1] : n; if (z > a) { memmove(b + to * w, b + a * w, (size_t)((z - a) * w)); to += z - a; } }
 }

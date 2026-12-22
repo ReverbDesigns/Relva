@@ -1,0 +1,86 @@
+A list, a text or a struct is not copied when it is only read. These programs read one and change it in the same breath, and must behave as if it had been copied.
+=== a function that is given a list and also changes it
+struct W { s: text, l: [int] }
+table A { xs: [int], w: W }
+fn show(xs: [int], mut ys: [int]) -> int { for i in 0..50 { ys.push(i) }; ys = [9]; print(xs); return ys.len }
+let a = new A([1, 2, 3], W("inner", [4, 5]))
+print(show(a.xs, mut a.xs), a.xs)
+print(show(a.w.l, mut a.w.l), a.w)
+var v = [6, 7]
+print(show(v, mut v), v)
+//> [1, 2, 3]
+//> 1 [9]
+//> [4, 5]
+//> 1 W(s: "inner", l: [9])
+//> [6, 7]
+//> 1 [9]
+=== the same as the last thing that a function does
+fn both(a: text, mut b: text) -> text { b = "x"; b += "y"; return a + b }
+fn trade(xs: [int], mut ys: [int]) -> [int] { ys = []; for i in 0..9 { ys.push(i) }; return xs }
+fn f(mut v: [int]) -> [int] = trade(v, mut v)
+fn g(mut t: text) -> text { return both(t, mut t) }
+fn h(mut t: text) -> text { both(t, mut t) }
+var v = [1, 2, 3]
+print(f(mut v), v)
+var t = "some text " + "made here"
+print(g(mut t), t)
+print(h(mut t), t)
+//> [1, 2, 3] [0, 1, 2, 3, 4, 5, 6, 7, 8]
+//> some text made herexy xy
+//> xyxy xy
+=== an index that empties what it is about to look into
+table A { o: [int]?, t: text? }
+fn wipe(a: A) -> int { a.o = none; a.t = none; print("{a.o}" + "!"); return 1 }
+let a = new A([7, 8, 9], "abc" + "def")
+print(a.o![wipe(a)], a.o, a.t)
+//> none!
+//> 8 none none
+=== a loop over something that its body replaces
+table A { xs: [int], o: [text]? }
+fn show(xs: [int], mut ys: [int]) -> int { ys = []; for i in 0..xs.len + 1 { ys.push(i) }; return xs.len }
+var o: [int]? = [1, 2, 3]
+for x in o! { o = none; print(x) }
+print(o)
+let a = new A([5, 6, 7], ["one", "two" + "!"])
+for x in a.xs { print(x, show(a.xs, mut a.xs)) }
+print(a.xs)
+for t in a.o! { a.o = [t + "?"]; print(t) }
+print(a.o)
+//> 1
+//> 2
+//> 3
+//> none
+//> 5 3
+//> 6 4
+//> 7 5
+//> [0, 1, 2, 3, 4, 5]
+//> one
+//> two!
+//> ["two!?"]
+=== a loop whose source shortens the list that its body reads
+fn shrink(mut xs: [int]) -> [int] { xs = [1]; return [0, 1, 2] }
+var xs = [1, 2, 3, 4, 5, 6, 7, 8]
+for i in shrink(mut xs) { print(xs[i]) }
+//> 1
+//x index 1 is outside a list of length 1
+=== the bound of a loop does the same
+fn cut(mut xs: [int]) -> int { xs = [1]; return 3 }
+var xs = [1, 2, 3, 4, 5, 6, 7, 8]
+for i in 0..cut(mut xs) { print(xs[i]) }
+//> 1
+//x index 1 is outside a list of length 1
+=== and a list that is written as a loop
+fn cut(mut xs: [int]) -> int { xs.pop(); return 8 }
+var xs = [1, 2, 3, 4, 5, 6, 7, 8]
+print([xs[i] for i in 0..xs.len])
+print([xs[i] for i in 0..cut(mut xs)])
+//> [1, 2, 3, 4, 5, 6, 7, 8]
+//x index 7 is outside a list of length 7
+=== and the condition of a loop
+fn cut(mut xs: [int]) -> bool { xs.pop(); return true }
+var xs = [1, 2, 3, 4]
+var n = 0
+while cut(mut xs) { print(xs[n]); n += 1 }
+//> 1
+//> 2
+//x index 2 is outside a list of length 1

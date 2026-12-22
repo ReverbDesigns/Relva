@@ -21,7 +21,7 @@ const HK = 0xD6E8FEB86659FD93n, HS = 0x9E3779B97F4A7C15n, s64 = v => BigInt.asIn
 
 export class Lower {
   constructor(ck, files, opt) {
-    this.ck = ck; this.ty = ck.ty; this.files = files; this.ptr = opt.ptr; this.checked = !!opt.checked; this.leaks = !!opt.leaks;
+    this.ck = ck; this.ty = ck.ty; this.files = files; this.ptr = opt.ptr; this.checked = !!opt.checked; this.leaks = !!opt.leaks; this.sweeps = opt.sweeps ?? 16; this.undos = [];
     this.funcs = new Map(); this.todo = []; this.texts = new Map(); this.globals = new Map(); this.cols = []; this.listIds = new Map(); this.rootKinds = new Map(); this.imports = new Set();
     this.lb = 0; this.vmap = new Map();
   }
@@ -63,12 +63,12 @@ export class Lower {
   // ---- building blocks
   func(name, params, rets, f, extra) {
     if (this.funcs.has(name)) return name;
-    const save = [this.fn, this.out, this.frames, this.loops, this.dead, this.hazard, this.smut, this.inst, this.parDel];
+    const save = [this.fn, this.out, this.frames, this.loops, this.dead, this.hazard, this.smut, this.inst, this.parDel, this.vmap, this.trail];
     const fn = { name, locals: [], params: [], rets, body: [], ...extra }; this.funcs.set(name, fn);
-    this.fn = fn; this.out = fn.body; this.frames = []; this.loops = []; this.dead = false; this.hazard = null; this.smut = null; this.parDel = null;
+    this.fn = fn; this.out = fn.body; this.frames = []; this.loops = []; this.dead = false; this.hazard = null; this.smut = null; this.parDel = null; this.vmap = new Map(); this.trail = false;
     const ps = params.map(t => { const l = this.loc(t); fn.params.push(l.id); return l; });
     f(ps);
-    [this.fn, this.out, this.frames, this.loops, this.dead, this.hazard, this.smut, this.inst, this.parDel] = save; return name;
+    [this.fn, this.out, this.frames, this.loops, this.dead, this.hazard, this.smut, this.inst, this.parDel, this.vmap, this.trail] = save; return name;
   }
   later(name, params, rets, f) { if (!this.funcs.has(name) && !this[`q_${name}`]) { this[`q_${name}`] = 1; this.todo.push(() => this.func(name, params, rets, f)); } return name; }
   loc(t) { this.fn.locals.push(t); return L(t, this.fn.locals.length - 1); }
@@ -162,13 +162,13 @@ export class Lower {
   }
 
   // ---- functions
-  need(inst) {
-    const name = `f${inst.id}_${inst.name}`; if (this.funcs.has(name) || this[`q_${name}`]) return name; this[`q_${name}`] = 1;
+  need(inst, trail = false) {
+    const name = `f${inst.id}_${inst.name}${trail ? '$u' : ''}`; if (this.funcs.has(name) || this[`q_${name}`]) return name; this[`q_${name}`] = 1;
     this.todo.push(() => this.func(name, inst.params.flatMap(v => this.ty.leaves(v.t).map(l => l.mt)), [...this.ty.leaves(inst.ret), ...inst.params.filter(v => v.mutParam).flatMap(v => this.ty.leaves(v.t))].map(l => l.mt), ps => {
-      this.inst = inst; this.marks(inst); this.push(); let k = 0;
+      this.trail = trail; this.inst = inst; this.marks(inst); this.push(); let k = 0;
       for (const v of inst.params) { const n = this.ty.leaves(v.t).length, l = ps.slice(k, k + n); k += n; const own = v.mutParam || this.passOwned(inst, v.t); this.vmap.set(v, { l, own }); this.weakFlag(v); if (own && !v.mutParam) this.hold(v.t, l); }
       const b = inst.body; for (const s of b.ss) this.stmt(s);
-      if (b.val && !this.dead) { this.push(); const v = this.ev(b.val); if (inst.ret === UNIT) { this.use(v); this.pop(); } else this.doReturn(v); }
+      if (b.val && !this.dead) this.withMuts(b.val, () => { this.push(); const v = this.ev(b.val); if (inst.ret === UNIT) { this.use(v); this.pop(); } else this.doReturn(v); });
       if (!this.dead) { if (inst.ret === UNIT) this.doReturn(null); else this.emit({ s: 'unreachable' }); }
       this.frames.pop();
     }, { user: inst.name, inst }));
@@ -241,9 +241,9 @@ export class Lower {
         const v = this.take(this.ev(s.e)), l = v.length > 1 ? v.map(e => this.tmp(e)) : v, m = this.vmap.get(s.place.v); if (!this.dead) {
           const old = this.heapIdx(s.place.t).map(i => [i, this.tmp(m.l[i])]); m.l.forEach((x, i) => this.set(x, l[i])); if (m.flag) this.set(m.flag, I(1)); const lv = this.ty.leaves(s.place.t); for (const [i, o] of old) this.dropLeaf(lv[i], o);
         }
-      } else if (!s.op) { const v = this.take(this.ev(s.e)).map(e => this.tmp(e)); if (!this.dead) this.assign(this.path(s.place), v); }
+      } else if (!s.op) { const v = this.take(this.ev(s.e)).map(e => this.tmp(e)); if (!this.dead) this.assign(this.path(s.place, true), v); }
       else {
-        const rv = this.ev(s.e), r = this.heap(rv.t) && rv.src ? { t: rv.t, l: this.take(rv), own: true } : rv, p = this.path(s.place), t = s.place.t;
+        const rv = this.ev(s.e), r = this.heap(rv.t) && rv.src ? { t: rv.t, l: this.take(rv), own: true } : rv, p = this.path(s.place, true), t = s.place.t;
         if (t === TEXT) { const x = this.load(p).l[0], n = this.call('rt_text_append', 'p', [x, this.use(r)[0]]); this.storeRaw(p, [n]); }
         else { const x = this.load(p).l, n = this.arith(s.r, { t, l: x }, r); this.storeRaw(p, n.l.map(e => this.tmp(e))); }
       }
@@ -262,11 +262,11 @@ export class Lower {
   sDelete(s) { this.withMuts(s.e, () => { this.push(); const T = this.tmap.get(s.e.t.table), r = this.atom(this.ev(s.e).l[0]); this.usesTable(T); this.kill(T, r); this.pop(); }); }
   kill(T, r) {
     this.iff(this.not(this.tmp(CO(T.dead, r))), () => {
-      this.cst(T.dead, r, I(1)); const pd = this.parDel?.get(T); if (this.parDel) { this.set(pd, B('add', 'i32', pd, I(1))); return; }
+      this.touch(T.dead, r); this.cst(T.dead, r, I(1)); const pd = this.parDel?.get(T); if (this.parDel) { this.set(pd, B('add', 'i32', pd, I(1))); return; }
       this.gset(T.nd, B('add', 'i32', T.nd, I(1))); this.gset(G('i32', 'vg_dead'), B('add', 'i32', G('i32', 'vg_dead'), I(1)));
     });
   }
-  sClear(s) { const T = this.tmap.get(s.table), d = G('i32', 'vg_dead'); this.usesTable(T); this.gset(d, B('add', 'i32', d, B('sub', 'i32', T.n, T.nd))); this.gset(T.nd, T.n); this.emit({ s: 'cfill', c: T.dead, v: 1, n: T.n }); }
+  sClear(s) { const T = this.tmap.get(s.table), d = G('i32', 'vg_dead'); this.usesTable(T); if (this.trail) this.callv(this.saveAll(T.dead), []); this.gset(d, B('add', 'i32', d, B('sub', 'i32', T.n, T.nd))); this.gset(T.nd, T.n); this.emit({ s: 'cfill', c: T.dead, v: 1, n: T.n }); }
   sCommit(s) { this.usesCommit = true; if (!this.mortal.size) return; const r = this.spill(s.roots); this.callv('vg_commit', []); this.unspill(r); }
   // links held in local variables ride along through a commit and come back renumbered, or gone
   moves(t) { return t.mv ??= this.ty.leaves(t).some(l => (l.kind === 'link' && this.mortal.has(l.table)) || (l.kind === 'list' && l.elem !== t && this.movesList(l.elem))); }
@@ -312,27 +312,96 @@ export class Lower {
     return null;
   }
 
-  // ---- attempt: remember exactly the columns and variables the block can change, and put them back on `reject`
+  // ---- attempt: a cell is saved just before its first change, and `reject` puts the saved cells back.
+  // So an attempt costs what it changes, however large the tables are. A column's cells are saved in small blocks (text and lists one by one).
+  // Attempts are numbered, and a block's stamp is the number of the attempt that saved it last: that is how each attempt saves a block only once.
+  // The log of a column is a list of [block number, earlier stamp, the cells].
+  undoOf(c) {
+    if (c.undo) return c.undo; const w = { u8: 1, i64: 8, f64: 8, p: this.ptr }[c.w] || 4, heap = c.kind === 'text' || c.kind === 'list', sh = heap ? 0 : Math.max(0, Math.min(4, Math.floor(Math.log2(64 / c.store.size)))); // one cache line of the table at a time
+    this.undos.push(c); return c.undo = { w, heap, sh, size: 16 + Math.ceil((w << sh) / 8) * 8, stamp: this.global('us$' + c.name, 'p'), log: this.global('ul$' + c.name, 'p') };
+  }
+  now() { return this.global('vg_now', 'i64'); } // the number of the attempt that is running
+  since(T) { return this.global('u0$' + T.name, 'i32'); } // rows from here on are newer than the attempt: they just go
+  blockOf(u, r) { return u.sh ? B('shr', 'i32', r, I(u.sh)) : r; }
+  cells(c, u, b, f) { const lo = this.tmp(u.sh ? B('shl', 'i32', b, I(u.sh)) : b), k = this.tmp(B('sub', 'i32', this.since(c.table), lo)), all = I(1 << u.sh), go = n => this.forN(n, j => f(this.tmp(B('add', 'i32', lo, j)), j), 'i32'); this.iff(cmp('ge', k, all), () => go(all), () => go(k)); }
+  touch(c, r) { // column c is about to change in row r
+    if (!this.trail) return; const u = this.undoOf(c), i = this.tmp(U('r2w', 'i32', r));
+    this.iff(cmp('lt', i, this.since(c.table)), () => this.iff(cmp('ne', LD('i64', EA(u.stamp, this.blockOf(u, i), 8), 8), this.now()), () => this.callv(this.saveFn(c), [this.blockOf(u, i)])));
+  }
+  saveFn(c) {
+    const u = this.undoOf(c); return this.later(`undo$${c.name}$save`, ['i32'], [], ([b]) => {
+      const p = this.loc('p'); this.set(p, u.log); const n = this.tmp(LEN(p));
+      this.iff({ k: 'full', t: 'i32', p, n }, () => { this.set(p, this.call('rt_list_grow', 'p', [p, J(u.size), B('add', 'i64', B('mul', 'i64', this.ext(n), J(2)), J(1))])); this.gset(u.log, p); });
+      const e = this.tmp(EA(p, n, u.size)), s = this.tmp(EA(u.stamp, b, 8)); this.st('i32', e, 8, b); this.st('i64', e, 16, LD('i64', s, 8)); this.st('i64', s, 8, this.now()); this.st('i32', p, 0, B('add', 'i32', n, I(1)));
+      if (u.heap) { const x = this.tmp(CO(c, b)); this.st('p', e, 24, x); this.cst(c, b, this.copyLeaf(c.leaf, x)); } // the original waits in the log, and the program goes on with a copy
+      else this.cells(c, u, b, (r, j) => this.st(c.w, EA(e, j, u.w), 24, CO(c, r)));
+    });
+  }
+  saveAll(c) { // before a loop that changes the whole column
+    const u = this.undoOf(c); return this.later(`undo$${c.name}$all`, [], [], () => { const n = this.tmp(this.since(c.table)); this.iff(n, () => this.forN(B('add', 'i32', this.blockOf(u, this.tmp(B('sub', 'i32', n, I(1)))), I(1)), b => this.iff(cmp('ne', LD('i64', EA(u.stamp, b, 8), 8), this.now()), () => this.callv(this.saveFn(c), [b])), 'i32')); });
+  }
+  roomFn(c) { // a stamp for every block that is in use, 0 at first
+    const u = this.undoOf(c); return this.later(`undo$${c.name}$room`, [], [], () => {
+      const n = this.tmp(LEN(u.stamp)), need = this.tmp(B('add', 'i64', this.ext(this.blockOf(u, c.table.n)), J(1))), twice = this.tmp(B('mul', 'i64', this.ext(n), J(2))), p = this.call('rt_list_grow', 'p', [u.stamp, J(8), { k: 'sel', t: 'i64', c: cmp('gt', need, twice), a: need, b: twice }]), k = this.tmp(LD('i32', p, 4));
+      this.emit({ s: 'fill', p: EA(p, this.tmp(B('add', 'i32', n, I(1))), 8), v: 0, n: B('mul', 'i64', this.ext(B('sub', 'i32', k, n)), J(8)) }); this.st('i32', p, 0, k); this.gset(u.stamp, p);
+    });
+  }
+  entries(u, m, f) { // go through the log from its end back to entry m
+    const p = this.tmp(u.log), i = this.loc('i32'); this.set(i, LEN(p));
+    this.blk(end => this.loop(top => { this.brif(cmp('le', i, m), end); this.set(i, B('sub', 'i32', i, I(1))); const e = this.tmp(EA(p, i, u.size)); f(e, this.tmp(LD('i32', e, 8))); this.br(top); })); this.iff(cmp('ne', p, NULL), () => this.st('i32', p, 0, m));
+  }
+  backFn(c) { // reject: put back what was saved since the log had m entries
+    const u = this.undoOf(c); return this.later(`undo$${c.name}$back`, ['i32'], [], ([m]) => this.entries(u, m, (e, b) => {
+      this.st('i64', EA(u.stamp, b, 8), 8, LD('i64', e, 16));
+      if (u.heap) { this.dropLeaf(c.leaf, this.tmp(CO(c, b))); this.cst(c, b, LD('p', e, 24)); } else this.cells(c, u, b, (r, j) => this.cst(c, r, LD(c.w, EA(e, j, u.w), 24)));
+    }));
+  }
+  doneFn(c) { const u = this.undoOf(c); return this.later(`undo$${c.name}$done`, [], [], () => this.entries(u, I(0), e => { if (u.heap) this.dropLeaf(c.leaf, this.tmp(LD('p', e, 24))); })); }
+  mergeFn(c) { // an attempt inside another one went well: the outer one takes over what was saved, except what it has already and rows it made itself
+    const u = this.undoOf(c); return this.later(`undo$${c.name}$merge`, ['i32', 'i64'], [], ([m, outer]) => {
+      const p = this.tmp(u.log), n = this.tmp(LEN(p)), i = this.loc('i32'), j = this.loc('i32'); this.set(i, m); this.set(j, m);
+      this.blk(end => this.loop(top => {
+        this.brif(cmp('ge', i, n), end); const e = this.tmp(EA(p, i, u.size)), b = this.tmp(LD('i32', e, 8)); this.st('i64', EA(u.stamp, b, 8), 8, outer);
+        this.iff(B('and', 'i32', cmp('ne', LD('i64', e, 16), outer), cmp('lt', u.sh ? B('shl', 'i32', b, I(u.sh)) : b, this.since(c.table))), () => { this.iff(cmp('ne', i, j), () => this.emit({ s: 'copy', d: EA(p, j, u.size), a: e, n: J(u.size) })); this.set(j, B('add', 'i32', j, I(1))); }, () => { if (u.heap) this.dropLeaf(c.leaf, this.tmp(LD('p', e, 24))); });
+        this.set(i, B('add', 'i32', i, I(1))); this.br(top);
+      })); this.st('i32', p, 0, j);
+    });
+  }
+  declaredIn(x, r = new Set()) { if (Array.isArray(x)) x.forEach(y => this.declaredIn(y, r)); else if (x && typeof x === 'object') { if (x.s === 'Let' || x.s === 'LetElse' || x.cond || x.gen || x.p === 'bind') { if (x.v) r.add(x.v); if (x.iv) r.add(x.iv); } for (const k in x) if (!LINKS.has(k)) this.declaredIn(x[k], r); } return r; }
+  onlyGrows(v, x) { // is every change to this list in here a `push` or an `extend`? Then its old length is enough to undo them
+    if (v.t.k !== 'list') return false; let ok = true;
+    const go = h => { if (!ok || !h || typeof h !== 'object') return; if (Array.isArray(h)) return h.forEach(go); const p = h.s === 'Assign' || h.h === 'B' ? h.place : h.arg && h.mut ? h.e : null; if (p && this.ck.root(p).v === v && !(h.h === 'B' && (h.f === 'push' || h.f === 'extend') && p.h === 'Var')) ok = false; for (const k in h) if (!LINKS.has(k)) go(h[k]); }; go(x); return ok;
+  }
   sAttempt(s) {
-    const eff = this.ck.effOf(s.a, this.inst), tabs = new Set(), vars = [...new Set(eff.sets)].filter(v => this.vmap.has(v)), news = [...eff.news].map(t => this.tmap.get(t)), dels = [...eff.dels.keys()].map(t => this.tmap.get(t));
-    const cols = [...eff.writes.keys()].flatMap(f => this.tmap.get(f.owner).f.get(f)).concat(dels.map(T => T.dead));
-    for (const R of this.tables) for (const f of R.d.fields) if (f.chain && (news.includes(R) || eff.writes.has(f))) { const T = this.tmap.get(f.chain.owner), a = T.f.get(f.chain), b = R.lk.get(f.chain); cols.push(a.head, a.tail, a.cnt, b.next, b.prev); }
-    for (const T of news) tabs.add(T); for (const c of cols) tabs.add(c.table); for (const T of tabs) this.usesTable(T); for (const T of tabs) T.used = true;
-    this.push(); const n0 = new Map(); for (const T of tabs) { const n = this.loc('i32'); this.set(n, T.n); n0.set(T, n); }
-    const size = c => B('mul', 'i64', this.ext(n0.get(c.table)), J({ u8: 1, i64: 8, f64: 8, p: this.ptr }[c.w] || 4)), heapy = c => c.kind === 'text' || c.kind === 'list';
-    const cell = (q, i) => ({ k: 'ea', t: 'p', p: q, i, st: this.ptr }), each = (c, q, f) => this.forN(n0.get(c.table), r => { const e = this.tmp(cell(q, r)); f(e, this.tmp(LD('p', e, 0)), r); });
-    const saved = cols.map(c => { const q = this.call('rt_alloc', 'p', [size(c)]); if (c.store.cols.length > 1) this.forN(n0.get(c.table), r => this.st(c.w, { k: 'ea', t: 'p', p: q, i: r, st: { u8: 1, i64: 8, f64: 8, p: this.ptr }[c.w] || 4 }, 0, CO(c, r))); else this.emit({ s: 'ccopy', c, p: q, n: n0.get(c.table) }); if (heapy(c)) each(c, q, (e, x) => { const z = this.copyLeaf(c.leaf, x); if (z !== x) this.st('p', e, 0, z); }); return { c, q }; });
-    const nd = dels.map(T => [T, this.tmp(T.nd)]), dead = dels.length ? this.tmp(G('i32', 'vg_dead')) : null, vs = vars.map(v => { const m = this.vmap.get(v); return { v, m, fl: m.flag ? this.tmp({ ...m.flag }) : null, l: this.copy(v.t, m.l.map(e => this.tmp({ ...e }))) }; });
+    const eff = this.ck.effOf(s.a, this.inst), nested = this.trail, inner = this.declaredIn(s.a), vars = [...new Set(eff.sets)].filter(v => !inner.has(v)), news = [...eff.news].map(t => this.tmap.get(t)), dels = [...eff.dels.keys()].map(t => this.tmap.get(t));
+    const cols = new Set([...[...eff.writes.keys()].flatMap(f => this.tmap.get(f.owner).f.get(f)), ...dels.map(T => T.dead)]);
+    for (const R of this.tables) for (const f of R.d.fields) if (f.chain && (news.includes(R) || eff.writes.has(f))) { const T = this.tmap.get(f.chain.owner), a = T.f.get(f.chain), b = R.lk.get(f.chain); for (const c of [a.head, a.tail, a.cnt, b.next, b.prev]) cols.add(c); }
+    const tabs = new Set([...news, ...[...cols].map(c => c.table)]); for (const T of tabs) this.usesTable(T);
+    this.push(); const outer = nested && tabs.size ? this.tmp(this.now()) : null, last = tabs.size ? this.global('vg_attempts', 'i64') : null; if (last) { this.gset(last, B('add', 'i64', last, J(1))); this.gset(this.now(), last); }
+    const at = [...tabs].map(T => { const was = nested ? this.tmp(this.since(T)) : null, n = this.tmp(T.n); this.gset(this.since(T), n); return { T, was, n }; }), n0 = new Map(at.map(x => [x.T, x.n]));
+    const logs = [...cols].map(c => { const u = this.undoOf(c); this.iff(cmp('ge', this.blockOf(u, c.table.n), LEN(u.stamp)), () => this.callv(this.roomFn(c), [])); return { c, u, m: nested ? this.tmp(LEN(u.log)) : I(0) }; });
+    const nd = dels.map(T => [T, this.tmp(T.nd)]), dead = dels.length ? this.tmp(G('i32', 'vg_dead')) : null;
+    const vs = vars.map(v => { const m = this.vmap.get(v), fl = m.flag ? this.tmp({ ...m.flag }) : null; return this.onlyGrows(v, s.a) ? { v, m, fl, len: this.tmp(LEN(m.l[0])) } : { v, m, fl, l: this.copy(v.t, m.l.map(e => this.tmp({ ...e }))) }; });
+    const leave = () => { if (outer) { for (const { T, was } of at) this.gset(this.since(T), was); this.gset(this.now(), outer); } };
     this.blk(done => {
       this.blk(rej => {
-        this.rejects = [...(this.rejects || []), { lb: rej, depth: this.frames.length }]; this.block(s.a); this.rejects.pop();
-        if (!this.dead) { for (const { c, q } of saved) { if (heapy(c)) each(c, q, (e, x) => this.dropLeaf(c.leaf, x)); this.callv('rt_free', [q, size(c)]); } for (const x of vs) this.drop(x.v.t, x.l); this.br(done); }
+        this.rejects = [...(this.rejects || []), { lb: rej, depth: this.frames.length }]; this.trail = true; this.block(s.a); this.trail = nested; this.rejects.pop();
+        if (!this.dead) {
+          leave(); for (const { c, u, m } of logs) this.iff(cmp('gt', LEN(u.log), m), () => { if (nested) this.callv(this.mergeFn(c), [m, outer]); else if (u.heap) this.callv(this.doneFn(c), []); else this.st('i32', u.log, 0, I(0)); });
+          for (const x of vs) if (x.l) this.drop(x.v.t, x.l); this.br(done);
+        }
       });
-      for (const T of news) { for (const c of T.cols) if (heapy(c)) { const r = this.loc('r'), x = this.into(() => this.dropLeaf(c.leaf, this.tmp(CO(c, r)))); this.emit({ s: 'for', id: r.id, t: 'r', lo: n0.get(T), hi: this.tmp(T.n), body: x.r }); } this.gset(T.n, n0.get(T)); }
-      for (const { c, q } of saved) { if (heapy(c)) this.forN(n0.get(c.table), r => this.dropLeaf(c.leaf, this.tmp(CO(c, r)))); if (c.store.cols.length > 1) this.forN(n0.get(c.table), r => this.cst(c, r, LD(c.w, { k: 'ea', t: 'p', p: q, i: r, st: { u8: 1, i64: 8, f64: 8, p: this.ptr }[c.w] || 4 }))); else this.emit({ s: 'ccopy', c, p: q, n: n0.get(c.table), back: 1 }); this.callv('rt_free', [q, size(c)]); }
-      for (const [T, n] of nd) this.gset(T.nd, n); if (dead) this.gset(G('i32', 'vg_dead'), dead);
-      for (const T of news) if (T.d.keys.length) this.iff(T.hc, () => this.callv(`tb$${T.name}$rehash`, [T.n]));
-      for (const x of vs) { this.drop(x.v.t, x.m.l); x.m.l.forEach((e, i) => this.set(e, x.l[i])); if (x.m.flag) this.set(x.m.flag, x.fl); }
+      for (const T of news) {
+        const n = this.tmp(T.n), lo = n0.get(T); if (T.d.keys.length) { const r = this.loc('i32'); this.set(r, n); this.blk(end => this.loop(top => { this.brif(cmp('le', r, lo), end); this.set(r, B('sub', 'i32', r, I(1))); this.callv(this.unhashFn(T), [U('w2r', 'r', r)]); this.br(top); })); }
+        for (const c of T.cols) if (c.kind === 'text' || c.kind === 'list') { const r = this.loc('r'), x = this.into(() => this.dropLeaf(c.leaf, this.tmp(CO(c, r)))); this.emit({ s: 'for', id: r.id, t: 'r', lo, hi: n, body: x.r }); } this.gset(T.n, lo);
+      }
+      for (const { c, u, m } of logs) this.iff(cmp('gt', LEN(u.log), m), () => this.callv(this.backFn(c), [m]));
+      leave(); for (const [T, n] of nd) this.gset(T.nd, n); if (dead) this.gset(G('i32', 'vg_dead'), dead);
+      for (const x of vs) {
+        if (x.l) { this.drop(x.v.t, x.m.l); x.m.l.forEach((e, i) => this.set(e, x.l[i])); }
+        else { const p = x.m.l[0], el = x.v.t.of; this.iff(cmp('gt', LEN(p), x.len), () => { if (this.heap(el)) { const i = this.loc('i32'), y = this.into(() => this.drop(el, this.loadAt(el, this.tmp(this.elem(p, i, el))))); this.emit({ s: 'for', id: i.id, t: 'i32', lo: x.len, hi: this.tmp(LEN(p)), body: y.r }); } this.st('i32', p, 0, x.len); }); }
+        if (x.m.flag) this.set(x.m.flag, x.fl);
+      }
       if (s.b) this.block(s.b);
     });
     this.dead = false; this.pop();
@@ -344,10 +413,11 @@ export class Lower {
     const fr = this.frames.length; this.push();
     const eff = this.ck.effOf([s.b, s.g.where], this.inst);
     this.blk(brk => {
-      this.withLens([s.b, s.g.where], eff, () => this.gen(s.g, eff, (cont, depth) => { this.loops.push({ brk, cont, depth }); this.block(s.b); this.loops.pop(); }, s));
+      this.withLens([s.b, s.g.where], this.ck.effOf([s.b, s.g], this.inst), () => this.gen(s.g, eff, (cont, depth) => { this.loops.push({ brk, cont, depth }); this.block(s.b); this.loops.pop(); }, s));
     });
     this.pop();
   }
+  busy(b) { return b.ss.some(x => (x.s === 'Assign' && this.ck.root(x.place).h === 'Col') || (x.s === 'Expr' && x.e.h === 'Call' && x.e.fn.eff.writes.size > 0)); } // does every turn change something?
   where(g, cont) { if (g.where) this.withMuts(g.where, () => { this.push(); const c = this.tmp(this.ev(g.where).l[0]); this.pop(); this.iff(this.not(c), () => this.br(cont)); }); }
   gen(g, eff, body, s) {
     const run = f => { this.blk(cont => { this.push(); this.where(g, cont); f(cont, this.frames.length - 1); this.pop(); }); };
@@ -364,7 +434,8 @@ export class Lower {
     if (g.kind === 'table') {
       const T = this.tmap.get(g.table); this.usesTable(T); const n = this.loc('i32'); this.set(n, T.n); const par = s?.par, red = [], pd = new Map(), save = this.parDel;
       if (par) { for (const v of s.red) { const m = this.vmap.get(v); red.push({ id: m.l[0].id, op: '+' }); } for (const t of eff.dels.keys()) { const l = this.loc('i32'); this.set(l, I(0)); red.push({ id: l.id, op: '+' }); pd.set(this.tmap.get(t), l); } this.parDel = pd; }
-      this.forN(n, r => { this.vmap.set(g.v, { l: [r], own: false }); this.weakFlag(g.v); run(body); }, 'r', { indep: !!s?.indep, par, red }); this.parDel = save;
+      const trail = this.trail; if (trail && s && (par || (s.indep && !g.where && this.busy(s.b)))) { for (const f of eff.writes.keys()) for (const c of this.tmap.get(f.owner).f.get(f)) this.callv(this.saveAll(c), []); for (const t of eff.dels.keys()) this.callv(this.saveAll(this.tmap.get(t).dead), []); this.trail = false; }
+      this.forN(n, r => { this.vmap.set(g.v, { l: [r], own: false }); this.weakFlag(g.v); run(body); }, 'r', { indep: !!s?.indep && !this.trail, par, red }); this.parDel = save; this.trail = trail;
       for (const [T2, l] of pd) { const d = G('i32', 'vg_dead'); this.gset(T2.nd, B('add', 'i32', T2.nd, l)); this.gset(d, B('add', 'i32', d, l)); }
       return;
     }
@@ -382,7 +453,7 @@ export class Lower {
     }
     // a list: walk the original when nothing in the loop can change it, otherwise walk a copy
     const v = this.withMuts(g.e, () => this.ev(g.e)), rt = this.ck.root(g.e);
-    const risky = !v.own && ((v.src === 'var' && rt.h === 'Var' && eff.sets.includes(rt.v)) || (v.src && v.src !== 'var' && (eff.writes.has(v.src) || eff.commits)));
+    const risky = !v.own && (v.src === 'var' ? eff.sets.includes(v.of) : !!v.src && (eff.writes.has(v.src) || eff.commits));
     const p = this.atom((risky ? this.use({ t: v.t, l: this.copy(v.t, v.l), own: true }) : this.use(v))[0]), p2 = this.tmp({ ...p }), n = this.tmp(LEN(p2)), el = v.t.of, pv = this.proven;
     this.forN(n, i => {
       const e = this.tmp(this.elem(p2, i, el)); this.vmap.set(g.v, { l: this.loadAt(el, e), own: false }); this.weakFlag(g.v); if (g.iv) this.vmap.set(g.iv, { l: [this.tmp(this.ext(i))], own: false });
@@ -455,21 +526,23 @@ export class Lower {
   // ---- places
   isPath(h) { return h.h === 'Var' || h.h === 'Col' || ((h.h === 'Fld' || h.h === 'Idx') && this.isPath(h.e)); }
   // first run every index and row expression from left to right, then follow the pointers in one go
-  path(h) { const m = new Map(); this.pre(h, m); return this.walk(h, m); }
+  path(h, mut) { const m = new Map(); this.pre(h, m); return this.open(h, m, mut); }
+  open(h, m, mut) { const p = this.walk(h, m, mut); if (mut) this.touchAll(p); return p; }
+  touchAll(p) { if (p.pk === 'col' && !p.src.chain) for (const c of p.cols) this.touch(c, p.row); }
   pre(h, m) {
     if (h.h === 'Col') m.set(h, this.atom(this.snap(this.ev(h.row)).l[0])); else if (h.h === 'Fld') this.pre(h.e, m);
-    else if (h.h === 'Idx') { this.pre(h.e, m); m.set(h, this.tmp(this.ev(h.i).l[0])); } else if (h.h !== 'Var') { const v = this.ev(h); m.set(h, { t: h.t, l: this.use(v) }); }
+    else if (h.h === 'Idx') { const s = this.hazard, w = this.writesOf(h.i); if (w) this.hazard = new Set([...(s || []), ...w]); this.pre(h.e, m); this.hazard = s; m.set(h, this.tmp(this.ev(h.i).l[0])); } else if (h.h !== 'Var') { const v = this.ev(h); m.set(h, { t: h.t, l: this.use(v) }); }
   }
   snap(v) { return { ...v, l: v.l.map(e => e.k === 'l' ? this.tmp({ ...e }) : e) }; }
-  walk(h, m) {
+  walk(h, m, mut) {
     if (h.h === 'Var') return { pk: 'var', v: h.v, l: this.vmap.get(h.v).l, t: h.t, src: 'var' };
     if (h.h === 'Col') { const T = this.tmap.get(h.f.owner); this.usesTable(T); return { pk: 'col', T, row: m.get(h), cols: T.f.get(h.f), t: h.t, src: h.f }; }
     if (h.h === 'Fld') {
-      const b = this.walk(h.e, m), a = h.e.t.off[h.f.i], n = this.ty.leaves(h.t).length, cut = x => x.slice(a, a + n);
+      const b = this.walk(h.e, m, mut), a = h.e.t.off[h.f.i], n = this.ty.leaves(h.t).length, cut = x => x.slice(a, a + n);
       return b.pk === 'col' ? { ...b, cols: cut(b.cols), t: h.t } : b.pk === 'mem' ? { ...b, off: cut(b.off), t: h.t } : { ...b, l: cut(b.l), t: h.t };
     }
     if (h.h === 'Idx') {
-      const b = this.walk(h.e, m), i = m.get(h), p = this.atom(this.load(b).l[0]), ok = this.isProven(h);
+      const b = this.walk(h.e, m, mut); if (mut) this.touchAll(b); const i = m.get(h), p = this.atom(this.load(b).l[0]), ok = this.isProven(h);
       if (!ok) this.emit({ s: 'chk', i, n: h.e.h === 'Var' && this.lens?.get(h.e.v) || this.tmp(LEN(p)), line: this.line(h.pos) });
       const y = this.layout(h.t); return { pk: 'mem', p: this.tmp({ k: 'ea', t: 'p', p, i, st: y.stride }), off: y.off, t: h.t, src: b.src, v: b.v };
     }
@@ -478,7 +551,7 @@ export class Lower {
   load(p) {
     const lv = this.ty.leaves(p.t); let l;
     if (p.pk === 'col') l = p.cols.map(c => this.tmp(CO(c, p.row))); else if (p.pk === 'mem') l = lv.map((x, i) => this.tmp(LD(x.w, p.p, 8 + p.off[i]))); else l = p.l;
-    return { t: p.t, l, own: false, src: p.src };
+    return { t: p.t, l, own: false, src: p.src, of: p.v };
   }
   storeRaw(p, ls) {
     if (p.pk === 'var') p.l.forEach((x, i) => this.set(x, ls[i])); else if (p.pk === 'mem') this.ty.leaves(p.t).forEach((x, i) => this.st(x.w, p.p, 8 + p.off[i], ls[i]));
@@ -505,8 +578,8 @@ export class Lower {
   eWrap(h) { const v = this.ev(h.e); return h.e.t.k === 'link' ? v : { ...v, l: [I(1), ...v.l], move: null, ...(v.move ? { l: [I(1), ...this.take(v)], own: true } : {}) }; }
   eVar(h) {
     const m = this.vmap.get(h.v); let l = m.l; if (h.weak && h.v.t.k !== 'link') l = [m.flag, ...l];
-    if (this.smut?.has(h.v)) { l = l.map(e => this.tmp({ ...e })); if (this.heap(h.t)) return { l: this.copy(h.t, l), own: true }; return { l, own: false, src: 'var' }; }
-    return { l, own: false, src: 'var', move: h.last && m.own && !h.weak && this.heap(h.t) ? h.v : null };
+    if (this.smut?.has(h.v)) { l = l.map(e => this.tmp({ ...e })); if (this.heap(h.t)) return { l: this.copy(h.t, l), own: true }; return { l, own: false, src: 'var', of: h.v }; }
+    return { l, own: false, src: 'var', of: h.v, move: h.last && m.own && !h.weak && this.heap(h.t) ? h.v : null };
   }
   rd(h) { const p = this.path(h), v = this.load(p); if (this.heap(v.t) && ((v.src !== 'var' && this.hazard?.has(v.src)) || (v.src === 'var' && this.smut?.has(p.v)))) return { l: this.copy(v.t, v.l), own: true }; return v; }
   eCol(h) { return this.rd(h); }
@@ -573,19 +646,19 @@ export class Lower {
   inOrder(vals, order) { const ix = [...order, ...vals.map((_, i) => i).filter(i => !order.includes(i))], r = this.takeAll(ix.map(i => vals[i])), out = []; ix.forEach((i, k) => { out[i] = r[k]; }); return out; }
   eStruct(h) { return { l: this.inOrder(h.vals, h.order).flat(), own: true }; }
   eVariant(h) { const a = this.inOrder(h.args, h.order), l = this.zeros(h.t); l[0] = I(h.vr.tag); a.forEach((ls, i) => ls.forEach((e, k) => { l[h.t.slots[h.vr.tag][i][k]] = e; })); return { l, own: true }; }
-  eNew(h) { const T = this.tmap.get(h.table); this.usesTable(T); T.usedNew = true; const a = this.inOrder(h.vals, h.order).flat(); return { l: [this.call(`tb$${T.name}$new`, 'r', T.d.keys.length ? [...a, I(this.line(h.pos))] : a)] }; }
+  eNew(h) { const T = this.tmap.get(h.table); this.usesTable(T); T.usedNew = true; const a = this.inOrder(h.vals, h.order).flat(), u = this.trail && T.d.fields.some(f => f.chain); if (u) T.usedNewU = true; return { l: [this.call(`tb$${T.name}$new${u ? '$u' : ''}`, 'r', T.d.keys.length ? [...a, I(this.line(h.pos))] : a)] }; }
   eFind(h) { const T = this.tmap.get(h.table); this.usesTable(T); T.usedFind = true; return { l: [this.call(`tb$${T.name}$find`, 'r', this.evs(h.args).flatMap(v => this.use(v)))] }; }
   eCall(h) {
-    const f = h.fn, name = this.need(f), pl = new Map(), vs = [], n = h.args.length, hz = []; let acc = null;
+    const f = h.fn, name = this.need(f, this.trail && f.eff.writes.size + f.eff.news.size + f.eff.dels.size > 0), pl = new Map(), vs = [], n = h.args.length, hz = []; let acc = null;
     for (let i = n - 1; i >= 0; i--) { hz[i] = acc; const w = this.writesOf(h.args[i].e); if (w) acc = new Set([...(acc || []), ...w]); }
     h.args.forEach((a, i) => { if (a.mut) { const m = new Map(); this.pre(a.e, m); pl.set(i, m); return; } const s = this.hazard; if (hz[i]) this.hazard = new Set([...(s || []), ...hz[i]]); vs[i] = this.ev(a.e); this.hazard = s; });
-    const args = [], back = [];
+    const args = [], back = [], changed = new Set(h.args.filter(a => a.mut).map(a => this.ck.root(a.e)).filter(r => r.h === 'Col').map(r => r.f));
     h.args.forEach((a, i) => {
-      if (a.mut) { const p = this.walk(a.e, pl.get(i)), l = this.load(p).l.map(e => this.tmp({ ...e })); args.push(...l); back.push(p); if (f.commits && p.pk === 'var') { const lv = this.ty.leaves(p.t); p.l.forEach((x, k) => { if (lv[k].kind === 'link' || this.heapIdx(p.t).includes(k)) this.set(x, this.zero(lv[k])); }); } return; }
+      if (a.mut) { const p = this.open(a.e, pl.get(i), true), l = this.load(p).l.map(e => this.tmp({ ...e })); args.push(...l); back.push(p); if (f.commits && p.pk === 'var') { const lv = this.ty.leaves(p.t); p.l.forEach((x, k) => { if (lv[k].kind === 'link' || this.heapIdx(p.t).includes(k)) this.set(x, this.zero(lv[k])); }); } return; }
       const v = vs[i], t = a.e.t === NEVER ? f.params[i].t : a.e.t; v.t = t;
       if (!this.heap(t)) { args.push(...v.l); return; }
       if (this.passOwned(f, t)) { args.push(...this.take(v)); return; }
-      if (!v.own && v.src && v.src !== 'var' && (f.commits || f.eff.writes.has(v.src))) { args.push(...this.use({ t, l: this.take(v), own: true })); return; }
+      if (!v.own && v.src && v.src !== 'var' && (f.commits || f.eff.writes.has(v.src) || changed.has(v.src))) { args.push(...this.use({ t, l: this.take(v), own: true })); return; }
       args.push(...this.use(v));
     });
     const r = this.ty.leaves(f.ret).map(l => this.loc(l.mt)), br = back.map(p => this.ty.leaves(p.t).map(l => this.loc(l.mt))), sp = f.commits && this.mortal.size && h.roots ? this.spill(h.roots) : null;
@@ -721,7 +794,7 @@ export class Lower {
   }
   mutator(h) {
     const f = h.f, el = h.place.t.of, ln = I(this.line(h.pos)), st = this.layout(el).stride, y = this.layout(el);
-    const args = h.args.map(a => { const v = this.ev(a), l = (this.heap(a.t) ? this.take(v) : v.l).map(e => this.tmp(e)); return { t: a.t, l, e: this.heap(a.t) ? this.hold(a.t, l) : null }; }), pl = this.path(h.place), p = this.loc('p'); this.set(p, this.load(pl).l[0]); const save = () => this.storeRaw(pl, [p]);
+    const args = h.args.map(a => { const v = this.ev(a), l = (this.heap(a.t) ? this.take(v) : v.l).map(e => this.tmp(e)); return { t: a.t, l, e: this.heap(a.t) ? this.hold(a.t, l) : null }; }), pl = this.path(h.place, true), p = this.loc('p'); this.set(p, this.load(pl).l[0]); const save = () => this.storeRaw(pl, [p]);
     args.forEach(a => { if (a.e) a.e.gone = true; });
     if (f === 'push') { this.pushTo(el, p, args[0].l); save(); return { l: [] }; }
     if (f === 'extend') { this.extend(el, p, args[0].l[0]); save(); return { l: [] }; }
@@ -753,7 +826,8 @@ export class Lower {
     const d = T.d, N = T.name, lv = d.fields.filter(f => !f.back).flatMap(f => this.ty.leaves(f.t)), keyed = d.keys.length > 0, kl = d.keys.flatMap(k => this.ty.leaves(k.t));
     if (T.usedNew) {
       this.func(`tb$${N}$grow`, [], [], () => { const c = this.call('rt_next_cap', 'i32', [T.cap]); for (const x of T.stores) this.emit({ s: 'cgrow', c: x, cap: T.cap, n: c }); this.gset(T.cap, c); });
-      this.func(`tb$${N}$new`, [...lv.map(l => l.mt), ...(keyed ? ['i32'] : [])], ['r'], ps => {
+      for (const u of T.usedNewU ? ['', '$u'] : ['']) this.func(`tb$${N}$new${u}`, [...lv.map(l => l.mt), ...(keyed ? ['i32'] : [])], ['r'], ps => {
+        this.trail = !!u;
         const n = this.tmp(T.n), r = this.tmp(U('w2r', 'r', n)); this.iff(cmp('eq', n, T.cap), () => this.callv(`tb$${N}$grow`, []));
         let k = 0; for (const f of d.fields) if (!f.back) for (const c of T.f.get(f)) this.cst(c, r, ps[k++]);
         if (T.dead) this.cst(T.dead, r, I(0));
@@ -775,17 +849,25 @@ export class Lower {
     });
     if (T.usedFind) this.func(`tb$${N}$find`, kl.map(l => l.mt), ['r'], ks => { this.iff(this.not(T.hc), () => this.ret([NIL])); const h = this.hash(T, ks); this.probe(T, h, q => this.iff(this.keyEq(T, q, ks), () => this.ret([q])), () => this.ret([NIL])); });
   }
+  // the functions that keep back-links up to date, each with a version for use inside `attempt`
+  linkFn(f, kind, body) { const u = this.trail; return this.later(`tb$${this.tmap.get(f.owner).name}$${f.name}$${kind}${u ? '$u' : ''}`, ['r', 'r'], [], ps => { this.trail = u; body(ps, (c, i, e) => { this.touch(c, i); this.cst(c, i, e); }); }); }
   chainFn(f) { // append row r to the chain of target t
     const R = this.tmap.get(f.owner), T = this.tmap.get(f.chain.owner), a = T.f.get(f.chain), b = R.lk.get(f.chain); this.usesTable(T);
-    return this.later(`tb$${R.name}$${f.name}$link`, ['r', 'r'], [], ([r, t]) => { this.cst(b.next, r, NIL); this.iff(cmp('eq', t, NIL), () => { this.cst(b.prev, r, NIL); this.ret(); }); const z = this.tmp(CO(a.tail, t)); this.cst(b.prev, r, z); this.iff(cmp('eq', z, NIL), () => this.cst(a.head, t, r), () => this.cst(b.next, z, r)); this.cst(a.tail, t, r); this.cst(a.cnt, t, B('add', 'i32', CO(a.cnt, t), I(1))); });
+    return this.linkFn(f, 'link', ([r, t], put) => { put(b.next, r, NIL); this.iff(cmp('eq', t, NIL), () => { put(b.prev, r, NIL); this.ret(); }); const z = this.tmp(CO(a.tail, t)); put(b.prev, r, z); this.iff(cmp('eq', z, NIL), () => put(a.head, t, r), () => put(b.next, z, r)); put(a.tail, t, r); put(a.cnt, t, B('add', 'i32', CO(a.cnt, t), I(1))); });
   }
   cutFn(f) { // take row r out of the chain of its old target o
     const R = this.tmap.get(f.owner), T = this.tmap.get(f.chain.owner), a = T.f.get(f.chain), b = R.lk.get(f.chain); this.usesTable(T);
-    return this.later(`tb$${R.name}$${f.name}$cut`, ['r', 'r'], [], ([r, o]) => { const p = this.tmp(CO(b.prev, r)), n = this.tmp(CO(b.next, r)); this.iff(cmp('eq', p, NIL), () => this.cst(a.head, o, n), () => this.cst(b.next, p, n)); this.iff(cmp('eq', n, NIL), () => this.cst(a.tail, o, p), () => this.cst(b.prev, n, p)); this.cst(a.cnt, o, B('sub', 'i32', CO(a.cnt, o), I(1))); });
+    return this.linkFn(f, 'cut', ([r, o], put) => { const p = this.tmp(CO(b.prev, r)), n = this.tmp(CO(b.next, r)); this.iff(cmp('eq', p, NIL), () => put(a.head, o, n), () => put(b.next, p, n)); this.iff(cmp('eq', n, NIL), () => put(a.tail, o, p), () => put(b.prev, n, p)); put(a.cnt, o, B('sub', 'i32', CO(a.cnt, o), I(1))); });
   }
   relink(f) { // change a link that has back-links
-    const R = this.tmap.get(f.owner), c = R.f.get(f)[0], link = this.chainFn(f), cut = this.cutFn(f);
-    return this.later(`tb$${R.name}$${f.name}$set`, ['r', 'r'], [], ([r, t]) => { const o = this.tmp(CO(c, r)); this.iff(cmp('eq', o, t), () => this.ret()); this.iff(cmp('ne', o, NIL), () => this.callv(cut, [r, o])); this.cst(c, r, t); this.callv(link, [r, t]); });
+    const c = this.tmap.get(f.owner).f.get(f)[0], link = this.chainFn(f), cut = this.cutFn(f);
+    return this.linkFn(f, 'set', ([r, t], put) => { const o = this.tmp(CO(c, r)); this.iff(cmp('eq', o, t), () => this.ret()); this.iff(cmp('ne', o, NIL), () => this.callv(cut, [r, o])); put(c, r, t); this.callv(link, [r, t]); });
+  }
+  unhashFn(T) { // take the newest row out of the index. It went into the first empty slot on its way, so emptying that slot leaves the index as it was before
+    return this.later(`tb$${T.name}$unhash`, ['r'], [], ([r]) => {
+      const h = this.hash(T, this.keyCols(T).map(c => this.tmp(CO(c, r)))), want = this.tmp(this.packed(h, r)), i = this.loc('i32'), mask = this.tmp(B('sub', 'i32', T.hc, I(1))); this.set(i, B('and', 'i32', h, mask));
+      this.loop(top => { this.iff(cmp('eq', this.entry(T, i), want), () => { this.st('i64', this.slotAt(T, i), 0, J(-1)); this.ret(); }); this.set(i, B('and', 'i32', B('add', 'i32', i, I(1)), mask)); this.br(top); });
+    });
   }
 
   // ---- commit: everything deleted disappears at once, and every link in the program is repaired
@@ -796,6 +878,38 @@ export class Lower {
     if (t.k === 'enum') { const r = this.loc('i32'); this.set(r, I(0)); t.d.variants.forEach((v, vi) => { if (!v.fields.some(f => this.dies(f.t))) return; this.iff(cmp('eq', ls[0], I(vi)), () => v.fields.forEach((f, fi) => { if (!this.dies(f.t)) return; const x = this.doomed(f.t, t.slots[vi][fi].map(k => ls[k])); if (x) this.set(r, B('or', 'i32', r, x)); })); }); return r; }
     return null;
   }
+  // the links a value can't do without: where each sits, what it points at, and the enum cases it belongs to
+  needs(t, at = k => k, when = []) {
+    if (!this.dies(t)) return [];
+    if (t.k === 'link') { const T = this.tmap.get(t.table); return T.used ? [{ i: at(0), T, when }] : []; }
+    if (t.k === 'struct') return t.d.fields.flatMap((f, j) => this.needs(f.t, k => at(t.off[j] + k), when));
+    if (t.k === 'enum') return t.d.variants.flatMap((v, vi) => v.fields.flatMap((f, j) => this.needs(f.t, k => at(t.slots[vi][j][k]), [...when, [at(0), vi]])));
+    return [];
+  }
+  // Sweeping settles shallow cascades fast, but a deep one could need a sweep per level. So the rest is followed link by link:
+  // list who needs whom, once, and then visit every row that goes exactly once.
+  follow(casc) {
+    const E = []; for (const [S, fs] of casc) for (const f of fs) for (const n of this.needs(f.t)) { let e = E.find(x => x.S === S && x.f === f && x.i === n.i && x.T === n.T); if (!e) E.push(e = { S, f, i: n.i, T: n.T, whens: [] }); e.whens.push(n.when); }
+    const X = [...new Set(E.map(e => e.T))], bytes = T => B('mul', 'i64', this.ext(T.n), J(4)), arr = T => this.call('rt_alloc', 'p', [bytes(T)]), cell = (p, i) => ({ k: 'ea', t: 'p', p, i, st: 4 }), at = (p, i) => ({ k: 'ld', t: 'r', w: 'r', p: cell(p, i), off: 0 });
+    for (const e of E) { e.head = arr(e.T); this.emit({ s: 'fill', p: e.head, v: 255, n: bytes(e.T) }); e.next = arr(e.S); }
+    const Q = new Map(X.map(T => { const n = this.loc('i32'); this.set(n, I(0)); return [T, { p: arr(T), n }]; })), push = (T, r) => { const q = Q.get(T); if (!q) return; this.st('r', cell(q.p, q.n), 0, r); this.set(q.n, B('add', 'i32', q.n, I(1))); };
+    for (const [S] of casc) this.forN(this.tmp(S.n), r => this.iff(this.not(this.tmp(CO(S.dead, r))), () => {
+      for (const e of E) if (e.S === S) for (const when of e.whens) {
+        const add = () => { const l = this.tmp(CO(S.f.get(e.f)[e.i], r)); this.iff(cmp('ne', l, NIL), () => { this.st('r', cell(e.next, r), 0, at(e.head, l)); this.st('r', cell(e.head, l), 0, r); }); };
+        const go = k => k === when.length ? add() : this.iff(cmp('eq', this.tmp(CO(S.f.get(e.f)[when[k][0]], r)), I(when[k][1])), () => go(k + 1)); go(0);
+      }
+    }));
+    for (const T of X) this.forN(this.tmp(T.n), r => this.iff(this.tmp(CO(T.dead, r)), () => push(T, r)));
+    this.loop(top => {
+      for (const T of X) { const q = Q.get(T); this.blk(empty => this.loop(again => {
+        this.brif(this.not(q.n), empty); this.set(q.n, B('sub', 'i32', q.n, I(1))); const t = this.tmp(at(q.p, q.n));
+        for (const e of E) if (e.T === T) { const r = this.loc('r'), S = e.S; this.set(r, at(e.head, t)); this.blk(end => this.loop(next => { this.brif(cmp('eq', r, NIL), end); this.iff(this.not(this.tmp(CO(S.dead, r))), () => { this.cst(S.dead, r, I(1)); this.gset(S.nd, B('add', 'i32', S.nd, I(1))); push(S, r); }); this.set(r, at(e.next, r)); this.br(next); })); }
+        this.br(again);
+      })); }
+      let any = null; for (const T of X) { const n = Q.get(T).n; any = any ? this.tmp(B('or', 'i32', any, n)) : n; } this.brif(any, top);
+    });
+    for (const e of E) { this.callv('rt_free', [e.head, bytes(e.T)]); this.callv('rt_free', [e.next, bytes(e.S)]); } for (const T of X) this.callv('rt_free', [Q.get(T).p, bytes(T)]);
+  }
   genCommit() {
     if (!this.mortal.size) return;
     const M = this.tables.filter(t => t.mortal && t.used), all = this.tables.filter(t => t.used), dead = G('i32', 'vg_dead'), fields = T => T.d.fields.filter(f => !f.back);
@@ -803,7 +917,16 @@ export class Lower {
       this.iff(this.not(dead), () => this.ret());
       // 1. a row that needs a deleted row goes too, until nothing changes
       const casc = M.map(T => [T, fields(T).filter(f => this.dies(f.t))]).filter(x => x[1].length);
-      if (casc.length) { const ch = this.loc('i32'); this.loop(top => { this.set(ch, I(0)); for (const [T, fs] of casc) this.forN(this.tmp(T.n), r => { this.iff(this.not(this.tmp(CO(T.dead, r))), () => { let bad = null; for (const f of fs) { const x = this.doomed(f.t, T.f.get(f).map(c => this.tmp(CO(c, r)))); if (x) bad = bad ? this.tmp(B('or', 'i32', bad, x)) : x; } this.iff(bad, () => { this.cst(T.dead, r, I(1)); this.gset(T.nd, B('add', 'i32', T.nd, I(1))); this.set(ch, I(1)); }); }); }); this.brif(ch, top); }); }
+      if (casc.length) {
+        const ch = this.loc('i32'), left = this.loc('i32'); this.set(left, I(this.sweeps));
+        this.blk(settled => {
+          this.loop(top => {
+            this.set(ch, I(0)); for (const [T, fs] of casc) this.forN(this.tmp(T.n), r => { this.iff(this.not(this.tmp(CO(T.dead, r))), () => { let bad = null; for (const f of fs) { const x = this.doomed(f.t, T.f.get(f).map(c => this.tmp(CO(c, r)))); if (x) bad = bad ? this.tmp(B('or', 'i32', bad, x)) : x; } this.iff(bad, () => { this.cst(T.dead, r, I(1)); this.gset(T.nd, B('add', 'i32', T.nd, I(1))); this.set(ch, I(1)); }); }); });
+            this.brif(this.not(ch), settled); this.set(left, B('sub', 'i32', left, I(1))); this.brif(left, top);
+          });
+          this.follow(casc);
+        });
+      }
       // 2. list the holes and work out the new row numbers
       const holes = (T, f) => this.forN(this.tmp(T.nd), k => f(this.tmp({ k: 'ld', t: 'r', w: 'r', p: { k: 'ea', t: 'p', p: T.ho, i: k, st: 4 }, off: 0 })), 'i32');
       for (const T of M) this.iff(T.nd, () => { this.gset(T.ho, this.call('rt_holes', 'p', [{ k: 'cptr', t: 'p', c: T.dead }, T.n, T.nd])); this.gset(T.rm, this.call('rt_renumber', 'p', [T.ho, T.nd, T.n])); });
@@ -835,6 +958,6 @@ export class Lower {
       this.gset(dead, I(0));
     });
   }
-  genFini() { this.func('vg_fini', [], [], () => { for (const T of this.tables) if (T.used) { for (const c of T.cols) if (!c.hid && (c.kind === 'text' || c.kind === 'list')) this.forN(this.tmp(T.n), r => this.dropLeaf(c.leaf, this.tmp(CO(c, r)))); if (T.h) this.iff(T.hc, () => this.callv('rt_free', [T.h, B('mul', 'i64', this.ext(T.hc), J(8))])); } }); }
+  genFini() { this.func('vg_fini', [], [], () => { for (const T of this.tables) if (T.used) { for (const c of T.cols) if (!c.hid && (c.kind === 'text' || c.kind === 'list')) this.forN(this.tmp(T.n), r => this.dropLeaf(c.leaf, this.tmp(CO(c, r)))); if (T.h) this.iff(T.hc, () => this.callv('rt_free', [T.h, B('mul', 'i64', this.ext(T.hc), J(8))])); } for (const { undo: u } of this.undos) { this.iff(LEN(u.log), () => this.emit({ s: 'unreachable' })); this.callv('rt_list_free', [u.log, J(u.size)]); this.callv('rt_list_free', [u.stamp, J(8)]); } }); }
 }
 export function lower(ck, src, opt) { const l = new Lower(ck, src, opt), p = l.run(); p.imports = l.imports; return p; }

@@ -1,10 +1,10 @@
 // Verdigris: the compiler's front door.
 import { parse, formatError, lineCol, fileAt, VgError } from './syntax.js';
-import { Checker, describeEffects } from './check.js';
+import { Checker, describeEffects, effectText } from './check.js';
 import { lower } from './lower.js';
 import { emitC } from './emit_c.js';
 import { emitWasm } from './emit_wasm.js';
-export { formatError, lineCol, describeEffects };
+export { formatError, lineCol, describeEffects, effectText };
 
 // which fields the compiler decided to keep side by side in memory
 export function describeLayout(prog) {
@@ -34,8 +34,8 @@ export function check(src, { name = 'main.vg', load = null } = {}) {
     const last = files[files.length - 1], x = { name: home + path, path, text, base: last.base + last.text.length + 1 }; files.push(x); return x;
   }
 }
-export function compile(src, { target = 'wasm', checked = false, leaks = false, runtime, name, load } = {}) {
+export function compile(src, { target = 'wasm', checked = false, leaks = false, runtime, name, load, sweeps } = {}) {
   const r = check(src, { name, load }); if (!r.ok) return r;
-  const prog = lower(r.ck, r.files, { ptr: target === 'c' ? 8 : 4, checked, leaks });
+  const prog = lower(r.ck, r.files, { ptr: target === 'c' ? 8 : 4, checked, leaks, sweeps });
   return { ...r, prog, ...(target === 'c' ? { c: emitC(prog, { runtime, files: r.files.map(f => f.name) }) } : emitWasm(prog)) };
 }

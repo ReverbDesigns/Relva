@@ -161,6 +161,7 @@ export class Checker {
     let inst = this.insts.get(key);
     if (inst) { if (!inst.ret) this.err(`\`${d.name}\` calls itself, so it needs a written return type`, pos, `add \`-> type\` to \`fn ${d.name}\``); return inst; }
     inst = { name: d.name, key, decl: d, id: this.insts.size, params: [], ret: d.ret ? this.within(d.mod, () => this.type(d.ret)) : null, commits: !!(this.commits.get(d) || (d.top && this.mayCommit(d.body))) };
+    if (!d.ret && d.body && !this.givesValue(d.body)) inst.ret = UNIT; // no `return` with a value anywhere, so it can call itself without saying what it returns
     this.insts.set(key, inst); this.enter(inst);
     try {
       d.params.forEach((p, i) => { const v = this.declare(p.name, ts[i], p.pos, p.mut); v.param = i; v.mutParam = p.mut; inst.params.push(v); });
@@ -184,6 +185,7 @@ export class Checker {
     } catch (e) { this.leave(); if (!inst.ret) inst.ret = UNIT; inst.bad = true; throw e; }
     this.leave(); return inst;
   }
+  givesValue(x) { return Array.isArray(x) ? x.some(y => this.givesValue(y)) : !!x && typeof x === 'object' && ((x.k === 'Return' && !!x.e) || Object.keys(x).some(k => k !== 'pos' && this.givesValue(x[k]))); }
   mutsStrong(pos) { for (const v of this.fx.inst.params) if (v.mutParam && this.fx.weak.has(v)) this.err(`\`${v.name}\` may have been deleted by a commit, but it is handed back to the caller here`, pos, `give \`${v.name}\` a fresh row before returning, or make the parameter optional`); }
 
   // ---- scopes and flow
@@ -870,7 +872,19 @@ export class Checker {
     this.mortal = new Set(); for (const i of list) for (const t of i.eff.dels.keys()) this.mortal.add(t);
     for (let ch = true; ch;) { ch = false; for (const t of this.tables) if (!this.mortal.has(t) && t.fields.some(f => !f.back && this.dies(f.t))) { this.mortal.add(t); ch = true; } }
   }
-  dies(t) { return t.k === 'link' ? this.mortal.has(t.table) : t.k === 'struct' ? t.d.fields.some(f => this.dies(f.t)) : t.k === 'enum' ? t.d.variants.some(v => v.fields.some(f => this.dies(f.t))) : false; }
+  // is a value of this type lost when a row it needs is gone?
+  dies(t, gone = this.mortal) { return t.k === 'link' ? gone.has(t.table) : t.k === 'struct' ? t.d.fields.some(f => this.dies(f.t, gone)) : t.k === 'enum' ? t.d.variants.some(v => v.fields.some(f => this.dies(f.t, gone))) : false; }
+  // or does it only lose something: an optional, or an entry of a list?
+  loosens(t, gone, inside = false, seen = new Set()) {
+    if (t.k === 'link') return inside && gone.has(t.table); const k = t.key + inside; if (seen.has(k)) return false; seen.add(k);
+    return t.k === 'opt' || t.k === 'list' ? this.loosens(t.of, gone, true, seen) : t.k === 'struct' ? t.d.fields.some(f => this.loosens(f.t, gone, inside, seen)) : t.k === 'enum' ? t.d.variants.some(v => v.fields.some(f => this.loosens(f.t, gone, inside, seen))) : false;
+  }
+  // what goes along when rows of these tables are deleted: tables that lose rows too, and fields whose links are emptied
+  takesAlong(tables) {
+    const gone = new Set(tables), along = new Set(), own = t => t.fields.filter(f => !f.back);
+    for (let ch = true; ch;) { ch = false; for (const t of this.tables) if (!along.has(t) && own(t).some(f => this.dies(f.t, gone))) { along.add(t); gone.add(t); ch = true; } }
+    return { along: [...along], empties: this.tables.flatMap(own).filter(f => this.loosens(f.t, gone)) };
+  }
   // effects of one call seen from the caller: parameter rows become the caller's rows
   through(c, inst) {
     const e = c.fn.eff, map = s => { const r = new Set(); for (const k of s) r.add(typeof k === 'number' ? this.rowRoot(c.args[k]?.e) : k); return r; }, m = x => new Map([...x].map(([f, s]) => [f, map(s)]));
@@ -984,12 +998,16 @@ export class Checker {
   }
 }
 
-// one readable line per function: what it touches
+// for every function: what it touches, and what its deletions take along
 export function describeEffects(ck) {
-  const nm = f => `${f.owner.name}.${f.name}`, out = [];
+  const of = t => t.label.slice(t.name.length), nm = f => `${f.owner.name}.${f.name}${of(f.owner)}`, tn = t => t.label, out = [];
   for (const i of ck.insts.values()) {
     if (!i.eff) continue; const e = i.eff, w = [...e.writes.keys()].map(nm).sort(), r = [...e.reads].filter(f => !e.writes.has(f)).map(nm).sort();
-    out.push({ name: i.decl.top ? 'program' : i.name, sig: i.params.map(p => tstr(p.t)).join(', '), reads: r, writes: w, adds: [...e.news].map(t => t.name).sort(), deletes: [...e.dels.keys()].map(t => t.name).sort(), commits: e.commits, loads: e.loads, saves: e.saves, prints: e.prints, random: e.rand, pure: !w.length && !e.news.size && !e.dels.size && !e.commits && !e.prints && !e.rand && !e.loads && !e.saves });
+    const go = ck.takesAlong(e.dels.keys()); out.push({ name: i.decl.top ? 'program' : i.name, sig: i.params.map(p => tstr(p.t)).join(', '), reads: r, writes: w, adds: [...e.news].map(tn).sort(), deletes: [...e.dels.keys()].map(tn).sort(), along: go.along.map(tn).sort(), empties: go.empties.map(nm).sort(), commits: e.commits, loads: e.loads, saves: e.saves, prints: e.prints, random: e.rand, pure: !w.length && !e.news.size && !e.dels.size && !e.commits && !e.prints && !e.rand && !e.loads && !e.saves });
   }
   return out;
+}
+export function effectText(e) {
+  const list = (what, xs) => xs.length ? `\n  ${what.padEnd(9)}${xs.join(', ')}` : '';
+  return `${e.name}(${e.sig})${e.pure ? '  pure' : ''}${list('reads', e.reads)}${list('changes', e.writes)}${list('adds', e.adds)}${list('deletes', e.deletes)}${list('with it', e.along)}${list('empties', e.empties)}${e.commits ? '\n  commits' : ''}${e.loads ? '\n  reads files' : ''}${e.saves ? '\n  writes files' : ''}`;
 }

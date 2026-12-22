@@ -16,7 +16,9 @@ jobs:
         run: node tests/run.mjs
       - name: Real files on a real disk
         run: node tests/disk.mjs
+      - name: Costs that follow the size of a change
+        run: node tests/cost.mjs
       - name: Code blocks in the documents
         run: node tests/docs.mjs
-      - name: 500 random programs, new ones every time
-        run: node tests/fuzz.mjs $((GITHUB_RUN_NUMBER * 1000)) 500 25
+      - name: 1,000 random programs, new ones every time
+        run: node tests/fuzz.mjs $((GITHUB_RUN_NUMBER * 1000)) 1000 50

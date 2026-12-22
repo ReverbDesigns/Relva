@@ -1,0 +1,84 @@
+The compiler leaves out the check of an index when it can prove that the index is inside the list. These programs come as close to that proof as possible without being it.
+=== a loop up to the length of a list that gets shorter
+var xs = [1, 2, 3, 4]
+for i in 0..xs.len { print(xs[i]); xs.pop() }
+//> 1
+//> 2
+//x index 2 is outside a list of length 2
+=== a loop over a list that gets shorter, with positions
+var xs = [1, 2, 3, 4]
+for i, x in xs { xs.pop(); print(x, xs[i]) }
+//> 1 1
+//> 2 2
+//x index 2 is outside a list of length 1
+=== an index with a distance in a list that gets shorter
+var xs = [1, 2, 3, 4, 5, 6]
+for i in 0..3 { print(xs[i + 2]); xs.pop(); xs.pop() }
+//> 3
+//> 4
+//x index 4 is outside a list of length 2
+=== one step past the end
+let xs = [1, 2, 3]
+var t = 0
+for i in 0..xs.len { t += xs[i]; print(t); t += xs[i + 1] }
+//> 1
+//> 5
+//> 11
+//x index 3 is outside a list of length 3
+=== up to and including the length
+let xs = [1, 2]
+for i in 0..=xs.len { print(xs[i]) }
+//> 1
+//> 2
+//x index 2 is outside a list of length 2
+=== starting below zero
+let xs = [1, 2]
+for i in -1..xs.len { print("at {i}"); print(xs[i]) }
+//> at -1
+//x index -1 is outside a list of length 2
+=== starting below zero with a distance that starts inside
+let xs = [1, 2]
+for i in -1..xs.len - 1 { print(xs[i + 1]) }
+for i in -1..xs.len - 1 { print("at {i}"); print(xs[i]) }
+//> 1
+//> 2
+//> at -1
+//x index -1 is outside a list of length 2
+=== the length of another list
+let xs = [1, 2]
+let ys = [1, 2, 3]
+for i in 0..ys.len { print(xs[i]) }
+//> 1
+//> 2
+//x index 2 is outside a list of length 2
+=== a function that shortens the list halfway through a turn
+fn cut(mut xs: [int]) -> int { xs = [xs[0]]; return 0 }
+var xs = [1, 2, 3]
+for i in 0..xs.len { print(xs[i] + (if i == 1 { cut(mut xs) } else { 0 }) + xs[i]) }
+//> 2
+//x index 1 is outside a list of length 1
+=== a list that is replaced by a shorter one
+var xs = [1, 2, 3]
+let ys = [4]
+for i in 0..xs.len { print(xs[i]); if i == 0 { xs = ys } }
+//> 1
+//x index 1 is outside a list of length 1
+=== counting down past zero
+let xs = [1, 2]
+for i in 0..3 { print(xs[xs.len - 1 - i]) }
+//> 2
+//> 1
+//x index -1 is outside a list of length 2
+=== a nested loop that goes one too far
+let xs = [1, 2, 3]
+for i in 0..xs.len { for j in 0..i + 2 { if j > 2 { print("next") }; print(xs[j]) } }
+//> 1
+//> 2
+//> 1
+//> 2
+//> 3
+//> 1
+//> 2
+//> 3
+//> next
+//x index 3 is outside a list of length 3
