@@ -3,7 +3,7 @@ const CT = { i32: 'i32', i64: 'i64', f64: 'f64', f32: 'f32', r: 'u32', p: 'P' },
 const BIN = { add: '+', sub: '-', mul: '*', div: '/', and: '&', or: '|', xor: '^', eq: '==', ne: '!=', lt: '<', le: '<=', gt: '>', ge: '>=' };
 
 const stT = S => S.cols.length > 1 ? 'T$' + S.name : WT[S.cols[0].w];
-export function emitC(prog, { runtime = 'rt.c', asan = false } = {}) {
+export function emitC(prog, { runtime = 'rt.c', files = ['main.vg'], asan = false } = {}) {
   const out = [], sigs = new Map(), w = s => out.push(s);
   w(`#include "${runtime}"`);
   w(`#ifdef VG_ASAN
@@ -110,7 +110,8 @@ static inline i64 vg_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__builtin
     w(heads[fi] + ' {'); const ps = new Set(f.params), by = {}; f.locals.forEach((t, i) => { if (!ps.has(i)) (by[CT[t]] ??= []).push('l' + i); });
     for (const t in by) w(`  ${t === 'P' ? 'P ' + by[t].join(', ') : t + ' ' + by[t].join(', ')};`); for (const c of cols) w(`  HOIST(${stT(c)}, ${c.name})`); body.forEach(w); w('}');
   });
-  w('int main(void) {'); if (out.some(l => l.includes('#pragma omp'))) w('  #pragma omp parallel'); w('  rt_guard();'); w('#ifndef VG_ASAN'); for (const S of prog.stores) w(`  ${S.name} = (${stT(S)} *)rt_col_reserve(sizeof(${stT(S)}));`); w('#endif');
+  w(`static const char *const vg_files[] = { ${files.map(f => '"' + [...new TextEncoder().encode(f)].map(b => '\\' + b.toString(8).padStart(3, '0')).join('') + '"').join(', ')} };`);
+  w('int main(int argc, char **argv) {\n  rt_files = vg_files; rt_argc = argc; rt_argv = argv;'); if (out.some(l => l.includes('#pragma omp'))) w('  #pragma omp parallel'); w('  rt_guard();'); w('#ifndef VG_ASAN'); for (const S of prog.stores) w(`  ${S.name} = (${stT(S)} *)rt_col_reserve(sizeof(${stT(S)}));`); w('#endif');
   w(`  ${prog.main}();`); if (prog.frame) w(`  for (int i = 0; i < 60; i++) ${prog.frame}(i / 60.0);`); w('  rt_flush();'); if (fm.has('vg_fini')) w('  vg_fini(); if (rt_live) { fflush(stdout); fprintf(stderr, "LEAK: %lld blocks still held\\n", (long long)rt_live); return 99; }'); w('  return 0;\n}');
   return out.join('\n') + '\n';
 }

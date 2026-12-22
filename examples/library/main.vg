@@ -1,0 +1,18 @@
+// vg run examples/library/main.vg -- lend "Dune" Ada
+// vg run examples/library/main.vg -- leave Ada
+// vg run examples/library/main.vg
+use Book, lend, leave from "books.vg"
+use load, save from "store.vg"
+
+let file = "books.txt"
+load(file)
+
+let words = args()
+if words.len == 3 and words[0] == "lend" { lend(words[1], words[2]) }
+if words.len == 2 and words[0] == "leave" {
+  let known = leave(words[1])
+  if not known { print("nobody called {words[1]}") }
+}
+
+for b in Book { print("{b.title:<12}{b.reader?.name ?? "on the shelf"}") }
+save(file)

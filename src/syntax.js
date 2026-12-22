@@ -124,17 +124,31 @@ class Parser {
   program() {
     const items = [], top = [];
     while (!this.at('eof')) {
-      const t = this.p;
       if (this.eat(';')) continue;
+      if (this.word('use') && this.t[this.i + 1].k === 'id') { items.push(this.use()); continue; }
+      const pub = this.word('pub') && !this.t[this.i + 1].nl && (['table', 'struct', 'enum', 'fn', 'const'].includes(this.t[this.i + 1].k) || this.t[this.i + 1].v === 'pure') ? this.t[this.i++] : null, t = this.p, had = items.length;
       if (this.at('table')) items.push(this.record('Table'));
       else if (this.at('struct')) items.push(this.record('Struct'));
       else if (this.at('enum')) items.push(this.enum());
       else if (this.at('fn') || (this.word('pure') && this.t[this.i + 1].k === 'fn')) items.push(this.fn());
       else if (this.at('const')) { this.i++; const n = this.lower('a constant name'); this.need('='); items.push({ k: 'Const', name: n.v, e: this.expr(), pos: n.pos }); this.end(); }
       else top.push(this.stmt());
+      if (pub) items[had].pub = true;
       if (this.p === t) this.fail(`I didn't expect ${show(t)} here`);
     }
     return { items, top };
+  }
+  // use Circle, area as circle_area from "shapes.vg"
+  use() {
+    const pos = this.p.pos, names = []; this.i++;
+    do {
+      const n = this.name(), as = this.eatWord('as') ? this.name() : n;
+      if (upper(n.v) !== upper(as.v)) this.fail(`\`${n.v}\` and \`${as.v}\` have to start the same way`, 'capitals are for tables and types', as);
+      names.push({ name: n.v, as: as.v, pos: n.pos, asPos: as.pos });
+    } while (this.eat(','));
+    if (!this.eatWord('from')) this.fail(`expected \`from\` here, found ${show(this.p)}`, 'for example `use area from "shapes.vg"`');
+    const f = this.need('str', 'a file name in quotes'); if (f.parts.some(p => typeof p !== 'string')) this.fail('a file name has to be plain text', undefined, f);
+    this.end(); return { k: 'Use', names, path: f.parts.join(''), pathPos: f.pos, pos };
   }
   record(kind) {
     this.i++;
@@ -400,8 +414,10 @@ class Parser {
   }
 }
 
-export function parse(src) { return new Parser(lex(src)).program(); }
+export function parse(src, base = 0) { return new Parser(lex(src, base)).program(); }
 
+// Positions count on from one file to the next, so a single number also says which file it is in.
+export const fileAt = (files, pos) => { let i = files.length - 1; while (i > 0 && files[i].base > pos) i--; return i; };
 export function lineCol(src, pos) {
   let l = 1, s = 0;
   for (let i = 0; i < pos && i < src.length; i++) if (src[i] === '\n') { l++; s = i + 1; }
@@ -409,6 +425,7 @@ export function lineCol(src, pos) {
 }
 export function formatError(src, e, file = '') {
   if (e.pos === undefined) return `error: ${e.message}`;
+  if (e.file) { src = e.file.text; file = e.file.name; }
   const { line, col } = lineCol(src, e.pos), text = src.split('\n')[line - 1] || '', g = String(line);
   return `error: ${e.message}\n ${' '.repeat(g.length)}--> ${file ? file + ':' : 'line '}${line}:${col}\n ${g} | ${text}\n ${' '.repeat(g.length)} | ${' '.repeat(Math.max(0, col - 1))}^` +
     (e.hint ? `\n ${' '.repeat(g.length)} = try: ${e.hint}` : '');

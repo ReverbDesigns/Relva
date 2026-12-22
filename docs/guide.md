@@ -2,7 +2,7 @@
 
 The whole language, why a program cannot touch freed memory, and what that costs. Every code block here is run by `node tests/docs.mjs`.
 
-[Two kinds of data](#two-kinds-of-data) · [Delete and commit](#delete-and-commit) · [The language](#the-language) · [Why it is safe](#why-a-program-cannot-touch-freed-memory) · [What stops a program](#what-stops-a-running-program) · [What it costs](#what-it-costs) · [Inside the compiler](#inside-the-compiler)
+[Two kinds of data](#two-kinds-of-data) · [Delete and commit](#delete-and-commit) · [The language](#the-language) · [Several files](#several-files) · [Reading and writing files](#reading-and-writing-files) · [Why it is safe](#why-a-program-cannot-touch-freed-memory) · [What stops a program](#what-stops-a-running-program) · [What it costs](#what-it-costs) · [Inside the compiler](#inside-the-compiler)
 
 ## Two kinds of data
 
@@ -70,6 +70,8 @@ After a `commit`, or a call that may commit, a link in a variable counts as poss
 | `par for x in T { }` | runs on all processors, if the compiler can prove that is safe |
 | `attempt { ... reject ... } else { ... }` | all of the block happens, or none of it |
 | `"{name} is {x:.2}"` | text with values in it |
+| `use area from "shapes.vg"`, `pub fn` | bring in a name from another file, share one |
+| `read_file write_file append_file args` | files, and the words the program was started with |
 
 A longer example, with keys, optionals and formatting:
 
@@ -123,6 +125,96 @@ error: `double` is marked `pure`, but it adds to `Log`
    |         ^
 ```
 
+## Several files
+
+```rust verdigris
+// main.vg
+use Shape, area, unit as size from "shapes.vg"
+
+let shapes: [Shape] = [Circle(1.0), Square(2.0)]
+for s in shapes { print("{area(s):.2} {size}") }
+
+// shapes.vg
+pub enum Shape { Circle(r: float), Square(side: float) }
+pub const unit = "cm2"
+const pi = 3.14159
+
+pub fn area(s: Shape) -> float {
+  return match s {
+    Circle(r) => pi * r * r
+    Square(a) => a * a
+  }
+}
+```
+
+```text prints
+3.14 cm2
+4.00 cm2
+```
+
+* **`pub` shares, everything else is private.** Two files can each have their own `Item` or `helper` without a clash.
+* **You name what you use**, so every name in a file is either made there or listed at a `use`. `as` gives it another name. An enum brings its variants along.
+* **Paths start from the folder of the file they are written in**, use `/`, and end in `.vg`.
+* **Files may use each other in circles**, because the whole program is compiled as one. That is also why `commit` still sees every link, in every file.
+* **Only the file you run has statements outside functions.** Using a file never runs anything.
+* **A private table is private by name only.** A function may still hand out one of its rows, and whoever holds a row can read, change or delete it.
+
+## Reading and writing files
+
+```rust verdigris
+table Score { name: text key, points: int }
+
+fn save(path: text) -> bool = write_file(path, ["{s.name},{s.points}" for s in Score].join("\n"))
+
+fn load(path: text) {
+  for line in (read_file(path) ?? "").lines() {
+    let parts = line.split(",")
+    new Score(parts[0], parts[1].to_int() ?? 0)
+  }
+}
+
+new Score("Ada", 7)
+new Score("Bo", 5)
+if not save("scores.csv") { fail("I can't save the scores") }
+
+clear Score
+commit
+load("scores.csv")
+print([s.name for s in Score], sum(s.points for s in Score))
+```
+
+```text prints
+["Ada", "Bo"] 12
+```
+
+| | |
+|---|---|
+| `read_file(path) -> text?` | the whole file, or `none` if it can't be read |
+| `write_file(path, text) -> bool` | replaces the file, and says whether that worked |
+| `append_file(path, text) -> bool` | adds to the end |
+| `args() -> [text]` | `vg run file.vg -- a b` gives `["a", "b"]` |
+
+* **A failure can't be missed.** Reading gives a `text?`, and a write whose answer is ignored does not compile.
+* **A failed write leaves the old file alone.** The new one is finished next to it and then swapped in. That is not possible for symbolic and hard links, for devices, or in a folder where the program can't make files. Those are written directly.
+* **No writing inside `attempt`.** Its promise is all or nothing, and a file on disk can't be rolled back. The compiler looks through every function you call.
+* **`pure fn` and `par for` can't touch files**, and `vg effects` lists every function that does.
+
+In the playground, files live in memory and vanish when the program ends.
+
+```rust verdigris refused
+fn save(n: int) { if not write_file("n.txt", "{n}") { fail("disk") } }
+var n = 1
+attempt { n = 2; save(n) }
+```
+
+```text says
+error: `save` writes a file, so it can't run inside `attempt`
+  --> line 3:18
+ 3 | attempt { n = 2; save(n) }
+   |                  ^
+   = try: a file on disk can't be rolled back: write it after the block
+```
+
 ## Why a program cannot touch freed memory
 
 1. **There is nothing to misuse.** No expression names a memory address. Values are copied, and a link is a typed row number.
@@ -133,11 +225,11 @@ error: `double` is marked `pure`, but it adds to `Log`
 6. **Parallel loops** are accepted only if each turn changes nothing but its own row, reads no changing column of another row, and touches shared totals only with `+=`.
 7. **What can't be known early** stops the program with a clear message.
 
-This is an argument, not a mathematical proof. You also have to trust the compiler (about 2,600 dense lines of JavaScript), the runtime (about 500 lines of C), and `gcc` or your browser.
+This is an argument, not a mathematical proof. You also have to trust the compiler (about 2,700 dense lines of JavaScript), the runtime (about 550 lines of C), and `gcc` or your browser.
 
 ## What stops a running program
 
-An index outside a list, division by zero, `!` on nothing, two rows with one key, running out of memory, and runaway recursion. The program prints what it had printed so far, says what went wrong and where, and ends with exit code 101.
+An index outside a list, division by zero, `!` on nothing, two rows with one key, running out of memory, and runaway recursion. The program prints what it had printed so far, says what went wrong, and on which line of which file, and ends with exit code 101.
 
 Whole numbers wrap around when they get too large, unless you compile with `--checked`. That matches Rust's release and debug builds.
 
@@ -163,6 +255,7 @@ What you get for it: links half the size of a pointer, no counting or checking w
 | `src/emit_c.js`, `src/emit_wasm.js` | simple steps to C or WebAssembly |
 | `runtime/rt.c` | memory, text, numbers, sorting, drawing; `build-runtime.sh` makes the WebAssembly version with clang |
 | `web/` | the playground and the pictures; `node web/build.mjs` writes `docs/index.html` |
+| `src/host.js`, `src/disk.js` | running WebAssembly, and its access to real files |
 | `bin/vg.js` | `run`, `build`, `check`, `effects`, `c`, with `--wasm`, `--checked` and `-o` |
 
-Tests: `node tests/run.mjs` runs every program in `tests/*.txt` as WebAssembly, with overflow checks, as native code, and as native code under memory detectors. `node tests/fuzz.mjs 1 1000 50` makes a thousand random programs that create, link, change, delete, commit and roll back, compares their output with a separate model of the rules, and runs every fiftieth under the memory detectors too.
+Tests: `node tests/run.mjs` runs every program in `tests/*.txt` as WebAssembly, with overflow checks, as native code, and as native code under memory detectors. `node tests/disk.mjs` tries real files, full disks and links. `node tests/fuzz.mjs 1 1000 50` makes a thousand random programs that create, link, change, delete, commit and roll back, compares their output with a separate model of the rules, and runs every fiftieth under the memory detectors too.

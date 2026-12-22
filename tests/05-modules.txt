@@ -1,0 +1,336 @@
+=== a program in two files
+use Point, far from "geo.vg"
+print(far(Point(3.0, 4.0)))
+//@ geo.vg
+pub struct Point { x: float, y: float }
+pub fn far(p: Point) -> float = sqrt(square(p.x) + square(p.y))
+fn square(x: float) -> float = x * x
+//> 5.0
+=== private names never clash
+use make, total from "a.vg"
+use make as make_b, total as total_b from "b.vg"
+table Item { name: text }
+enum State { On, Off }
+fn helper() -> text = "main"
+new Item("mine")
+make(1)
+make_b("x")
+make_b("y")
+print(helper(), total(), total_b(), len(Item), State.On)
+//@ a.vg
+table Item { n: int }
+enum State { On(n: int), Off }
+const base = 10
+fn helper(n: int) -> int = n + base
+pub fn make(n: int) { let s = On(n); match s { On(k) => { new Item(helper(k)) }
+  Off => { } } }
+pub fn total() -> int = sum(i.n for i in Item)
+//@ b.vg
+struct State { on: text }
+table Item { s: State }
+const base = "b"
+fn helper(t: text) -> State = State(base + t)
+pub fn make(t: text) { new Item(helper(t)) }
+pub fn total() -> [text] = [i.s.on for i in Item]
+//> main 11 ["bx", "by"] 1 On
+=== a commit repairs links in every file
+use Team, drop from "team.vg"
+use Player, names from "player.vg"
+let red = new Team("Red")
+let blue = new Team("Blue")
+let ann = new Player("Ann", red)
+new Player("Bob", blue, [ann])
+new Player("Cat", blue, [ann], red)
+var fans = [ann]
+drop(red)
+print(names(), fans, len(Team), len(Player))
+print([p.friends.len for p in Player], [p.old == none for p in Player])
+//@ team.vg
+pub table Team { name: text }
+pub fn drop(t: Team) { delete t
+  commit }
+//@ player.vg
+use Team from "team.vg"
+pub table Player { name: text, team: Team, friends: [Player], old: Team? }
+pub fn names() -> [text] = ["{p.name} {p.team.name}" for p in Player]
+//> ["Bob Blue", "Cat Blue"] [] 1 2
+//> [0, 0] [true, true]
+=== same-named tables keep their links apart in one enum
+use Cell, clear_all from "b.vg"
+use Cell as Other from "c.vg"
+enum Any { B(c: Cell), C(c: Other), Both(b: Cell, c: Other), Nothing }
+table Box { a: Any? }
+let b1 = new Cell(1)
+let b2 = new Cell(2)
+let c1 = new Other(3.5)
+let c2 = new Other(4.5)
+new Box(B(b2))
+new Box(C(c2))
+new Box(Both(b2, c1))
+new Box(Both(b1, c2))
+delete b1
+commit
+for x in Box { match x.a { B(c) => print("b", c.n)
+  C(c) => print("c", c.f)
+  Both(b, c) => print(b.n, c.f)
+  Nothing | none => print("gone") } }
+clear_all()
+print([x.a == none for x in Box], len(Cell), len(Other))
+//@ b.vg
+pub table Cell { n: int }
+pub fn clear_all() { clear Cell
+  commit }
+//@ c.vg
+pub table Cell { f: float }
+//> b 2
+//> c 4.5
+//> 2 3.5
+//> gone
+//> [true, false, true, true] 0 2
+=== same-named tables keep their links apart in variables
+use Cell, drop from "b.vg"
+use Cell as Other from "c.vg"
+enum Any { B(c: Cell?), C(c: Other?) }
+fn go(x: Any, y: Any, xs: [Any]) {
+  drop(Cell[1]!)
+  for z in [x, y] + xs { match z { B(c) => print("b", c?.n)
+    C(c) => print("c", c?.n) } }
+}
+for i in 1..4 { new Cell(i) }
+for i in 11..14 { new Other(i) }
+let b = Cell[3]!
+let o = Other[13]!
+go(B(b), C(o), [C(o), B(Cell[1]!)])
+//@ b.vg
+pub table Cell { n: int key }
+pub fn drop(c: Cell) { delete c
+  commit }
+//@ c.vg
+pub table Cell { n: int key }
+pub fn never_called(c: Cell) { delete c }
+//> b 3
+//> c 13
+//> c 13
+//> b none
+=== files that use each other
+use Node, count_all from "node.vg"
+let n = new Node("a")
+print(count_all(n), n.edges.len)
+//@ node.vg
+use Edge, link from "edge.vg"
+pub table Node { name: text, edges: back Edge.from_node }
+pub fn count_all(n: Node) -> int { link(n, 3); return len(Edge) }
+//@ edge.vg
+use Node from "node.vg"
+pub table Edge { from_node: Node, w: int }
+pub fn link(n: Node, k: int) { for i in 0..k { new Edge(n, i) } }
+//> 3 3
+=== folders
+use one from "lib/one.vg"
+print(one())
+//@ lib/one.vg
+use two from "./deep/two.vg"
+pub fn one() -> int = two() - 1
+//@ lib/deep/two.vg
+use three from "../../three.vg"
+pub fn two() -> int = three() - 1
+//@ three.vg
+pub fn three() -> int = 3
+//> 1
+=== a general function uses its own file's names
+use twice from "g.vg"
+struct Hidden { v: int }
+fn secret(x: Hidden) -> int = 0
+print(twice(4), twice(1.5), twice("ab"))
+//@ g.vg
+fn plus(a, b) = a + b
+pub fn twice(x) = plus(x, x)
+//> 8 3.0 abab
+=== defaults and constants come from their own file
+use Lamp, limit from "lamp.vg"
+const watts = 1
+new Lamp("a")
+print(Lamp["a"]!.w, limit, watts)
+//@ lamp.vg
+const watts = 60
+pub const limit = watts * 2
+fn normal() -> int = watts
+pub table Lamp { name: text key, w: int = normal() }
+//> 60 120 1
+=== only the function that commits counts as committing
+use tidy as clean from "a.vg"
+use tidy from "b.vg"
+table T { n: int }
+let t = new T(5)
+clean()
+print(t.n)
+delete t
+tidy()
+print(t == none)
+//@ a.vg
+pub fn tidy() { print("nothing to do") }
+//@ b.vg
+pub fn tidy() { commit }
+//> nothing to do
+//> 5
+//> true
+=== an enum from another file brings its variants
+use Shape, area from "s.vg"
+let xs: [Shape] = [Circle(1.0), Square(2.0), Shape.Dot]
+for x in xs { match x { Circle(r) => print("circle", r)
+  Shape.Square(s) => print("square", area(x))
+  Dot => print("dot") } }
+//@ s.vg
+pub enum Shape { Circle(r: float), Square(side: float), Dot }
+pub fn area(s: Shape) -> float = match s { Square(a) => a * a
+  _ => 0.0 }
+//> circle 1.0
+//> square 4.0
+//> dot
+=== an enum under another name
+use Shape as Form from "s.vg"
+let x = Form.Dot
+print(match x { Form.Dot => "dot"
+  Form.Line(n) => "{n}" })
+//@ s.vg
+pub enum Shape { Dot, Line(n: int) }
+//> dot
+=== a file you use may have a main of its own
+use f from "tool.vg"
+print(f())
+//@ tool.vg
+pub fn f() -> int = 7
+fn main() { print("tool") }
+//> 7
+=== par and attempt across files
+use Cell, heat from "c.vg"
+for i in 0..10 { new Cell(float(i)) }
+par for c in Cell { heat(c) }
+attempt { for c in Cell { heat(c) }; reject } else { print("back") }
+print(sum(c.h for c in Cell))
+//@ c.vg
+pub table Cell { h: float }
+pub fn heat(c: Cell) { c.h *= 2.0 }
+//> back
+//> 90.0
+=== the old words still work as names
+let use = 1
+let pub = 2
+let from = 3
+let as = 4
+print(use + pub, from + as)
+//> 3 7
+=== a stop in another file says where
+use f from "deep.vg"
+print("before")
+f([1, 2])
+//@ deep.vg
+
+pub fn f(xs: [int]) { print(xs[5]) }
+//> before
+//x line 2 of deep.vg: index 5
+=== a failure in another file says where
+use f from "deep.vg"
+f()
+//@ deep.vg
+pub fn f() { fail("no luck") }
+//x line 1 of deep.vg: no luck
+=== private things stay private
+use secret from "a.vg"
+//@ a.vg
+fn secret() -> int = 1
+//! `secret` is private to `a.vg`
+//! write `pub` in front of it there
+=== names that are not there
+use aria from "a.vg"
+//@ a.vg
+pub fn area() -> int = 1
+//! `a.vg` has no `aria`
+//! did you mean `area`?
+=== a file that is not there
+use x from "nope.vg"
+//! I can't find `nope.vg`
+=== a mistake in another file
+use f from "a.vg"
+f()
+//@ a.vg
+pub fn f() {
+  print(1 + "a")
+}
+//! --> a.vg:2:11
+//! 2 |   print(1 + "a")
+=== a syntax mistake in another file
+use f from "a.vg"
+//@ a.vg
+pub fn f( {
+//! --> a.vg:1:11
+=== a name that is taken
+use f from "a.vg"
+fn f() -> int = 1
+//@ a.vg
+pub fn f() -> int = 2
+//! this file already has something called `f`
+//! use f as other_f from
+=== statements belong in the main file
+use f from "a.vg"
+f()
+//@ a.vg
+pub fn f() { }
+print("hi")
+//! only the file you run can have statements outside functions
+//! --> a.vg:2:1
+=== same-named types are told apart in messages
+use T as T2, f from "a.vg"
+table T { n: int }
+f(new T(1))
+//@ a.vg
+pub table T { n: int }
+pub fn f(t: T) { }
+//! expected `T of a.vg`, found `T of main.vg`
+=== a stale link is caught across files
+use Row, wipe from "a.vg"
+let r = new Row(1)
+wipe()
+print(r.n)
+//@ a.vg
+pub table Row { n: int }
+pub fn wipe() { clear Row
+  commit }
+//! `r` may have been deleted by a `commit`
+=== a commit in another file can't run inside a loop
+use Row, wipe from "a.vg"
+for r in Row { wipe() }
+//@ a.vg
+pub table Row { n: int }
+pub fn wipe() { inner() }
+fn inner() { commit }
+//! `wipe` commits, so it can't run while looping over `Row`
+=== not importing means not knowing
+use make from "a.vg"
+make()
+print(len(Hidden))
+//@ a.vg
+table Hidden { n: int }
+pub fn make() { new Hidden(1) }
+//! there is nothing called `Hidden`
+=== a file can't use itself
+use f from "main.vg"
+fn f() { }
+//! this file is using itself
+=== absolute paths
+use f from "/etc/a.vg"
+//! starting from the folder this file is in
+=== not a source file
+use f from "a.txt"
+//! has to end in `.vg`
+=== the same thing twice
+use f, f from "a.vg"
+//@ a.vg
+pub fn f() { }
+//! `f` is already here
+=== pub needs something to share
+pub 5
+//! expected a new line
+=== forgetting from
+use f
+//! expected `from` here

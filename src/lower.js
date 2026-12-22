@@ -1,7 +1,7 @@
 // Verdigris: typed tree -> LIR, a small structured machine language shared by both back ends.
 // Values are tuples of scalars held in locals. Heap blocks (text, lists) have exactly one owner per count,
 // tables are plain columns, and links are row numbers that `vg_commit` keeps valid.
-import { lineCol } from './syntax.js';
+import { lineCol, fileAt } from './syntax.js';
 import { LINKS } from './check.js';
 import { planLayout } from './layout.js';
 import { INT, I32, BYTE, FLOAT, F32, BOOL, TEXT, UNIT, NEVER, isInt, isFloat, isNum } from './types.js';
@@ -20,8 +20,8 @@ const SORTKIND = t => t === INT ? 0 : t === FLOAT ? 1 : t === I32 ? 2 : t === F3
 const HK = 0xD6E8FEB86659FD93n, HS = 0x9E3779B97F4A7C15n, s64 = v => BigInt.asIntN(64, v);
 
 export class Lower {
-  constructor(ck, src, opt) {
-    this.ck = ck; this.ty = ck.ty; this.src = src; this.ptr = opt.ptr; this.checked = !!opt.checked; this.leaks = !!opt.leaks;
+  constructor(ck, files, opt) {
+    this.ck = ck; this.ty = ck.ty; this.files = files; this.ptr = opt.ptr; this.checked = !!opt.checked; this.leaks = !!opt.leaks;
     this.funcs = new Map(); this.todo = []; this.texts = new Map(); this.globals = new Map(); this.cols = []; this.listIds = new Map(); this.rootKinds = new Map(); this.imports = new Set();
     this.lb = 0; this.vmap = new Map();
   }
@@ -37,26 +37,26 @@ export class Lower {
     if (this.leaks) { this.genFini(); while (this.todo.length) this.todo.shift()(); }
     return { funcs: [...this.funcs.values()], globals: [...this.globals.values()], cols: this.cols, stores: this.stores, texts: [...this.texts.keys()], main: this.main, frame: this.frame, tables: this.tables };
   }
-  line(pos) { return pos === undefined ? 0 : lineCol(this.src, pos).line; }
+  line(pos) { if (pos === undefined) return 0; const i = fileAt(this.files, pos), f = this.files[i]; return i << 24 | lineCol(f.text, pos - f.base).line; } // the top byte says which file
   global(id, t, init = 0) { if (!this.globals.has(id)) this.globals.set(id, { id, t, init }); return G(t, id); }
 
   // ---- table layout: one column per scalar leaf, plus hidden bookkeeping columns
   table(d) {
-    const T = { d, name: d.name, n: this.global('n$' + d.name, 'i32'), cap: this.global('cap$' + d.name, 'i32'), cols: [], f: new Map(), lk: new Map(), mortal: this.mortal.has(d) };
-    const col = (name, leaf, extra) => { const c = { id: this.cols.length, name: `${d.name}$${name}`, table: T, mt: leaf.mt, w: leaf.w, kind: leaf.kind, leaf, ...extra }; this.cols.push(c); T.cols.push(c); return c; };
+    const T = { d, name: d.sym, n: this.global('n$' + d.sym, 'i32'), cap: this.global('cap$' + d.sym, 'i32'), cols: [], f: new Map(), lk: new Map(), mortal: this.mortal.has(d) };
+    const col = (name, leaf, extra) => { const c = { id: this.cols.length, name: `${d.sym}$${name}`, table: T, mt: leaf.mt, w: leaf.w, kind: leaf.kind, leaf, ...extra }; this.cols.push(c); T.cols.push(c); return c; };
     for (const f of d.fields) if (!f.back) T.f.set(f, this.ty.leaves(f.t).map(l => col(f.name + (l.path ? '$' + l.path : ''), l, { f })));
     const r = { mt: 'r', w: 'r', kind: 'chain' };
     for (const f of d.fields) {
       if (f.back) T.f.set(f, { head: col('$' + f.name + '$head', r, { hid: 1 }), tail: col('$' + f.name + '$tail', r, { hid: 1 }), cnt: col('$' + f.name + '$cnt', { mt: 'i32', w: 'i32', kind: 'chain' }, { hid: 1 }) });
       if (f.chain) T.lk.set(f.chain, { next: col('$' + f.name + '$next', r, { hid: 1 }), prev: col('$' + f.name + '$prev', r, { hid: 1 }) });
     }
-    if (T.mortal) { T.dead = col('$dead', { mt: 'i32', w: 'u8', kind: 'num' }, { hid: 1 }); T.nd = this.global('nd$' + d.name, 'i32'); T.rm = this.global('rm$' + d.name, 'p'); T.ho = this.global('ho$' + d.name, 'p'); }
+    if (T.mortal) { T.dead = col('$dead', { mt: 'i32', w: 'u8', kind: 'num' }, { hid: 1 }); T.nd = this.global('nd$' + d.sym, 'i32'); T.rm = this.global('rm$' + d.sym, 'p'); T.ho = this.global('ho$' + d.sym, 'p'); }
     // decide where the columns live
     const at = new Map(), sz = c => ({ u8: 1, i64: 8, f64: 8, p: this.ptr })[c.w] || 4; for (const f of d.fields) { const e = T.f.get(f); if (f.back) { at.set(f.id + ':head', e.head); at.set(f.id + ':tail', e.tail); at.set(f.id + ':cnt', e.cnt); } else e.forEach((c, i) => at.set(f.id + ':' + i, c)); if (f.chain) at.set(f.chain.id + ':next', T.lk.get(f.chain).next); }
     const store = cs => { const S = { id: this.stores.length, table: T, cols: [...cs].sort((a, b) => sz(b) - sz(a) || a.id - b.id) }; let o = 0; for (const c of S.cols) { c.store = S; c.off = o; o += sz(c); } const al = sz(S.cols[0]); S.size = Math.ceil(o / al) * al; S.name = cs.length === 1 ? cs[0].name : `${T.name}$group${S.id}`; this.stores.push(S); T.stores.push(S); };
     T.stores = []; for (const g of this.plan.get(d) || []) { let cs = g.map(k => at.get(k)).filter(Boolean); while (cs.length) { const part = []; let o = 0; while (cs.length && o + sz(cs[0]) <= 64) { o += sz(cs[0]); part.push(cs.shift()); } store(part); } }
     for (const c of T.cols) if (!c.store) store([c]);
-    if (d.keys.length) { T.h = this.global('h$' + d.name, 'p'); T.hc = this.global('hc$' + d.name, 'i32'); }
+    if (d.keys.length) { T.h = this.global('h$' + d.sym, 'p'); T.hc = this.global('hc$' + d.sym, 'i32'); }
     return T;
   }
 
@@ -271,7 +271,7 @@ export class Lower {
   // links held in local variables ride along through a commit and come back renumbered, or gone
   moves(t) { return t.mv ??= this.ty.leaves(t).some(l => (l.kind === 'link' && this.mortal.has(l.table)) || (l.kind === 'list' && l.elem !== t && this.movesList(l.elem))); }
   movesList(t, seen = new Set()) { if (seen.has(t)) return false; seen.add(t); return this.ty.leaves(t).some(l => (l.kind === 'link' && this.mortal.has(l.table)) || (l.kind === 'list' && this.movesList(l.elem, seen))); }
-  rootKind(l) { const key = l.kind === 'link' ? 'T' + l.table.name : 'L' + l.elem.key; if (!this.rootKinds.has(key)) this.rootKinds.set(key, { id: this.rootKinds.size + 1, l }); return this.rootKinds.get(key).id; }
+  rootKind(l) { const key = l.kind === 'link' ? 'T' + l.table.sym : 'L' + l.elem.key; if (!this.rootKinds.has(key)) this.rootKinds.set(key, { id: this.rootKinds.size + 1, l }); return this.rootKinds.get(key).id; }
   spill(vars) {
     const done = [];
     for (const v of vars) { const m = this.vmap.get(v); if (!m) continue; this.ty.leaves(v.t).forEach((l, i) => {
@@ -710,7 +710,9 @@ export class Lower {
       case 'dot': return one(vs[0].l.map((x, i) => B('mul', mt, x, vs[1].l[i])).reduce((x, y) => B('add', mt, x, y)));
       case 'sin': case 'cos': case 'tan': case 'exp': case 'ln': case 'pow': case 'atan2': { const n = 'm_' + (f === 'ln' ? 'log' : f); this.imports.add(n); return { l: [this.call(n, 'f64', a)] }; }
       case 'rand': return { l: [this.call('rt_rand', 'f64', [])] }; case 'rand_int': return { l: [this.call('rt_rand_int', 'i64', [a[0], ln])] }; case 'seed': this.callv('rt_seed', a); return { l: [] };
-      case 'clock': return { l: [this.call('rt_clock', 'f64', [])] }; case 'input': return txt('rt_input');
+      case 'clock': return { l: [this.call('rt_clock', 'f64', [])] }; case 'input': return txt('rt_input'); case 'args': return txt('rt_args');
+      case 'read_file': { const r = this.call('rt_file_read', 'p', a); return { l: [this.call('rt_ok', 'i32', []), r], own: true }; }
+      case 'write_file': case 'append_file': return { l: [this.call('rt_file_write', 'i32', [...a, I(f === 'append_file' ? 1 : 0)])] };
       case 'touching': return { l: [this.call('rt_touching', 'i32', [])] };
       case 'screen_w': case 'screen_h': case 'touch_x': case 'touch_y': return { l: [this.call('rt_' + f, 'f64', [])] };
     }

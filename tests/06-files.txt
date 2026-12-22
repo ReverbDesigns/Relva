@@ -1,0 +1,79 @@
+=== write, read back, add to
+print(write_file("a.txt", "one\ntwo\n"), read_file("a.txt"))
+print(append_file("a.txt", "three\n"), append_file("new.txt", "x"))
+print((read_file("a.txt") ?? "").lines(), read_file("new.txt") ?? "?")
+if not write_file("a.txt", "") { fail("no") }
+print(read_file("a.txt"), read_file("missing.txt"))
+//> true one
+//> two
+//> 
+//> true true
+//> ["one", "two", "three"] x
+//>  none
+=== names that can't be files
+print(read_file(""), write_file("", "x"), append_file("a\0b", "x"), read_file("a\0b"))
+//> none false false none
+=== big and exact
+let big = "0123456789".repeat(300_000)
+var n = 0
+for k in [0, 1, 4095, 4096, 4097, 65_535, 65_536, 3_000_000] {
+  let t = big[0..k]
+  if write_file("big.txt", t) and read_file("big.txt") == t { n += 1 }
+}
+print(n)
+//> 8
+=== a table in a file
+table Row { name: text, n: int, boss: Row? }
+fn save(path: text) -> bool = write_file(path, ["{r.name},{r.n}" for r in Row].join("\n"))
+let a = new Row("é", 1)
+new Row("b", 2, a)
+print(save("rows.csv"))
+clear Row
+commit
+for line in (read_file("rows.csv") ?? "").lines() { let p = line.split(","); new Row(p[0], p[1].to_int() ?? 0) }
+print([r for r in Row], Row.len, sum(r.n for r in Row))
+//> true
+//> [Row#0, Row#1] 2 3
+=== words for the program
+//$ one two words é
+print(args(), args().len)
+//> ["one", "two", "words", "é"] 4
+=== no words for the program
+print(args())
+//> []
+=== saving after an attempt
+table T { n: int }
+let t = new T(1)
+var ok = false
+attempt { t.n = 2; if (read_file("x") ?? "") == "" { reject }; ok = true }
+if ok or not write_file("x", "{t.n}") { print("odd") }
+print(read_file("x"))
+//> 1
+=== a write nobody checks
+write_file("a.txt", "x")
+//! `write_file` can fail, and nothing here notices
+//! if not write_file(...)
+=== a file can't be rolled back
+var x = 1
+attempt { x = 2; if not write_file("a", "b") { reject } }
+//! `write_file` can't run inside `attempt`
+//! a file on disk can't be rolled back
+=== nor from a function in another file
+use save from "s.vg"
+var x = 1
+attempt { x = 2; save() }
+//@ s.vg
+pub fn save() { inner() }
+fn inner() { if not append_file("a", "b") { fail("no") } }
+//! `save` writes a file, so it can't run inside `attempt`
+=== pure functions don't read files
+pure fn f() -> bool = read_file("x") == none
+print(f())
+//! `f` is marked `pure`, but it reads files
+=== nor do parallel loops
+table T { ok: bool }
+par for t in T { t.ok = write_file("x", "y") }
+//! this loop can't run in parallel: it writes files
+=== a file may not be there
+print(read_file("x").len)
+//! this might be `none`

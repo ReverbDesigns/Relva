@@ -14,7 +14,7 @@ export function planLayout(ck, roots) {
     inst.params.forEach((p, i) => { if (seqParam.get(inst)?.[i]) scans.add(p); });
     const region = (w) => { const r = { w, rows: new Map() }; recs.push(r); return r; };
     const keyOf = h => h.h === 'Var' ? alias.get(h.v) || 'v' + h.v.id : h.h === 'Col' ? keyOf(h.row) + '.' + h.f.id : h.h === 'Unwrap' ? keyOf(h.e) : null; let un = 0;
-    const touch = (reg, rowH, table, leaves, key) => { const k = key || keyOf(rowH) || 'u' + un++, seq = rowH?.h === 'Var' && scans.has(rowH.v); let e = reg.rows.get(k + table.name); if (!e) reg.rows.set(k + table.name, e = { table, seq, leaves: new Set() }); leaves.forEach(l => e.leaves.add(l)); };
+    const touch = (reg, rowH, table, leaves, key) => { const k = key || keyOf(rowH) || 'u' + un++, seq = rowH?.h === 'Var' && scans.has(rowH.v); let e = reg.rows.get(k + table.sym); if (!e) reg.rows.set(k + table.sym, e = { table, seq, leaves: new Set() }); leaves.forEach(l => e.leaves.add(l)); };
     const fl = (f, a = 0, n = ty.leaves(f.t).length) => Array.from({ length: n }, (_, i) => f.id + ':' + (a + i));
     const go = (h, reg, w) => {
       if (Array.isArray(h)) return h.forEach(x => go(x, reg, w)); if (!h || typeof h !== 'object') return;
@@ -22,9 +22,9 @@ export function planLayout(ck, roots) {
         let x = h, a = 0, n = null; while (x.h === 'Fld') { a += x.e.t.off[x.f.i]; n ??= ty.leaves(x.t).length; x = x.e; }
         if (x.h === 'Col') { touch(reg, x.row, x.f.owner, fl(x.f, a, n ?? undefined)); return go(x.row, reg, w); } return go(x, reg, w);
       }
-      if (h.h === 'Find') { touch(reg, null, h.table, h.table.keys.flatMap(k => fl(k)), 'find' + h.table.name); return go(h.args, reg, w); }
+      if (h.h === 'Find') { touch(reg, null, h.table, h.table.keys.flatMap(k => fl(k)), 'find' + h.table.sym); return go(h.args, reg, w); }
       if (h.h === 'BackLen') { touch(reg, h.row, h.f.owner, [h.f.id + ':cnt']); return go(h.row, reg, w); }
-      if ((h.s === 'Let' || h.s === 'LetElse' || h.cond) && h.v) { let e = h.e; while (e.h === 'Unwrap' || e.h === 'Else' || e.h === 'Wrap') e = e.h === 'Else' ? e.a : e.e; if (e.h === 'Find') alias.set(h.v, 'find' + e.table.name); }
+      if ((h.s === 'Let' || h.s === 'LetElse' || h.cond) && h.v) { let e = h.e; while (e.h === 'Unwrap' || e.h === 'Else' || e.h === 'Wrap') e = e.h === 'Else' ? e.a : e.e; if (e.h === 'Find') alias.set(h.v, 'find' + e.table.sym); }
       if (h.h === 'Call') { const c = h.fn, sq = seqParam.get(c) || seqParam.set(c, h.args.map(() => true)).get(c); let ch = false; h.args.forEach((a, i) => { const s = a.e.h === 'Var' && scans.has(a.e.v); if (sq[i] && !s) { sq[i] = false; ch = true; } }); const rec = c === inst; visit(c, rec ? 0 : Math.min(1e6, w), rec); if (ch && fnW.has(c) && !queue.includes(c)) queue.push(c); if (rec) recs.selfCall = true; }
       if (h.s === 'For' || h.gs || h.s === 'While') {
         const w2 = Math.min(1e6, w * 10), r2 = region(w2), gens = h.s === 'For' ? [h.g] : h.gs || [];

@@ -18,6 +18,11 @@ HOST(trap) void host_trap(i32 code, i32 line, i64 a, i64 b);
 HOST(clock) f64 host_clock(void);
 HOST(input_len) i32 host_input_len(void);
 HOST(input_read) void host_input_read(P p);
+HOST(args_len) i32 host_args_len(void);
+HOST(args_read) void host_args_read(P p);
+HOST(file_open) i32 host_file_open(P path, i32 n);
+HOST(file_read) void host_file_read(P p);
+HOST(file_write) i32 host_file_write(P path, i32 n, P text, i32 m, i32 append);
 extern unsigned char __heap_base;
 #define memcpy __builtin_memcpy
 #define memmove __builtin_memmove
@@ -34,6 +39,8 @@ static int memcmp_(const void *a, const void *b, size_t n) { const u8 *x = a, *y
 #include <unistd.h>
 #include <sys/mman.h>
 #include <signal.h>
+#include <fcntl.h>
+#include <sys/stat.h>
 #include <ucontext.h>
 #endif
 #define LIKELY(x) __builtin_expect(!!(x), 1)
@@ -46,18 +53,21 @@ enum { T_INDEX = 1, T_NONE, T_DIV, T_FAIL, T_ASSERT, T_DUP, T_OVERFLOW, T_MEM, T
 #ifdef __wasm__
 COLD _Noreturn void rt_trap_(i32 code, i32 line, i64 a, i64 b) { rt_flush(); host_trap(code, line, a, b); __builtin_trap(); }
 #else
+// The top byte of a line number says which file it is in. The main file is number 0 and goes without a name.
+static const char *const *rt_files; static int rt_argc; static char **rt_argv;
+static COLD const char *rt_at(i32 line) { static char b[600]; if (line >> 24) snprintf(b, sizeof b, "line %d of %s", line & 0xFFFFFF, rt_files[line >> 24]); else snprintf(b, sizeof b, "line %d", line); return b; }
 static COLD _Noreturn void rt_trap_(i32 code, i32 line, i64 a, i64 b) {
   rt_flush(); fflush(stdout);
   switch (code) {
-    case T_INDEX: fprintf(stderr, "stopped at line %d: index %lld is outside a list of length %lld\n", line, (long long)a, (long long)b); break;
-    case T_NONE: fprintf(stderr, "stopped at line %d: `!` was used on `none`\n", line); break;
-    case T_DIV: fprintf(stderr, "stopped at line %d: division by zero\n", line); break;
-    case T_ASSERT: fprintf(stderr, "stopped at line %d: this assert is false\n", line); break;
-    case T_DUP: fprintf(stderr, "stopped at line %d: a row with this key already exists\n", line); break;
-    case T_OVERFLOW: fprintf(stderr, "stopped at line %d: the number got too big for its type\n", line); break;
+    case T_INDEX: fprintf(stderr, "stopped at %s: index %lld is outside a list of length %lld\n", rt_at(line), (long long)a, (long long)b); break;
+    case T_NONE: fprintf(stderr, "stopped at %s: `!` was used on `none`\n", rt_at(line)); break;
+    case T_DIV: fprintf(stderr, "stopped at %s: division by zero\n", rt_at(line)); break;
+    case T_ASSERT: fprintf(stderr, "stopped at %s: this assert is false\n", rt_at(line)); break;
+    case T_DUP: fprintf(stderr, "stopped at %s: a row with this key already exists\n", rt_at(line)); break;
+    case T_OVERFLOW: fprintf(stderr, "stopped at %s: the number got too big for its type\n", rt_at(line)); break;
     case T_MEM: fprintf(stderr, "stopped: out of memory\n"); break;
-    case T_RANGE: fprintf(stderr, "stopped at line %d: a size or count of %lld is not possible\n", line, (long long)a); break;
-    default: fprintf(stderr, "stopped at line %d\n", line);
+    case T_RANGE: fprintf(stderr, "stopped at %s: a size or count of %lld is not possible\n", rt_at(line), (long long)a); break;
+    default: fprintf(stderr, "stopped at %s\n", rt_at(line));
   }
   fflush(stderr); _exit(101);
 }
@@ -447,9 +457,43 @@ RT(rt_fail) void rt_fail(P msg, i32 line) {
 #ifdef __wasm__
   rt_flush(); host_trap(T_FAIL, line, (i64)(u32)msg, TLEN(msg)); __builtin_trap();
 #else
-  rt_flush(); fflush(stdout); fprintf(stderr, "stopped at line %d: %.*s\n", line, TLEN(msg), msg ? msg + 8 : ""); fflush(stderr); _exit(101);
+  rt_flush(); fflush(stdout); fprintf(stderr, "stopped at %s: %.*s\n", rt_at(line), TLEN(msg), msg ? msg + 8 : ""); fflush(stderr); _exit(101);
 #endif
 }
+
+// ---------------------------------------------------------------- files and program arguments. A file that can't be read or written is an answer, not a crash.
+#ifdef __wasm__
+RT(rt_file_read) P rt_file_read(P path) { // rt_ok() says whether it worked
+  i32 n = path ? host_file_open(path + 8, TLEN(path)) : -1; rt_okv = n >= 0; if (n <= 0) return 0; P p = rt_text_make(n); host_file_read(p + 8); return p;
+}
+RT(rt_file_write) i32 rt_file_write(P path, P t, i32 append) { return path ? host_file_write(path + 8, TLEN(path), t ? t + 8 : t, TLEN(t), append) : 0; }
+RT(rt_args) P rt_args(void) { // each one ends with a zero byte
+  i32 n = host_args_len(), a = 0; if (!n) return 0; P b = rt_alloc(n), l = 0; host_args_read(b);
+  for (i32 i = 0; i < n; i++) if (!b[i]) { l = rt_ptrs_push(l, rt_text_of(b + a, i - a)); a = i + 1; } rt_free(b, n); return l;
+}
+#else
+static __attribute__((unused)) P rt_args(void) { P l = 0; for (int i = 1; i < rt_argc; i++) l = rt_ptrs_push(l, rt_text_of(rt_argv[i], (i64)strlen(rt_argv[i]))); return l; }
+static int rt_path(P t, char *o) { i32 n = TLEN(t); if (!n || n > 4000 || memchr(t + 8, 0, (size_t)n)) return 0; memcpy(o, t + 8, (size_t)n); o[n] = 0; return 1; }
+static __attribute__((unused)) P rt_file_read(P path) {
+  char f[4096]; struct stat s; rt_okv = 0; if (!rt_path(path, f)) return 0; int h = open(f, O_RDONLY | O_CLOEXEC); if (h < 0) return 0; if (fstat(h, &s) || S_ISDIR(s.st_mode)) { close(h); return 0; }
+  i64 n = 0, cap = S_ISREG(s.st_mode) && s.st_size > 0 ? s.st_size : 4096; P p = rt_text_make(cap);
+  for (;;) {
+    if (n == cap) { char x; ssize_t k = read(h, &x, 1); if (k < 0) goto bad; if (!k) break; P q = rt_text_make(cap * 2); memcpy(q + 8, p + 8, (size_t)n); rt_free(p, 8 + cap); p = q; cap *= 2; p[8 + n++] = x; }
+    ssize_t k = read(h, p + 8 + n, (size_t)(cap - n)); if (k < 0) goto bad; if (!k) break; n += k;
+  }
+  close(h); rt_okv = 1; if (n == cap) return p; P q = rt_text_of(p + 8, n); rt_free(p, 8 + cap); return q; // a text always fills its block
+bad: close(h); rt_free(p, 8 + cap); return 0;
+}
+static int rt_write_all(int h, P t) { i64 n = TLEN(t), at = 0; while (at < n) { ssize_t k = write(h, t + 8 + at, (size_t)(n - at)); if (k <= 0) return 0; at += k; } return 1; }
+static __attribute__((unused)) i32 rt_file_write(P path, P t, i32 append) {
+  char f[4096], g[4160]; struct stat s; if (!rt_path(path, f)) return 0; int old = !lstat(f, &s);
+  if (!append && (!old || (S_ISREG(s.st_mode) && s.st_nlink == 1 && !access(f, W_OK)))) { // finish the new file next to the old one, then swap them
+    snprintf(g, sizeof g, "%s.%ld.tmp", f, (long)getpid()); int h = open(g, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
+    if (h >= 0) { int ok = (!old || !fchmod(h, s.st_mode & 07777)) && rt_write_all(h, t); if (close(h)) ok = 0; if (ok && !rename(g, f)) return 1; unlink(g); return 0; }
+  }
+  int h = open(f, O_WRONLY | O_CREAT | O_CLOEXEC | (append ? O_APPEND : O_TRUNC), 0666); if (h < 0) return 0; int ok = rt_write_all(h, t); return !close(h) && ok;
+}
+#endif
 
 // ---------------------------------------------------------------- closing the gaps that deleted rows leave
 RT(rt_holes) P rt_holes(P dead, i32 n, i32 nd) { // sorted row numbers of the nd rows marked in `dead`

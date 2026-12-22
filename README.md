@@ -53,6 +53,35 @@ A road cannot exist without both of its cities, so it goes. A person's `home` ma
   </picture>
 </p>
 
+## Several files, one set of links
+
+`pub` shares a name, and `use` brings it in. Everything else stays private to its file. The compiler still sees the whole program, so one `commit` repairs links in every file.
+
+```rust verdigris
+// main.vg
+use Reader, leave from "readers.vg"
+table Book { title: text, reader: Reader? }
+
+let ada = new Reader("Ada")
+new Book("Dune", ada)
+leave(ada)
+
+for b in Book { print(b.title, b.reader?.name ?? "is on the shelf") }
+
+// readers.vg
+pub table Reader { name: text }
+pub fn leave(r: Reader) {
+  delete r
+  commit
+}
+```
+
+```text prints
+Dune is on the shelf
+```
+
+`readers.vg` has never heard of books, and the book still comes back.
+
 ## Mistakes that do not compile
 
 After a `commit`, a link you held in a variable may be empty. The compiler makes you look before you use it.
@@ -245,9 +274,10 @@ node bin/vg.js run examples/cities.vg
 node bin/vg.js build examples/maze.vg
 ./maze
 node bin/vg.js effects examples/undo.vg
+node bin/vg.js run examples/library/main.vg -- lend "Dune" Ada
 ```
 
-The last one shows what every function can touch. You never write this down, and the compiler checks its promises against it:
+`effects` shows what every function can touch, files included. You never write this down, and the compiler checks its promises against it:
 
 ```
 pay(Account, Account, int)
@@ -257,13 +287,13 @@ pay(Account, Account, int)
 
 ## How far to trust it
 
-This is version 0.1, a prototype. Please don't build anything important on it yet.
+This is version 0.2, a prototype. Please don't build anything important on it yet.
 
 What has been checked:
 
 <!-- checks -->
-* 66 test programs run four ways each, one of them as native code under memory detectors, and 50 more must be refused.
-* 10,000 random programs printed 1,372,079 lines, and all of them matched a separate model of the rules.
+* 90 test programs run four ways each, one of them as native code under memory detectors, and 73 more must be refused.
+* 10,000 random programs printed 1,376,267 lines, and all of them matched a separate model of the rules.
 * Every code block on this page is run by the tests.
 <!-- /checks -->
 
@@ -271,7 +301,8 @@ That is good evidence, not a proof. Rust's rules have been studied for years, an
 
 What it can't do yet:
 
-* It has no modules, packages, files or network, and functions can't be stored in variables.
+* It has no packages or network, and functions can't be stored in variables.
+* File access is basic: whole text files, with no way to ask why one could not be opened.
 * Deleting one row at a time from a very large table is slow, because each `commit` looks at every link that could point at it. Deleting many together is cheap.
 * Native programs have been tried only on 64-bit Linux.
 

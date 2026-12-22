@@ -1,0 +1,14 @@
+// Keeps the books in a text file, one per line: title, tab, reader.
+use Book, lend from "books.vg"
+
+pub fn load(path: text) {
+  for line in (read_file(path) ?? "").lines() {
+    let parts = line.split("\t")
+    if parts.len == 2 and parts[1] != "" { lend(parts[0], parts[1]) } else { new Book(parts[0]) }
+  }
+}
+
+pub fn save(path: text) {
+  let lines = ["{b.title}\t{b.reader?.name ?? ""}\n" for b in Book]
+  if not write_file(path, lines.join("")) { fail("I can't write {path}") }
+}

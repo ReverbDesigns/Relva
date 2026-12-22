@@ -18,12 +18,12 @@ const SCALAR = {
 
 export class Types {
   constructor() { this.m = new Map(); }
-  mk(key, f) { let t = this.m.get(key); if (!t) { t = f(); t.key = t.name = key; this.m.set(key, t); } return t; }
-  link(table) { return this.mk(table.name, () => ({ k: 'link', table })); }
-  opt(of) { return this.mk(of.key + '?', () => ({ k: 'opt', of })); }
-  list(of) { return this.mk('[' + of.key + ']', () => ({ k: 'list', of })); }
-  struct(d) { return this.mk(d.name, () => ({ k: 'struct', d })); }
-  enum(d) { return this.mk(d.name, () => ({ k: 'enum', d })); }
+  mk(key, name, f) { let t = this.m.get(key); if (!t) { t = f(); t.key = key; t.name = name; this.m.set(key, t); } return t; }
+  link(table) { return this.mk(table.sym, table.label, () => ({ k: 'link', table })); }
+  opt(of) { return this.mk(of.key + '?', of.name + '?', () => ({ k: 'opt', of })); }
+  list(of) { return this.mk('[' + of.key + ']', '[' + of.name + ']', () => ({ k: 'list', of })); }
+  struct(d) { return this.mk(d.sym, d.label, () => ({ k: 'struct', d })); }
+  enum(d) { return this.mk(d.sym, d.label, () => ({ k: 'enum', d })); }
 
   // Flatten a type to its scalar leaves. `path` names the leaf for readable output.
   leaves(t) {
@@ -43,7 +43,7 @@ export class Types {
     } else if (t.k === 'enum') {
       // payload slots of the same kind are shared between variants
       r = [{ mt: 'i32', w: 'u8', kind: 'tag', path: 'tag' }]; t.slots = [];
-      const id = l => `${l.mt}|${l.w}|${l.kind === 'flag' || l.kind === 'tag' || l.kind === 'bool' ? 'num' : l.kind}|${l.table ? l.table.name + l.req : ''}|${l.elem ? l.elem.key : ''}`;
+      const id = l => `${l.mt}|${l.w}|${l.kind === 'flag' || l.kind === 'tag' || l.kind === 'bool' ? 'num' : l.kind}|${l.table ? l.table.sym + l.req : ''}|${l.elem ? l.elem.key : ''}`;
       const have = [];
       for (const v of t.d.variants) {
         const used = new Set(), map = [];

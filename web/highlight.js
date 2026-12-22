@@ -1,5 +1,5 @@
 // Colours Verdigris code. Used by the page while you type and by the build for the fixed snippets.
-const WORDS = 'table|struct|enum|fn|pure|let|var|const|new|delete|commit|for|in|where|order|by|desc|par|while|if|else|match|return|break|continue|attempt|reject|back|key|mut|clear|and|or|not|none|some|true|false';
+const WORDS = 'use|from|as|pub|table|struct|enum|fn|pure|let|var|const|new|delete|commit|for|in|where|order|by|desc|par|while|if|else|match|return|break|continue|attempt|reject|back|key|mut|clear|and|or|not|none|some|true|false';
 export const esc = s => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 function textEnd(s, i) { // a text can hold {expressions} that hold texts
   for (i++; i < s.length; i++) {

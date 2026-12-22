@@ -14,6 +14,8 @@ jobs:
           node-version: 22
       - name: Test programs, four ways each
         run: node tests/run.mjs
+      - name: Real files on a real disk
+        run: node tests/disk.mjs
       - name: Code blocks in the documents
         run: node tests/docs.mjs
       - name: 500 random programs, new ones every time

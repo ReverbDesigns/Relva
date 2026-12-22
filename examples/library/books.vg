@@ -1,0 +1,16 @@
+// The tables, and the only functions that change them.
+// Everything here is private to this file unless it says `pub`.
+pub table Reader { name: text key, loans: back Book.reader }
+pub table Book { title: text key, reader: Reader? }
+
+pub fn lend(title: text, name: text) {
+  let book = Book[title] ?? new Book(title)
+  book.reader = Reader[name] ?? new Reader(name)
+}
+
+pub fn leave(name: text) -> bool {
+  let reader = Reader[name] else { return false }
+  delete reader
+  commit
+  return true
+}

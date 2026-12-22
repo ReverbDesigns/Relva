@@ -1,0 +1,22 @@
+// Real files, native and as WebAssembly: what must survive, and what must fail politely.
+import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import { spawnSync } from 'node:child_process'; import { fileURLToPath } from 'node:url';
+const vg = path.join(path.dirname(fileURLToPath(import.meta.url)), '../bin/vg.js'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vgd-')), at = f => path.join(dir, f); let n = 0, bad = 0;
+const is = (what, got, want) => { n++; if (got !== want) { bad++; console.log(`FAIL ${what}\n  wanted ${JSON.stringify(want)}\n  got    ${JSON.stringify(got)}`); } };
+fs.writeFileSync(at('put.vg'), 'let a = args()\nprint(if a[0] == "add" { append_file(a[1], a[2]) } else { write_file(a[1], a[2]) })\n');
+fs.writeFileSync(at('get.vg'), 'let t = read_file(args()[0])\nprint(t?.len, t == read_file(args()[0]), write_file("copy", t ?? ""))\n');
+fs.mkdirSync(at('lib')); fs.writeFileSync(at('lib/main.vg'), 'use f from "../up.vg"\nprint(f())\n'); fs.writeFileSync(at('up.vg'), 'use g from "lib/side.vg"\npub fn f() -> int = g()\n'); fs.writeFileSync(at('lib/side.vg'), 'use f from "../up.vg"\npub fn g() -> int = [1, 2][5]\n');
+for (const how of [[], ['--wasm']]) {
+  const run = (f, ...a) => { const r = spawnSync('node', [vg, 'run', f, ...how, '--', ...a], { cwd: dir, encoding: 'utf8' }); return (r.stdout + r.stderr).trim(); }, name = s => `${s} (${how[0] || 'native'})`;
+  for (const f of fs.readdirSync(dir)) if (!/\.vg$|^lib$/.test(f)) fs.rmSync(at(f), { recursive: true });
+  fs.writeFileSync(at('a'), 'old'); fs.chmodSync(at('a'), 0o640); is(name('write'), run('put.vg', 'set', 'a', 'new'), 'true'); is(name('written'), fs.readFileSync(at('a'), 'utf8'), 'new'); is(name('keeps permissions'), fs.statSync(at('a')).mode & 0o777, 0o640);
+  is(name('add'), run('put.vg', 'add', 'a', 'er'), 'true'); is(name('added'), fs.readFileSync(at('a'), 'utf8'), 'newer');
+  fs.symlinkSync('a', at('link')); run('put.vg', 'set', 'link', 'through'); is(name('a symbolic link stays one'), fs.lstatSync(at('link')).isSymbolicLink() + fs.readFileSync(at('a'), 'utf8'), 'truethrough');
+  fs.linkSync(at('a'), at('hard')); run('put.vg', 'set', 'hard', 'both'); is(name('hard links stay together'), fs.readFileSync(at('a'), 'utf8'), 'both');
+  fs.mkdirSync(at('folder')); is(name('a folder is not a file'), run('put.vg', 'set', 'folder', 'x'), 'false'); is(name('nor can it be read'), run('get.vg', 'folder'), 'none true true'); is(name('no such folder'), run('put.vg', 'set', 'no/such', 'x'), 'false');
+  if (fs.existsSync('/dev/full')) { is(name('a full disk'), run('put.vg', 'set', '/dev/full', 'x'), 'false'); is(name('a full disk, adding'), run('put.vg', 'add', '/dev/full', 'x'), 'false'); }
+  const all = Buffer.from(Array.from({ length: 70000 }, (_, i) => i * 7 & 255)); fs.writeFileSync(at('bytes'), all); is(name('any bytes'), run('get.vg', 'bytes'), '70000 true true'); is(name('come back exactly'), fs.readFileSync(at('copy')).equals(all), true);
+  fs.writeFileSync(at('empty'), ''); is(name('an empty file is still a file'), run('get.vg', 'empty'), '0 true true');
+  is(name('nothing left behind'), fs.readdirSync(dir).filter(f => f.endsWith('.tmp')).join(), '');
+  is(name('a stop in another file'), run('lib/main.vg'), 'stopped at line 2 of lib/side.vg: index 5 is outside a list of length 2');
+}
+fs.rmSync(dir, { recursive: true }); console.log(`${n - bad} of ${n} disk checks pass`); process.exit(bad ? 1 : 0);

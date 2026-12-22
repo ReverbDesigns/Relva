@@ -13,7 +13,7 @@ const TEXTFN = { lower: [], upper: [], trim: [], contains: [TEXT], starts_with: 
 const LISTMUT = { push: 1, pop: 0, insert: 2, remove: 1, clear: 0, extend: 1, reverse: 0, sort: 0, swap: 2 };
 const DRAW = { draw_clear: [INT], draw_fade: [FLOAT], draw_dot: [FLOAT, FLOAT, INT], draw_circle: [FLOAT, FLOAT, FLOAT, INT], draw_glow: [FLOAT, FLOAT, FLOAT, INT, FLOAT], draw_ring: [FLOAT, FLOAT, FLOAT, INT, FLOAT], draw_line: [FLOAT, FLOAT, FLOAT, FLOAT, INT],
   screen_w: [], screen_h: [], touch_x: [], touch_y: [], touching: [] };
-export const BUILTINS = new Set(['print', 'len', 'clamp', 'pow', 'atan2', 'dot', 'rand', 'rand_int', 'seed', 'fail', 'assert', 'clock', 'input', 'join', 'last', 'doomed',
+export const BUILTINS = new Set(['print', 'len', 'clamp', 'pow', 'atan2', 'dot', 'rand', 'rand_int', 'seed', 'fail', 'assert', 'clock', 'input', 'args', 'read_file', 'write_file', 'append_file', 'join', 'last', 'doomed',
   ...AGGS, ...MATH1, ...Object.keys(TEXTFN), ...Object.keys(LISTMUT), ...Object.keys(DRAW), ...Object.keys(BASE)]);
 
 function near(name, options) {
@@ -30,17 +30,38 @@ function dist(a, b) {
 }
 
 export class Checker {
-  constructor(ast) {
-    this.ast = ast; this.ty = new Types(); this.types = new Map(); this.tables = []; this.structs = []; this.enums = [];
-    this.variants = new Map(); this.fns = new Map(); this.consts = new Map(); this.insts = new Map(); this.errors = []; this.varId = 0; this.fieldId = 0;
+  constructor(files) {
+    this.files = files; for (const m of files) Object.assign(m, { types: new Map(), variants: new Map(), fns: new Map(), consts: new Map() });
+    this.mod = files[0]; this.ast = files[0].ast; this.ty = new Types(); this.all = []; this.tables = []; this.structs = []; this.enums = [];
+    this.insts = new Map(); this.errors = []; this.varId = 0; this.fieldId = 0;
     this.notes = [];
   }
   err(msg, pos, hint) { throw new VgError(msg, pos, hint); }
-  guard(f) { try { return f(); } catch (e) { if (!(e instanceof VgError)) throw e; this.errors.push(e); return null; } }
+  guard(f) { const { fx, mod } = this; try { return f(); } catch (e) { if (!(e instanceof VgError)) throw e; this.errors.push(e); this.fx = fx; this.mod = mod; return null; } }
+  // Every file has its own names. A name means whatever it means in the file that is being checked.
+  get types() { return this.mod.types; }
+  get variants() { return this.mod.variants; }
+  get fns() { return this.mod.fns; }
+  get consts() { return this.mod.consts; }
+  within(m, f) { const old = this.mod; this.mod = m; try { return f(); } finally { this.mod = old; } }
+  addVariants(o) { for (const v of o.variants) { if (!this.variants.has(v.name)) this.variants.set(v.name, []); this.variants.get(v.name).push(v); } }
+  bring(u) {
+    const m = u.from, file = `\`${u.path}\``; if (m === this.mod) this.err('this file is using itself', u.pathPos);
+    for (const x of u.names) this.guard(() => {
+      const own = [...m.types.values(), ...m.fns.values(), ...m.consts.values()].filter(d => d.mod === m), d = own.find(y => y.name === x.name), open = y => y.pub || y.ast?.pub;
+      if (!d) { const g = near(x.name, own.filter(open).map(y => y.name)); this.err(`${file} has no \`${x.name}\``, x.pos, g ? `did you mean \`${g}\`?` : undefined); }
+      if (!open(d)) this.err(`\`${x.name}\` is private to ${file}`, x.pos, `write \`pub\` in front of it there to share it`);
+      const t = !d.ast ? d.k === 'Fn' ? this.fns : this.consts : this.types;
+      if (t.get(x.as) === d) this.err(`\`${x.as}\` is already here`, x.asPos);
+      if (this.types.has(x.as) || this.fns.has(x.as) || this.consts.has(x.as)) this.err(`this file already has something called \`${x.as}\``, x.asPos, `use another name for it here: \`use ${x.name} as ${upper(x.name) ? 'Other' + x.name : 'other_' + x.name} from ...\``);
+      if (BUILTINS.has(x.as)) this.err(`\`${x.as}\` is built in`, x.asPos, 'pick another name with `as`');
+      t.set(x.as, d); if (d.k === 'enum') this.addVariants(d);
+    });
+  }
 
   run() {
-    const A = this.ast.items;
-    for (const d of A) this.guard(() => {
+    for (const m of this.files) for (const d of m.ast.items) if (d.k !== 'Use') this.guard(() => {
+      this.mod = m; d.mod = m;
       if (d.k === 'Const') { if (this.consts.has(d.name)) this.err(`\`${d.name}\` is defined twice`, d.pos); this.consts.set(d.name, d); return; }
       if (d.k === 'Fn') {
         if (this.fns.has(d.name)) this.err(`function \`${d.name}\` is defined twice`, d.pos);
@@ -48,33 +69,39 @@ export class Checker {
         this.fns.set(d.name, d); return;
       }
       if (this.types.has(d.name) || BASE[d.name]) this.err(`\`${d.name}\` is defined twice`, d.pos);
-      const o = { k: d.k.toLowerCase(), name: d.name, pos: d.pos, ast: d, fields: [], variants: [], keys: [] };
-      this.types.set(d.name, o); ({ table: this.tables, struct: this.structs, enum: this.enums })[o.k].push(o); o.id = this.tables.length - 1;
+      const o = { k: d.k.toLowerCase(), name: d.name, mod: m, pos: d.pos, ast: d, fields: [], variants: [], keys: [] };
+      this.types.set(d.name, o); this.all.push(o); ({ table: this.tables, struct: this.structs, enum: this.enums })[o.k].push(o); o.id = this.tables.length - 1;
       if (o.k === 'enum') for (const v of d.variants) {
         if (o.variants.some(x => x.name === v.name)) this.err(`variant \`${v.name}\` is listed twice`, v.pos);
         const vv = { name: v.name, en: o, tag: o.variants.length, ast: v, fields: [] }; o.variants.push(vv);
-        if (!this.variants.has(v.name)) this.variants.set(v.name, []); this.variants.get(v.name).push(vv);
       }
+      this.addVariants(o);
     });
+    // two files may use the same name for different things: `id` tells them apart inside the compiler, `label` in messages
+    const ids = new Set(this.all.map(o => o.name)), used = new Set();
+    for (const o of this.all) { let id = o.name; for (let n = 2; used.has(id) || (id !== o.name && ids.has(id)); n++) id = `${o.name}_${n}`; used.add(id); o.sym = id; o.label = this.all.some(x => x !== o && x.name === o.name) ? `${o.name} of ${o.mod.name}` : o.name; }
     if (this.errors.length) return this;
-    for (const o of this.types.values()) this.guard(() => this.fields(o));
-    for (const o of this.tables) for (const f of o.fields) if (f.back) this.guard(() => this.back(o, f));
+    for (const m of this.files) for (const u of m.ast.items) if (u.k === 'Use') this.guard(() => { this.mod = m; this.bring(u); });
+    if (this.errors.length) return this;
+    for (const o of this.all) this.guard(() => this.within(o.mod, () => this.fields(o)));
+    for (const o of this.tables) for (const f of o.fields) if (f.back) this.guard(() => this.within(o.mod, () => this.back(o, f)));
     if (this.errors.length) return this;
     for (const o of [...this.structs, ...this.enums]) this.guard(() => {
       try { this.ty.leaves(o.k === 'struct' ? this.ty.struct(o) : this.ty.enum(o)); }
       catch (e) { if (!e.recursive) throw e; this.err(`\`${o.name}\` contains itself, so it would be infinitely large`, o.pos, 'make it a `table`: rows can link to each other freely'); }
     });
     if (this.errors.length) return this;
-    this.findCommits();
-    for (const o of this.tables) for (const f of o.fields) if (f.ast.def) this.guard(() => { this.enter({ name: 'default', params: [] }); f.def = this.fit(this.ex(f.ast.def, f.t), f.t, f.ast.def.pos); this.leave(); });
-    for (const o of this.structs) for (const f of o.fields) if (f.ast.def) this.guard(() => { this.enter({ name: 'default', params: [] }); f.def = this.fit(this.ex(f.ast.def, f.t), f.t, f.ast.def.pos); this.leave(); });
-    for (const d of this.fns.values()) if (d.params.every(p => p.type)) this.guard(() => this.instance(d, d.params.map(p => this.type(p.type)), d.pos));
+    this.mod = this.files[0]; this.findCommits();
+    for (const o of this.tables) for (const f of o.fields) if (f.ast.def) this.guard(() => { this.enter({ name: 'default', params: [], decl: o }); f.def = this.fit(this.ex(f.ast.def, f.t), f.t, f.ast.def.pos); this.leave(); });
+    for (const o of this.structs) for (const f of o.fields) if (f.ast.def) this.guard(() => { this.enter({ name: 'default', params: [], decl: o }); f.def = this.fit(this.ex(f.ast.def, f.t), f.t, f.ast.def.pos); this.leave(); });
+    for (const m of this.files) for (const d of m.fns.values()) if (d.mod === m && d.params.every(p => p.type)) this.guard(() => this.within(m, () => this.instance(d, d.params.map(p => this.type(p.type)), d.pos)));
+    for (const m of this.files.slice(1)) if (m.ast.top.length) this.guard(() => this.err('only the file you run can have statements outside functions', m.ast.top[0].pos, 'put this in a function and call it from the main file'));
     // the program is either top-level statements or `fn main()`
-    const top = this.ast.top, mainFn = this.fns.get('main');
+    const top = this.ast.top, own = n => { const d = this.fns.get(n); return d?.mod === this.mod ? d : undefined; }, mainFn = own('main');
     if (top.length && mainFn) this.guard(() => this.err('use either top-level statements or `fn main()`, not both', top[0].pos));
     else if (mainFn) { if (mainFn.params.length) this.guard(() => this.err('`main` takes no parameters', mainFn.pos)); else this.main = [...this.insts.values()].find(i => i.decl === mainFn); }
-    else this.guard(() => { this.main = this.instance({ k: 'Fn', name: 'main', params: [], ret: null, body: top, pos: 0, top: true }, [], 0); });
-    this.frame = [...this.insts.values()].find(i => i.name === 'frame');
+    else this.guard(() => { this.main = this.instance({ k: 'Fn', name: 'main', params: [], ret: null, body: top, pos: 0, top: true, mod: this.mod }, [], 0); });
+    this.frame = [...this.insts.values()].find(i => i.decl === own('frame'));
     if (this.frame && (this.frame.params.length !== 1 || this.frame.params[0].t !== FLOAT)) this.guard(() => this.err('`frame` should look like `fn frame(t: float)`', this.frame.decl.pos));
     if (!this.errors.length) { this.effects(); this.contracts(); }
     return this;
@@ -99,7 +126,7 @@ export class Checker {
     if (o.k === 'enum') for (const v of o.variants) for (const f of v.ast.fields) add(v.fields, f, o);
     else for (const f of o.ast.fields) add(o.fields, f, o);
   }
-  keyable(t) { return isInt(t) || t === TEXT || t === BOOL || t.k === 'link' || (t.k === 'opt' && this.keyable(t.of)) || (t.k === 'struct' && t.d.ast.fields.every(f => this.keyable(this.type(f.type)))) || (t.k === 'enum' && t.d.ast.variants.every(v => v.fields.every(f => this.keyable(this.type(f.type))))); }
+  keyable(t) { return isInt(t) || t === TEXT || t === BOOL || t.k === 'link' || (t.k === 'opt' && this.keyable(t.of)) || (t.k === 'struct' && this.within(t.d.mod, () => t.d.ast.fields.every(f => this.keyable(this.type(f.type))))) || (t.k === 'enum' && this.within(t.d.mod, () => t.d.ast.variants.every(v => v.fields.every(f => this.keyable(this.type(f.type)))))); }
   back(o, f) {
     const t = this.types.get(f.back.table), pos = f.back.pos;
     if (!t || t.k !== 'table') this.err(`there is no table called \`${f.back.table}\``, pos);
@@ -110,7 +137,7 @@ export class Checker {
     if (l.chain) this.err(`\`${t.name}.${l.name}\` already has a \`back\` field: \`${o.name}.${l.chain.name}\``, pos);
     f.link = l; l.chain = f; f.t = { k: 'back', key: `back ${t.name}.${l.name}`, name: `the rows of ${t.name} linked by \`${l.name}\``, f, table: t };
   }
-  // Which functions can reach a `commit`?  Decided by name, before types are known.
+  // Which functions can reach a `commit`?  Decided before types are known.
   findCommits() {
     const direct = new Map(), calls = new Map();
     const scan = (x, c) => {
@@ -120,20 +147,20 @@ export class Checker {
       if (x.k === 'Call') c.calls.add(x.f.n);
       for (const k in x) if (k !== 'pos') scan(x[k], c);
     };
-    for (const d of this.fns.values()) { const c = { commit: false, calls: new Set() }; scan(d.expr || d.body, c); direct.set(d.name, c.commit); calls.set(d.name, c.calls); }
+    for (const m of this.files) for (const d of m.fns.values()) if (d.mod === m) { const c = { commit: false, calls: new Set() }; scan(d.expr || d.body, c); direct.set(d, c.commit); calls.set(d, [...c.calls].map(n => m.fns.get(n)).filter(Boolean)); }
     for (let ch = true; ch;) { ch = false; for (const [n, cs] of calls) if (!direct.get(n)) for (const m of cs) if (direct.get(m)) { direct.set(n, true); ch = true; } }
     this.commits = direct;
-    this.mayCommit = ast => { const c = { commit: false, calls: new Set() }; scan(ast, c); return c.commit || [...c.calls].some(n => direct.get(n)); };
+    this.mayCommit = ast => { const c = { commit: false, calls: new Set() }; scan(ast, c); return c.commit || [...c.calls].some(n => direct.get(this.fns.get(n))); };
   }
 
   // ---- functions
-  enter(inst) { const old = this.fx; this.fx = { inst, scopes: [new Map()], weak: new Set(), dead: false, loops: [], old }; return this.fx; }
-  leave() { this.fx = this.fx.old; }
+  enter(inst, mod = inst.decl.mod) { const old = this.fx; this.fx = { mod: this.mod, inst, scopes: [new Map()], weak: new Set(), dead: false, loops: [], old }; this.mod = mod; return this.fx; }
+  leave() { this.mod = this.fx.mod; this.fx = this.fx.old; }
   instance(d, ts, pos) {
-    const key = d.name + '(' + ts.map(t => t.key).join(',') + ')';
+    const key = d.name + '@' + d.pos + '(' + ts.map(t => t.key).join(',') + ')';
     let inst = this.insts.get(key);
     if (inst) { if (!inst.ret) this.err(`\`${d.name}\` calls itself, so it needs a written return type`, pos, `add \`-> type\` to \`fn ${d.name}\``); return inst; }
-    inst = { name: d.name, key, decl: d, id: this.insts.size, params: [], ret: d.ret ? this.type(d.ret) : null, commits: !!(this.commits.get(d.name) || (d.top && this.mayCommit(d.body))) };
+    inst = { name: d.name, key, decl: d, id: this.insts.size, params: [], ret: d.ret ? this.within(d.mod, () => this.type(d.ret)) : null, commits: !!(this.commits.get(d) || (d.top && this.mayCommit(d.body))) };
     this.insts.set(key, inst); this.enter(inst);
     try {
       d.params.forEach((p, i) => { const v = this.declare(p.name, ts[i], p.pos, p.mut); v.param = i; v.mutParam = p.mut; inst.params.push(v); });
@@ -184,7 +211,7 @@ export class Checker {
   loop(info, asts, f, after) {
     // anything the loop might delete has to be treated as deleted from the first iteration on
     if (this.mayCommit(asts)) {
-      if (info.walks) { let p = null; const look = x => { if (p !== null || !x || typeof x !== 'object') return; if (x.k === 'Commit' || (x.k === 'Call' && this.commits.get(x.f.n))) { p = x; return; } for (const k in x) if (k !== 'pos') look(x[k]); }; look(asts);
+      if (info.walks) { let p = null; const look = x => { if (p !== null || !x || typeof x !== 'object') return; if (x.k === 'Commit' || (x.k === 'Call' && this.commits.get(this.fns.get(x.f.n)))) { p = x; return; } for (const k in x) if (k !== 'pos') look(x[k]); }; look(asts);
         this.fx.loops.push(info); this.onCommit(p.pos, p.k === 'Commit' ? '`commit`' : `\`${p.f.n}\` commits, so it`); }
       for (const v of this.liveVars()) if (this.ty.fragile(v.t)) { this.fx.weak.add(v); v.everWeak = true; v.weakPos ??= asts[0]?.pos; }
     }
@@ -233,6 +260,7 @@ export class Checker {
     if (s.e.k === 'If' || s.e.k === 'Match') return { s: 'Expr', e: this.ex(s.e, undefined, true) };
     const e = this.ex(s.e);
     if (!['Call', 'New', 'B', 'If', 'Print', 'Fail', 'Assert'].includes(e.h)) this.err('this value is computed and then thrown away', s.e.pos, s.e.k === 'Bin' && s.e.op === '==' ? 'did you mean `=`?' : 'store it with `let`, or remove it');
+    if (e.h === 'B' && (e.f === 'write_file' || e.f === 'append_file')) this.err(`\`${e.f}\` can fail, and nothing here notices`, s.e.pos, `\`if not ${e.f}(...) { fail("...") }\``);
     if (e.t === NEVER) this.fx.dead = true;
     return { s: 'Expr', e };
   }
@@ -419,16 +447,16 @@ export class Checker {
       const v = this.find(n);
       if (v) { const weak = this.fx.weak.has(v); return { h: 'Var', v, weak, t: weak ? this.ty.opt(v.t) : v.t }; }
       const c = this.consts.get(n);
-      if (c) { if (c.busy) this.err(`constant \`${n}\` depends on itself`, c.pos); c.busy = true; const fx = this.fx; this.enter(fx.inst); try { return this.ex(c.e, want); } finally { this.leave(); c.busy = false; } }
+      if (c) { if (c.busy) this.err(`constant \`${n}\` depends on itself`, c.pos); c.busy = true; const fx = this.fx; this.enter(fx.inst, c.mod); try { return this.ex(c.e, want); } finally { this.leave(); c.busy = false; } }
       if (this.fns.has(n) || BUILTINS.has(n)) this.err(`\`${n}\` is a function`, e.pos, `call it: \`${n}(...)\``);
       const names = [...this.fx.scopes.flatMap(s => [...s.keys()]), ...this.consts.keys()], g = near(n, names);
-      if (this.ast.top.some(s => s.name === n && /^Let/.test(s.k)) && !this.fx.inst?.decl?.top) this.err(`\`${n}\` belongs to the main program`, e.pos, 'a function sees its parameters, constants and tables: pass it in, or keep it in a table');
+      if (this.mod === this.files[0] && this.ast.top.some(s => s.name === n && /^Let/.test(s.k)) && !this.fx.inst?.decl?.top) this.err(`\`${n}\` belongs to the main program`, e.pos, 'a function sees its parameters, constants and tables: pass it in, or keep it in a table');
       this.err(`there is nothing called \`${n}\` here`, e.pos, g ? `did you mean \`${g}\`?` : `create it with \`let ${n} = ...\``);
     }
     const vs = this.pickVariant(n, want, e.pos, true);
     if (vs) { if (vs.fields.length) this.err(`\`${n}\` carries values: \`${n}(${vs.fields.map(f => f.name).join(', ')})\``, e.pos); return { h: 'Variant', vr: vs, args: [], order: [], t: this.ty.enum(vs.en) }; }
     const d = this.types.get(n);
-    if (d?.k === 'table') return { h: 'TableRef', table: d, t: { k: 'tableref', key: n, name: `the table ${n}` } };
+    if (d?.k === 'table') return { h: 'TableRef', table: d, t: { k: 'tableref', key: d.sym, name: `the table ${n}` } };
     const g = near(n, [...this.types.keys(), ...this.variants.keys()]);
     this.err(d ? `\`${n}\` is a type, not a value` : `there is nothing called \`${n}\``, e.pos, d?.k === 'struct' ? `make one: \`${n}(...)\`` : g ? `did you mean \`${g}\`?` : undefined);
   }
@@ -673,7 +701,7 @@ export class Checker {
       case 'PVar': {
         if (t.k === 'opt') return { p: 'some', sub: this.pat(p, t.of, noBind) };
         if (t.k !== 'enum') this.err(`\`${tstr(t)}\` has no variants`, p.pos);
-        const v = t.d.variants.find(x => x.name === p.n); if (!v || (p.en && p.en !== t.d.name)) { const g = near(p.n, t.d.variants.map(x => x.name)); this.err(`\`${t.d.name}\` has no variant \`${p.n}\``, p.pos, g ? `did you mean \`${g}\`?` : `it has: ${t.d.variants.map(x => x.name).join(', ')}`); }
+        const v = t.d.variants.find(x => x.name === p.n); if (!v || (p.en && this.types.get(p.en) !== t.d)) { const g = near(p.n, t.d.variants.map(x => x.name)); this.err(`\`${t.d.name}\` has no variant \`${p.n}\``, p.pos, g ? `did you mean \`${g}\`?` : `it has: ${t.d.variants.map(x => x.name).join(', ')}`); }
         if (p.subs.length !== v.fields.length) this.err(`\`${v.name}\` carries ${v.fields.length} value${v.fields.length === 1 ? '' : 's'}`, p.pos, v.fields.length ? `\`${v.name}(${v.fields.map(f => /^\d/.test(f.name) ? '_' : f.name).join(', ')})\`` : undefined);
         return { p: 'variant', vr: v, et: t, subs: p.subs.map((s, i) => this.pat(s, v.fields[i].t, noBind)) };
       }
@@ -728,7 +756,7 @@ export class Checker {
     if (args.length !== d.params.length || args.some(a => a.name && !d.params.some(p => p.name === a.name))) { const bad = args.find(a => a.name && !d.params.some(p => p.name === a.name)); this.err(bad ? `\`${d.name}\` has no parameter \`${bad.name}\`` : `\`${d.name}\` takes ${d.params.length} value${d.params.length === 1 ? '' : 's'}, but got ${args.length}`, bad ? bad.pos : e.pos, `\`${d.name}(${d.params.map(p => (p.mut ? 'mut ' : '') + p.name).join(', ')})\``); }
     const roots = [];
     args.forEach((a, i) => {
-      const j = a.name ? d.params.findIndex(p => p.name === a.name) : i, p = d.params[j], pt = p.type ? this.type(p.type) : undefined;
+      const j = a.name ? d.params.findIndex(p => p.name === a.name) : i, p = d.params[j], pt = p.type ? this.within(d.mod, () => this.type(p.type)) : undefined;
       if (out[j]) this.err(`\`${p.name}\` is given twice`, a.pos);
       if (p.mut) {
         if (!a.mut && !a.recv) this.err(`\`${d.name}\` changes this value`, a.pos, `say so at the call: \`mut ...\``);
@@ -736,7 +764,7 @@ export class Checker {
         const r = this.root(h), id = r.h === 'Var' ? r.v : r.f;
         if (roots.includes(id)) this.err('the same value can\'t be changed through two parameters at once', a.pos);
         roots.push(id);
-        if (r.h === 'Col' && this.commits.get(d.name)) this.err(`\`${d.name}\` commits, which could delete the row this value lives in`, a.pos, 'copy the value to a `var` first');
+        if (r.h === 'Col' && this.commits.get(d)) this.err(`\`${d.name}\` commits, which could delete the row this value lives in`, a.pos, 'copy the value to a `var` first');
         out[j] = { arg: 1, mut: true, e: h }; ts[j] = h.t; return;
       }
       if (a.mut) this.err(`\`${d.name}\` doesn't change this value`, a.pos, 'remove `mut`');
@@ -771,6 +799,9 @@ export class Checker {
     if (n === 'doomed') { need(1, '`doomed(row)` is true once the row was deleted but not yet committed'); const x = this.ex(A[0]); if (x.t.k !== 'link') this.err('`doomed` needs a row', pos); return { h: 'Doomed', e: x, t: BOOL }; }
     if (n === 'clock') { need(0); return B('clock', [], FLOAT); }
     if (n === 'input') { need(0); return B('input', [], TEXT); }
+    if (n === 'args') { need(0); return B('args', [], this.ty.list(TEXT)); }
+    if (n === 'read_file') { need(1, '`read_file("name.txt")` gives a `text?`'); return B(n, [arg(0, TEXT)], this.ty.opt(TEXT)); }
+    if (n === 'write_file' || n === 'append_file') { need(2, `\`${n}("name.txt", text)\` says whether it worked`); return B(n, [arg(0, TEXT), arg(1, TEXT)], BOOL); }
     if (n === 'rand') { need(0); return B('rand', [], FLOAT); }
     if (n === 'rand_int') { need(1, '`rand_int(6)` gives 0 to 5'); return B('rand_int', [arg(0, INT)], INT); }
     if (n === 'seed') { need(1); return B('seed', [arg(0, INT)], UNIT); }
@@ -821,7 +852,7 @@ export class Checker {
   // ---- effects: which columns does each function read and write, and through which rows?
   effects() {
     const list = [...this.insts.values()].filter(i => i.body);
-    for (const i of list) { i.eff = { reads: new Set(), writes: new Map(), news: new Set(), dels: new Map(), commits: i.commits, prints: false, rand: false, heap: false }; i.own = this.collect(i.body, i); if (this.ty.hasHeap(i.ret)) i.own.heap = true; }
+    for (const i of list) { i.eff = { reads: new Set(), writes: new Map(), news: new Set(), dels: new Map(), commits: i.commits, prints: false, rand: false, heap: false, loads: false, saves: false }; i.own = this.collect(i.body, i); if (this.ty.hasHeap(i.ret)) i.own.heap = true; }
     for (let ch = true; ch;) {
       ch = false;
       for (const i of list) {
@@ -830,9 +861,9 @@ export class Checker {
         if (size(e) !== before) ch = true;
       }
     }
-    function size(e) { let n = e.reads.size + e.news.size + e.prints + e.rand + e.heap; for (const s of e.writes.values()) n += s.size + 1; for (const s of e.dels.values()) n += s.size + 1; return n; }
+    function size(e) { let n = e.reads.size + e.news.size + e.prints + e.rand + e.heap + e.loads + e.saves; for (const s of e.writes.values()) n += s.size + 1; for (const s of e.dels.values()) n += s.size + 1; return n; }
     function apply(e, x) {
-      x.reads.forEach(f => e.reads.add(f)); x.news.forEach(t => e.news.add(t)); e.prints ||= x.prints; e.rand ||= x.rand; e.heap ||= x.heap;
+      x.reads.forEach(f => e.reads.add(f)); x.news.forEach(t => e.news.add(t)); e.prints ||= x.prints; e.rand ||= x.rand; e.heap ||= x.heap; e.loads ||= x.loads; e.saves ||= x.saves;
       for (const k of ['writes', 'dels']) for (const [f, s] of x[k]) { if (!e[k].has(f)) e[k].set(f, new Set()); s.forEach(r => e[k].get(f).add(r)); }
     }
     // which tables can ever lose rows?
@@ -843,12 +874,12 @@ export class Checker {
   // effects of one call seen from the caller: parameter rows become the caller's rows
   through(c, inst) {
     const e = c.fn.eff, map = s => { const r = new Set(); for (const k of s) r.add(typeof k === 'number' ? this.rowRoot(c.args[k]?.e) : k); return r; }, m = x => new Map([...x].map(([f, s]) => [f, map(s)]));
-    return { reads: e.reads, news: e.news, prints: e.prints, rand: e.rand, heap: e.heap, writes: m(e.writes), dels: m(e.dels) };
+    return { reads: e.reads, news: e.news, prints: e.prints, rand: e.rand, heap: e.heap, loads: e.loads, saves: e.saves, writes: m(e.writes), dels: m(e.dels) };
   }
   // a row reached directly through a parameter or loop variable, or '*' for "some other row"
   rowRoot(h) { return h?.h === 'Var' && !h.v.mut ? (h.v.param !== undefined ? h.v.param : h.v) : '*'; }
   collect(body, inst) {
-    const x = { reads: new Set(), writes: new Map(), news: new Set(), dels: new Map(), prints: false, rand: false, heap: false, calls: [], readVia: [], sets: [], resizes: [] };
+    const x = { reads: new Set(), writes: new Map(), news: new Set(), dels: new Map(), prints: false, rand: false, heap: false, loads: false, saves: false, calls: [], readVia: [], sets: [], resizes: [] };
     const wr = (m, f, r) => { if (!m.has(f)) m.set(f, new Set()); m.get(f).add(r); };
     const wrPlace = h => { const r = this.root(h); if (r.h === 'Col') return wr(x.writes, r.f, this.rowRoot(r.row)); x.sets.push(r.v); let p = h, ix = false; while (p !== r) { ix ||= p.h === 'Idx'; p = p.e; } if (ix) x.mem = true; else x.resizes.push(r.v); };
     const go = (h, lhs) => {
@@ -860,9 +891,10 @@ export class Checker {
       if (h.h === 'Find') h.table.keys.forEach(k => x.reads.add(k));
       if (h.h === 'New') { x.news.add(h.table); }
       if (h.h === 'Print') x.prints = true;
-      if (h.h === 'B' && ['rand', 'rand_int', 'seed', 'input'].includes(h.f)) x.rand = true;
+      if (h.h === 'B' && ['rand', 'rand_int', 'seed', 'input', 'args'].includes(h.f)) x.rand = true;
+      if (h.h === 'B' && h.f === 'read_file') x.loads = true; if (h.h === 'B' && (h.f === 'write_file' || h.f === 'append_file')) x.saves = true;
       if (h.h === 'B' && /^draw_/.test(h.f)) x.prints = true;
-      if (['Interp', 'Cat', 'ListCat', 'List', 'Comp', 'Fill'].includes(h.h) || (h.h === 'B' && (h.place || /^text_|^slice$|^join$|^input$/.test(h.f)))) x.heap = true;
+      if (['Interp', 'Cat', 'ListCat', 'List', 'Comp', 'Fill'].includes(h.h) || (h.h === 'B' && (h.place || /^text_|^slice$|^join$|^input$|^args$|^read_file$/.test(h.f)))) x.heap = true;
       if ((h.s === 'Let' || h.s === 'LetElse' || h.cond || h.p === 'bind') && h.v && h.v.t && this.ty.hasHeap(h.v.t)) x.heap = true;
       if (h.h && h.t?.key && !['Var', 'Col', 'Fld', 'Idx', 'Text', 'None'].includes(h.h) && !['tableref', 'back', 'never', 'unit', 'none'].includes(h.t.k) && this.ty.hasHeap(h.t)) x.heap = true;
       if (h.h === 'Call') { x.calls.push(h); if (h.args.some(a => a.mut && this.ty.hasHeap(a.e.t))) x.mem = true; for (const a of h.args) if (a.mut) wrPlace(a.e); }
@@ -878,9 +910,9 @@ export class Checker {
   }
   effOf(node, inst) {
     // full effects of a piece of a function, calls included
-    const x = this.collect(node, inst), e = { reads: new Set(x.reads), writes: new Map(x.writes), news: new Set(x.news), dels: new Map(x.dels), prints: x.prints, rand: x.rand, heap: x.heap, commits: !!x.commit, sets: x.sets, resizes: x.resizes, mem: !!x.mem, readVia: [...x.readVia], calls: x.calls };
+    const x = this.collect(node, inst), e = { reads: new Set(x.reads), writes: new Map(x.writes), news: new Set(x.news), dels: new Map(x.dels), prints: x.prints, rand: x.rand, heap: x.heap, loads: x.loads, saves: x.saves, commits: !!x.commit, sets: x.sets, resizes: x.resizes, mem: !!x.mem, readVia: [...x.readVia], calls: x.calls };
     for (const c of x.calls) {
-      const y = this.through(c, inst); y.reads.forEach(f => { e.reads.add(f); }); y.news.forEach(t => e.news.add(t)); e.prints ||= y.prints; e.rand ||= y.rand; e.heap ||= y.heap; e.commits ||= c.fn.commits;
+      const y = this.through(c, inst); y.reads.forEach(f => { e.reads.add(f); }); y.news.forEach(t => e.news.add(t)); e.prints ||= y.prints; e.rand ||= y.rand; e.heap ||= y.heap; e.loads ||= y.loads; e.saves ||= y.saves; e.commits ||= c.fn.commits;
       for (const k of ['writes', 'dels']) for (const [f, s] of y[k]) { e[k].set(f, new Set([...(e[k].get(f) || []), ...s])); }
       for (const r of this.readsVia(c.fn)) e.readVia.push({ f: r.f, r: typeof r.r === 'number' ? this.rowRoot(c.args[r.r]?.e) : r.r, pos: c.pos });
     }
@@ -896,24 +928,30 @@ export class Checker {
     for (const i of this.insts.values()) this.guard(() => {
       if (i.decl.pure) {
         const e = i.eff, w = [...e.writes.keys()][0], d = [...e.dels.keys()][0], n = [...e.news][0];
-        const why = w ? `changes \`${w.owner.name}.${w.name}\`` : d ? `deletes from \`${d.name}\`` : n ? `adds to \`${n.name}\`` : e.prints ? 'prints' : e.rand ? 'uses random numbers or input' : e.commits ? 'commits' : null;
+        const why = w ? `changes \`${w.owner.name}.${w.name}\`` : d ? `deletes from \`${d.name}\`` : n ? `adds to \`${n.name}\`` : e.saves ? 'writes files' : e.loads ? 'reads files' : e.prints ? 'prints' : e.rand ? 'uses random numbers or input' : e.commits ? 'commits' : null;
         if (why) this.err(`\`${i.name}\` is marked \`pure\`, but it ${why}`, i.decl.pos);
       }
       const visit = h => {
         if (Array.isArray(h)) return h.forEach(visit); if (!h || typeof h !== 'object' || !(h.s || h.h || h.blk || h.gen || h.cond || h.arg || h.arm)) return;
         if (h.s === 'For') this.guard(() => this.loopRules(h, i));
+        if (h.s === 'Attempt') this.guard(() => { const c = this.saver(h.a); if (c) this.err(`${c.h === 'Call' ? `\`${c.fn.name}\` writes a file, so it` : `\`${c.f}\``} can't run inside \`attempt\``, c.pos, 'a file on disk can\'t be rolled back: write it after the block'); });
         if (h.h === 'Call') for (const a of h.args) if (a.mut) { const r = this.root(a.e); if (r.h === 'Col' && (h.fn.eff.reads.has(r.f) || h.fn.eff.writes.has(r.f))) this.guard(() => this.err(`\`${h.fn.name}\` also uses \`${r.f.owner.name}.${r.f.name}\` directly, while changing it through \`mut\``, h.pos, 'copy the value to a `var`, call, and store it back')); }
         for (const k in h) if (!LINKS.has(k)) visit(h[k]);
       };
       visit(i.body);
     });
   }
+  // the first thing in here that writes a file
+  saver(h) {
+    if (!h || typeof h !== 'object') return null; if (h.h === 'B' && (h.f === 'write_file' || h.f === 'append_file')) return h; if (h.h === 'Call' && h.fn.eff.saves) return h;
+    for (const k in h) if (!LINKS.has(k)) { const r = this.saver(h[k]); if (r) return r; } return null;
+  }
   // Can the rows of this table loop be processed in any order, or all at once?
   independent(h, inst) {
     const e = this.effOf([h.b, h.g.where], inst), v = h.g.v, bad = (why, pos, hint) => ({ why, pos: pos ?? h.pos, hint });
     if (e.commits) return bad('it commits'); if (e.news.size) return bad(`it adds rows to \`${[...e.news][0].name}\``, undefined, 'collect what you need, then add the rows after the loop');
     const dc = e.calls.find(c => c.fn.eff.dels.size); if (dc) return bad(`it calls \`${dc.fn.name}\`, which deletes rows`, dc.pos, 'put the `delete` directly in the loop');
-    if (e.prints) return bad('it prints or draws, and the order would be random'); if (e.rand) return bad('it uses the shared random-number generator');
+    if (e.saves || e.loads) return bad(`it ${e.saves ? 'writes' : 'reads'} files`, undefined, 'do that before or after the loop'); if (e.prints) return bad('it prints or draws, and the order would be random'); if (e.rand) return bad('it uses the shared random-number generator');
     if (e.heap) return bad('it builds text or lists', undefined, 'keep `par` loops to numbers, bools and links');
     for (const [f, s] of e.writes) {
       if ([...s].some(r => r !== v)) return bad(`it changes \`${f.owner.name}.${f.name}\` on rows other than \`${v.name}\``, undefined, `two workers could write the same row: change only \`${v.name}\`, or use a plain \`for\``);
@@ -951,7 +989,7 @@ export function describeEffects(ck) {
   const nm = f => `${f.owner.name}.${f.name}`, out = [];
   for (const i of ck.insts.values()) {
     if (!i.eff) continue; const e = i.eff, w = [...e.writes.keys()].map(nm).sort(), r = [...e.reads].filter(f => !e.writes.has(f)).map(nm).sort();
-    out.push({ name: i.decl.top ? 'program' : i.name, sig: i.params.map(p => tstr(p.t)).join(', '), reads: r, writes: w, adds: [...e.news].map(t => t.name).sort(), deletes: [...e.dels.keys()].map(t => t.name).sort(), commits: e.commits, prints: e.prints, random: e.rand, pure: !w.length && !e.news.size && !e.dels.size && !e.commits && !e.prints && !e.rand });
+    out.push({ name: i.decl.top ? 'program' : i.name, sig: i.params.map(p => tstr(p.t)).join(', '), reads: r, writes: w, adds: [...e.news].map(t => t.name).sort(), deletes: [...e.dels.keys()].map(t => t.name).sort(), commits: e.commits, loads: e.loads, saves: e.saves, prints: e.prints, random: e.rand, pure: !w.length && !e.news.size && !e.dels.size && !e.commits && !e.prints && !e.rand && !e.loads && !e.saves });
   }
   return out;
 }
