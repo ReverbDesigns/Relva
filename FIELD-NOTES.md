@@ -1,0 +1,245 @@
+# Field notes
+
+Problems met while using Verdigris 0.3 for real programs: a simulation of 230,000 linked beads, a search that plays moves out inside `attempt`, a two-player game that guesses ahead and takes the guess back, and a small drawing program that is changed at random. Each note says what I tried, what happened and what I expected.
+
+Two things that also came up are being worked on elsewhere, so they are not listed here: output inside `attempt`, and calling Verdigris from JavaScript.
+
+What held up: 20,778 of the test programs and examples with one to three random mistakes in them, and 60,000 copies of the drawing program with one. The compiler threw an exception four times, always the one in note 1. No program that compiled crashed, and none gave a different result on the runtime that never reuses freed memory. The compiler also gave an answer, and never an exception, for 45,789 programs that stop in the middle, as they do while someone is typing.
+
+## Crashes
+
+### 1. The compiler throws on a `back` field whose other end has an unknown type
+
+**Status:** open.
+
+**Tried:** `table Team { players: back Player.team }` with a typing mistake in `table Player { team: Taem }`.
+
+**Happened:** `TypeError: Cannot read properties of undefined (reading 'k')`, with no line and no message about the program.
+
+**Expected:** "there is no type called `Taem`".
+
+## The same answer everywhere
+
+A game that runs on two computers and only sends moves needs both to get the same numbers, down to the last bit.
+
+### 2. Plain arithmetic gives different numbers natively and in WebAssembly
+
+**Status:** open.
+
+**Tried:** `var x = 0.4`, then 200 times `x = 3.9 * x - 3.9 * x * x`.
+
+**Happened:** after 80 steps the native program has 0.5778 and the WebAssembly one 0.9617. `gcc -march=native` fuses `a * b + c` into one instruction that rounds once instead of twice. A computer without that instruction gives yet another answer. The tests never saw it, because they print few floats.
+
+**Expected:** the same numbers from both.
+
+### 3. The maths functions differ in the last digit
+
+**Status:** open.
+
+**Tried:** printing `sin(x)` for 20,000 values of `x`, natively and as WebAssembly, and the same for the other functions.
+
+**Happened:** natively they come from the C library, and in WebAssembly from the `Math` object of the browser or Node. With note 2 out of the way, this many of the 20,000 lines still differ: `atan2` 119, `ln` 380, `cos` 657, `sin` 688, `tan` 719, `exp` 1,825, `pow` 1,880. Two browsers can differ in the same way. `sqrt` and plain arithmetic are exact.
+
+**Expected:** the same digits everywhere. That would take versions of the seven functions in `runtime/rt.c`, compiled the same way for both.
+
+### 4. A sum of floats in a `par for` depends on the number of cores
+
+**Status:** open.
+
+**Tried:** `par for p in P { total += p.x }` over 300,000 rows.
+
+**Happened:** five different answers with 1, 2, 3, 4 and 8 threads, from 1143872.39999835 to 1143872.400000148. Each thread adds up its own share, and the shares depend on the number of threads. Whole numbers are not affected.
+
+**Expected:** one answer. The language refuses other parallel loops because "the answer would depend on timing".
+
+### 5. `rand()` goes on after a `reject`
+
+**Status:** open. The change belongs in `sAttempt`, which is being changed elsewhere.
+
+**Tried:** guessing a few turns of a game ahead inside `attempt`, with `rand()` in the rules, and then `reject`.
+
+**Happened:** rows and variables come back, but the random numbers don't: `seed(5)`, a rejected attempt that calls `rand()`, then `rand()` gives another number than without the attempt. The two players' games drift apart. I kept my own generator in a row instead.
+
+**Expected:** "all of the block happens, or none of it", as the guide says, or a line in the guide about the exception.
+
+## Messages that lead nowhere
+
+### 6. The advice for `+=` on a small number column goes in a circle
+
+**Status:** open.
+
+**Tried:** `b.x += rand()`, where `x` is an `f32`.
+
+**Happened:** "numbers never convert silently: write `float(...)`". So I wrote `b.x += float(rand())`, and got the same message again. It is the same for `t.n += len(xs)` with an `i32`, and for `n *= 0.5` with an `int`.
+
+**Expected:** "write `f32(...)`".
+
+### 7. A plain number is blamed for a missing conversion
+
+**Status:** open.
+
+**Tried:** `b.x = rand() * 0.5`, where `x` is an `f32`.
+
+**Happened:** "I can't use `*` between `float` and `f32`", though the line has no `f32` in it. The 0.5 had quietly become one, because of the column on the left.
+
+**Expected:** "expected `f32`, found `float`", with the advice to write `f32(...)`.
+
+### 8. No advice when a struct meets the wrong kind of number
+
+**Status:** open.
+
+**Tried:** `V(1, 0) * rand()`, where `V` is made of `f32` fields, and `V(1, 2) * n` with a whole number `n`.
+
+**Happened:** "I can't use `*` between `V` and `float`", and nothing else. It looks as if a struct could not be scaled at all.
+
+**Expected:** the advice that two plain numbers get: "write `f32(...)`".
+
+### 9. `argmin` doesn't say how it wants to be asked
+
+**Status:** open.
+
+**Tried:** `argmin(s for s in Scrap by distance(s))`, and then `argmin(s for s in Scrap)`.
+
+**Happened:** "expected `,` or `)` here, found `by`", and "`argmin` needs a number to compare".
+
+**Expected:** a hint that the thing to compare goes in front, `argmin(distance(s) for s in Scrap)`, and that the answer is still the row.
+
+### 10. Habits from other languages get puzzling answers
+
+**Status:** open.
+
+**Tried:** `a && b`, `a || b`, `elif`, `n++` and `/* a note */`.
+
+**Happened:** `&&` says "there are no references in Verdigris". The others say that a value or a new line was expected.
+
+**Expected:** how it is written here, as `!a` already does: "use `not` to negate".
+
+### 11. Only the first mistake in a function is shown
+
+**Status:** open.
+
+**Tried:** a program with three unrelated mistakes, one after the other.
+
+**Happened:** one message per run. The top level of a program counts as one function, so a small program shows its mistakes one at a time.
+
+**Expected:** all three, at least when a later line doesn't use what an earlier one failed to make.
+
+## Things I wanted to write
+
+### 12. `first` doesn't work on a table
+
+**Status:** open.
+
+**Tried:** a table with a single row for the state of a game, and `first(Game)!` to get at it. Then `first(folder.files)` on a list of back-links.
+
+**Happened:** "`first` doesn't work on `the table Game`". `len(Game)` and `count(Game)` do. Every program I wrote ended up with a made-up `id: int key` so that `Game[0]!` works.
+
+**Expected:** the first row, or `none`.
+
+### 13. `doomed` refuses a link that can be empty
+
+**Status:** open.
+
+**Tried:** `count(b for b in Bead where doomed(b.ahead))`, to see how many beads just lost the one ahead.
+
+**Happened:** "`doomed` needs a row". I had to write `where if let a = b.ahead { doomed(a) } else { false }`.
+
+**Expected:** an empty link is not doomed, so the answer is `false`.
+
+### 14. A `match` can't stand on one line
+
+**Status:** open.
+
+**Tried:** `match n { 1 => "one", 2 => "two", _ => "many" }`
+
+**Happened:** "start each `match` arm on a new line". The commas are accepted and then not enough.
+
+**Expected:** a comma separates arms as well as a new line does.
+
+### 15. `sin` and its relatives refuse an `f32`
+
+**Status:** open.
+
+**Tried:** `b.x = sin(b.angle) * 2.0`, with `f32` columns.
+
+**Happened:** "`sin` needs a `float`, but this is `f32`", and it takes two conversions: `f32(sin(float(b.angle)) * 2.0)`. `sqrt`, `floor`, `ceil`, `round`, `abs`, `min`, `max` and `clamp` take an `f32` as it is.
+
+**Expected:** an `f32` in, an `f32` out.
+
+### 16. A rejected `attempt` can't give an answer
+
+**Status:** open. It would change `sAttempt` too.
+
+**Tried:** asking "what would happen if": play a move inside `attempt`, look at the result, take the move back.
+
+**Happened:** `reject` takes back the variables too, so the answer has to come out through which branch ran. Even a yes or no takes two blocks, one inside the other:
+
+```
+fn survives(s: Swallow, turn: float) -> bool {
+  var safe = false
+  attempt {
+    attempt {
+      fly(s, turn)
+      if not doomed(s) { reject }    // yes: take it back, and say so
+    } else { safe = true }
+    if not safe { reject }           // no: take that back as well
+  }
+  return safe
+}
+```
+
+A number, such as how good a move is, can't come out at all. Looking ahead is what `attempt` is best at in a game, and there the answer is the whole point.
+
+**Expected:** a way to take everything back except one value, for example `let safe = attempt { fly(s, turn); reject not doomed(s) }`.
+
+### 17. `where` can't open something that may be `none`
+
+**Status:** open.
+
+**Tried:** `for j in Joint where let a = j.ahead and a.n > 3 { ... }`
+
+**Happened:** "expected a value here, found `let`". `if` and `while` allow it.
+
+**Expected:** the same conditions as in an `if`.
+
+### 18. What a deletion takes along can't be seen before the `commit`
+
+**Status:** open.
+
+**Tried:** `delete body`, and then `doomed(arm)` for a row that needs that body.
+
+**Happened:** `false`. The arm only goes at the `commit`. Inside an `attempt` there is no `commit`, so a guess about the future still has arms without a body.
+
+**Expected:** a way to ask, or a way to mark everything that will go.
+
+### 19. Counting in steps
+
+**Status:** open.
+
+**Tried:** `for i in 0..10 step 2`, and counting down from 5 to 1.
+
+**Happened:** "expected `{` here, found `step`". `5..1` is empty, without a word.
+
+**Expected:** some way to do both, or a hint to use `while`.
+
+## Speed
+
+### 20. A busy loop at the top level runs 2.4 to 3.8 times slower than it could as WebAssembly
+
+**Status:** open.
+
+**Tried:** the benchmarks with `vg run --wasm`, which is also what happens on a computer without `gcc`.
+
+**Happened:** `nbody` takes 1,275 ms instead of 334, `particles` 1,055 instead of 291, `sieve` 995 instead of 407. Node and Chrome first compile quickly and swap in the fast code later, but only at the next call of a function. The main program is called once. The same loop inside a function ran in 308 ms instead of 1,142.
+
+**Expected:** the fast code from the start. In Node, `v8.setFlagsFromString('--no-liftoff')` before the program is compiled does that. In a browser, the compiler would have to put the body of a busy top-level loop into a function of its own. No test in `tests/*.txt` can show this, so it is not fixed here.
+
+### 21. A function that calls itself 10,000 deep stops in WebAssembly
+
+**Status:** open.
+
+**Tried:** a depth-first walk along a chain of 20,000 rows.
+
+**Happened:** "too much recursion: a function kept calling itself". 8,000 deep works and 10,000 doesn't, while the native program has no trouble with 100,000. The fast code of note 20 needs less room and gets to 20,000.
+
+**Expected:** a deeper stack, or a message that says the program may be right and the walk is too deep for WebAssembly.
