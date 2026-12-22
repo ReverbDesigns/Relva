@@ -216,3 +216,8 @@ par for p in P { break }
 === float key
 table T { k: float key }
 //! can't be a key
+=== a back field whose other end has an unknown type
+table Team { players: back Player.team }
+table Player { team: Taem }
+//! there is no type called `Taem`
+//! did you mean `Team`?

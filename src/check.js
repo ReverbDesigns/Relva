@@ -132,6 +132,7 @@ export class Checker {
     if (!t || t.k !== 'table') this.err(`there is no table called \`${f.back.table}\``, pos);
     const l = t.fields.find(x => x.name === f.back.field);
     if (!l || l.back) this.err(`table \`${t.name}\` has no field \`${f.back.field}\``, pos);
+    if (!l.t) return; // its own type was refused already
     const lt = l.t.k === 'opt' ? l.t.of : l.t;
     if (lt.k !== 'link' || lt.table !== o) this.err(`\`${t.name}.${l.name}\` does not point at \`${o.name}\``, pos, `\`back\` lists the rows whose link points here, so \`${t.name}.${l.name}\` must have type \`${o.name}\` or \`${o.name}?\``);
     if (l.chain) this.err(`\`${t.name}.${l.name}\` already has a \`back\` field: \`${o.name}.${l.chain.name}\``, pos);

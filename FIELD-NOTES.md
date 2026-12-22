@@ -10,7 +10,7 @@ What held up: 20,778 of the test programs and examples with one to three random 
 
 ### 1. The compiler throws on a `back` field whose other end has an unknown type
 
-**Status:** open.
+**Status:** fixed here.
 
 **Tried:** `table Team { players: back Player.team }` with a typing mistake in `table Player { team: Taem }`.
 
