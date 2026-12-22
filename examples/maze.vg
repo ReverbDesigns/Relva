@@ -1,0 +1,54 @@
+// The shortest way out of a maze.
+//
+// Cells link to each other freely, even
+// in circles. That is awkward in Rust.
+
+struct At { x: int, y: int }
+table Cell {
+  at: At key
+  wall: bool
+  from: Cell?  // how we got here
+  on_path: bool = false
+}
+
+let map = [
+  "#####################",
+  "#S..#.....#.......#.#",
+  "###.#.###.#.#####.#.#",
+  "#...#.#...#.#...#...#",
+  "#.###.#.###.#.#.###.#",
+  "#.....#.....#.#...#.#",
+  "#####.#######.###.#.#",
+  "#...#.......#...#...#",
+  "#.#.#######.###.###.#",
+  "#.#...........#....E#",
+  "#####################"]
+
+for y, row in map { for x, c in row.chars() { new Cell(At(x, y), c == "#") } }
+
+let start = Cell[At(1, 1)]!
+let goal = Cell[At(19, 9)]!
+
+var edge = [start]
+var steps = 0
+while goal.from == none and len(edge) > 0 {
+  var next: [Cell] = []
+  for c in edge {
+    for d in [At(1, 0), At(-1, 0), At(0, 1), At(0, -1)] {
+      if let n = Cell[c.at + d] and not n.wall and n.from == none and n != start {
+        n.from = c
+        next.push(n)
+      }
+    }
+  }
+  edge = next
+  steps += 1
+}
+
+var c = goal.from
+while let p = c { p.on_path = true; c = p.from }
+
+for y, row in map {
+  print([if Cell[At(x, y)]!.on_path { "o" } else { ch } for x, ch in row.chars()].join(""))
+}
+print("{steps} steps")

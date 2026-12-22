@@ -1,0 +1,24 @@
+table City {
+  name: text key
+  roads: back Road.from
+}
+table Road {
+  from: City
+  to: City
+  km: float
+}
+fn longest(c: City) = max(r.km for r in c.roads) ?? 0.0
+
+let sf = new City(name: "San Francisco")
+let la = new City(name: "Los Angeles")
+let sd = new City(name: "San Diego")
+new Road(sf, la, km: 615.0)
+new Road(la, sd, km: 195.5)
+new Road(sf, sd, km: 807.0)
+print("{len(City)} cities, {len(Road)} roads, longest from SF: {longest(sf):.1} km")
+delete la
+commit
+print("{len(City)} cities, {len(Road)} roads")
+for r in Road { print("{r.from.name} -> {r.to.name}: {r.km}") }
+if let c = City["San Diego"] { print("found {c.name}, {c}") }
+print([c.name for c in City order by c.name desc], sum(r.km for r in Road))

@@ -1,0 +1,426 @@
+=== integers
+print(7 / 2, -7 / 2, 7 % 3, -7 % 3, 7 % -3, -8 / 8)
+print(1 + 2 * 3 - 4, (1 + 2) * 3, -5 % 4, -5 / 4, 100 / 7 % 4)
+let n = -17
+print(n / 5, n % 5, n / -5, n % -5, n / 4, n % 4, n / 1)
+print(6 & 3, 6 | 3, 6 ^ 3, 1 << 10, -16 >> 2, ~5, 0xFF, 1_000_000)
+print(9223372036854775807, -9223372036854775807 - 1)
+var x = 10
+x += 5; x *= 2; x -= 1; x /= 4; x %= 5
+print(x, abs(-3), min(3, -2), max(3, 9), clamp(15, 0, 10))
+print('a', 'z' - 'a', '\n')
+//> 3 -4 1 2 -2 -1
+//> 3 9 3 -2 2
+//> -4 3 3 -2 -5 3 -17
+//> 2 7 5 1024 -4 -6 255 1000000
+//> 9223372036854775807 -9223372036854775808
+//> 2 3 -2 9 10
+//> 97 25 10
+=== floats
+print(1.0, 0.1 + 0.2, 1e21, 1.5e-7, -0.5, 100.0 / 3.0)
+print(sqrt(2.0), floor(-1.5), ceil(1.2), round(2.5), round(-2.5), round(0.49999999999999994), abs(-2.5))
+print("{3.14159:.2} {2.0:.0} {-1.005:.3} {7:.1} {0.5:.0} {1e10:.1}")
+let a = 7.5
+print(a % 2.0, -a % 2.0, a > 7.0, a == 7.5, min(a, 1.0), max(2.0, a))
+print(int(3.99), int(-3.99), float(7) / 2, int(1e30), f32(0.1), byte(300), byte(3.7), i32(5000000000.0))
+print(pow(2.0, 10.0), exp(0.0), ln(1.0), sin(0.0), cos(0.0), atan2(0.0, 1.0))
+//> 1.0 0.30000000000000004 1e+21 1.5e-7 -0.5 33.333333333333336
+//> 1.4142135623730951 -2.0 2.0 3.0 -3.0 0.0 2.5
+//> 3.14 2 -1.005 7.0 1 10000000000.0
+//> 1.5 0.5 true true 1.0 7.5
+//> 3 -3 3.5 9223372036854775807 0.1 44 3 2147483647
+//> 1024.0 1.0 0.0 0.0 1.0 0.0
+=== small number types
+var a: i32 = 2147483647
+var b: byte = 250
+let c: f32 = 1.5
+b = b / 2
+print(b, c * 3, c / 2, a - 1)
+let d = [byte(1), 2, 3]
+print(d, sum(d), i32(7) / 2, i32(-7) / 2, i32(-7) % 2, 0.1 * 3)
+//> 125 4.5 0.75 2147483646
+//> [1, 2, 3] 6 3 -4 1 0.30000000000000004
+=== booleans and conditions
+let a = true
+let b = false
+print(a and b, a or b, not a, a == b, a != b, not a == b)
+fn loud(x: int) -> bool { print("called {x}"); return x > 1 }
+print(false and loud(1), true or loud(2), loud(3) and loud(0))
+let grade = if 85 > 90 { "A" } else if 85 > 80 { "B" } else { "C" }
+print(grade)
+//> false true false false true true
+//> called 3
+//> called 0
+//> false true false
+//> B
+=== loops
+var t = 0
+for i in 0..5 { t += i }
+for i in 0..=5 { if i == 3 { continue }; t += i }
+for i in 5..2 { t += 1000 }
+var k = 0
+while true { k += 1; if k > 10 { break } }
+while k > 0 { k -= 3 }
+print(t, k)
+for i in 0..3 { for j in 0..3 { if j == 1 { continue }; if i == 2 { break }; print(i, j) } }
+fn seek() -> int { while true { return 7 } }
+print(seek())
+//> 22 -1
+//> 0 0
+//> 0 2
+//> 1 0
+//> 1 2
+//> 7
+=== text
+let s = "héllo wörld"
+print(len(s), s.upper(), "ABC".lower(), "[{"  pad ".trim()}]", s.contains("wör"), s.find("w"), s.find("zzz"))
+print("a,b,,c".split(","), "one two  three".words(), "x\ny\n".lines(), "añb".chars())
+print("hello"[1], "hello"[1..3], "hello"[..2], "hello"[3..], "ab" + "cd", "ab" < "b", "b" <= "a", "a" == "a")
+print("banana".replace("an", "[]"), "ab".repeat(3), "file.vg".ends_with(".vg"), "file".starts_with("fi"))
+print("42".to_int(), " -7 ".to_int(), "4x".to_int(), "2.5e3".to_float(), "abc".to_float() ?? -1.0, "".to_int())
+print("{1:>4}|{2:<4}|{"ab":>5}|{3.14159:8.3}|{"é":>3}|")
+print(["a", "b"].join("-"), text(5) + "!", "tab\there", "\u{1F600} \{ok\} \\")
+var acc = ""
+for i in 0..5 { acc += "{i}," }
+let keep = acc
+acc += "end"
+print(acc, keep)
+//> 13 HéLLO WöRLD abc [pad] true 7 none
+//> ["a", "b", "", "c"] ["one", "two", "three"] ["x", "y"] ["a", "ñ", "b"]
+//> 101 el he lo abcd true false true
+//> b[][]a ababab true true
+//> 42 -7 none 2500.0 -1.0 none
+//>    1|2   |   ab|   3.142|  é|
+//> a-b 5! tab	here 😀 {ok} \
+//> 0,1,2,3,4,end 0,1,2,3,4,
+=== constants
+const G = 9.81
+const DOUBLE = 2
+const NAME = "vg"
+//! a constant name should start with a lowercase letter
+=== constants work
+const g = 9.81
+const twice = g * 2
+fn f(x: float) = x * g
+print(f(2.0), twice, "{g}")
+//> 19.62 19.62 9.81
+=== structs do arithmetic
+struct Vec { x: float, y: float }
+struct Body { pos: Vec, vel: Vec, name: text = "none" }
+var b = Body(pos: Vec(1, 2), vel: Vec(0.5, -1))
+b.pos += b.vel * 2
+b.vel = -b.vel
+b.name += "!"
+print(b, dot(b.pos, b.pos), b.pos == Vec(2, 0), b.pos / 2 + 1)
+let c = b
+b.pos.x = 99
+print(c.pos.x, b.pos.x, Vec(3, 4) - Vec(1, 1), 2 * Vec(1, 2))
+var v = Vec(1, 2)
+v = Vec(v.y, v.x)
+print(v)
+//> Body(pos: Vec(x: 2.0, y: 0.0), vel: Vec(x: -0.5, y: 1.0), name: "none!") 4.0 true Vec(x: 2.0, y: 1.0)
+//> 2.0 99.0 Vec(x: 2.0, y: 3.0) Vec(x: 2.0, y: 4.0)
+//> Vec(x: 2.0, y: 1.0)
+=== enums and match
+enum Shape { Circle(r: float), Rect(w: float, h: float), Label(s: text, size: int), Empty }
+fn area(s: Shape) -> float = match s {
+  Circle(r) => 3.0 * r * r
+  Rect(w, h) if w == h => w * w
+  Rect(w, h) => w * h
+  Label(_, n) => float(n)
+  Empty => 0.0
+}
+let all = [Circle(2.0), Rect(2.0, 3.0), Rect(w: 4.0, h: 4.0), Label("hi", 5), Empty]
+print([area(s) for s in all], all[3], all[4], all[0])
+print(Circle(1.0) == Circle(1.0), Circle(1.0) == Empty, Label("a", 1) == Label("a", 1), Label("a", 1) != Label("b", 1))
+fn kind(n: int) -> text = match n { 0 => "zero"
+  1 | 2 | 3 => "few"
+  -1 => "minus one"
+  _ => "many" }
+print(kind(0), kind(2), kind(-1), kind(50))
+fn name(t: text) -> int { return match t { "a" => 1
+  "b" => 2
+  other => len(other) } }
+print(name("a"), name("b"), name("hello"))
+match all[3] { Label(t, _) => print("label", t)
+  _ => print("no") }
+//> [12.0, 6.0, 16.0, 5.0, 0.0] Label("hi", 5) Empty Circle(2.0)
+//> true false true true
+//> zero few minus one many
+//> 1 2 5
+//> label hi
+=== nested patterns
+enum Op { Push(int), Move(Dir), Quit }
+enum Dir { Up, Down(int) }
+fn run(o: Op?) -> text = match o {
+  none => "nothing"
+  some(Push(0)) => "push zero"
+  Push(n) => "push {n}"
+  Move(Up) => "up"
+  Move(Down(n)) if n > 5 => "far down"
+  Move(Down(n)) => "down {n}"
+  Quit => "quit"
+  _ => "?"
+}
+print(run(none), run(Push(0)), run(Push(3)), run(Move(Up)), run(Move(Down(9))), run(Move(Down(2))), run(Quit))
+//> nothing push zero push 3 up far down down 2 quit
+=== optionals
+fn half(n: int) -> int? { if n % 2 == 1 { return none }; return n / 2 }
+print(half(4), half(3), half(3) ?? -1, half(10)!)
+if let h = half(8) and h > 3 { print("big half {h}") } else { print("no") }
+if let h = half(7) { print("odd?") } else { print("none") }
+fn use_it(n: int) -> int { let h = half(n) else { return -100 }; return h * 10 }
+print(use_it(6), use_it(5))
+struct P { name: text, age: int? }
+let p: P? = P("Ann")
+print(p?.name, p?.age, p?.name ?? "x", p!.age ?? 0)
+var q: text? = "hello"
+q = none
+print(q ?? "gone", q == none, half(4) == 2, half(3) == none)
+var n = 20
+while let h = half(n) { n = h }
+print(n)
+//> 2 none -1 5
+//> big half 4
+//> none
+//> 30 -100
+//> Ann none Ann 0
+//> gone true true true
+//> 5
+=== lists
+var xs = [5, 3, 8]
+xs.push(1); xs.insert(1, 9)
+print(xs, len(xs), xs.pop(), xs.remove(0), xs, xs[1], xs.first(), xs.last())
+xs.sort(); xs.reverse(); xs.swap(0, 2)
+print(xs, xs.contains(8), 4 in xs, xs[1..], xs[..1])
+let ys = xs
+xs[0] = 100
+xs += [7, 7]
+xs.extend(ys)
+print(xs, ys, xs == ys, ys == [3, 8, 9])
+var empty: [int] = []
+print(empty.pop(), empty, empty.first(), [0; 3], ["x"; 2])
+for i, x in ys { print(i, x) }
+xs.clear()
+print(xs, sum(ys), max(ys), min(ys), sum(empty), max(empty))
+//> [5, 9, 3, 8, 1] 5 1 5 [9, 3, 8] 3 9 8
+//> [3, 8, 9] true false [8, 9] [3]
+//> [100, 8, 9, 7, 7, 3, 8, 9] [3, 8, 9] false true
+//> none [] none [0, 0, 0] ["x", "x"]
+//> 0 3
+//> 1 8
+//> 2 9
+//> [] 20 9 3 0 none
+=== lists of heap values
+var a = ["one", "two"]
+var b = a
+b[0] += "!"
+b.push("three")
+a[1] = b[0]
+print(a, b)
+var grid = [[0; 3]; 2]
+grid[1][2] = 5
+grid[0].push(9)
+let row = grid[1]
+grid[1][0] = 1
+print(grid, row, len(grid[0]))
+struct Tag { name: text, ns: [int] }
+var tags = [Tag("a", [1]), Tag("b", [2, 3])]
+tags[0].ns.push(7)
+tags[1].name = tags[0].name + "x"
+let t = tags[0]
+tags.remove(0)
+print(tags, t, tags == [Tag("ax", [2, 3])])
+tags[0] = t
+print(tags, [len(x.ns) for x in tags])
+//> ["one", "one!"] ["one!", "two", "three"]
+//> [[0, 0, 0, 9], [1, 0, 5]] [0, 0, 5] 4
+//> [Tag(name: "ax", ns: [2, 3])] Tag(name: "a", ns: [1, 7]) true
+//> [Tag(name: "a", ns: [1, 7])] [2]
+=== list comprehensions and totals
+let xs = [4, 1, 3, 2]
+print([x * x for x in xs], [x for x in xs where x > 1 order by x], [x for x in xs order by x desc])
+print([i * 10 + j for i in 0..3 for j in 0..2 where i != 1], [[j for j in 0..i] for i in 0..4])
+print(sum(x for x in xs), sum(float(x) / 2 for x in xs), count(x for x in xs where x > 2), min(x * -1 for x in xs), max(x for x in xs where x > 9))
+print(any(x == 3 for x in xs), all(x > 0 for x in xs), any(x > 9 for x in xs), first(x for x in xs where x < 4), first(x for x in xs where x > 9))
+print(argmax(x % 4 for x in xs), argmin(x for x in xs), first(x for x in xs order by x desc))
+let ws = ["pear", "fig", "apple", "kiwi"]
+print([w for w in ws order by len(w), w], [w for w in ws order by len(w) desc, w desc], min(w for w in ws), max(w for w in ws), argmax(len(w) for w in ws))
+struct V { x: float, y: float }
+print(sum(V(float(x), 1.0) for x in xs))
+for w in ws where len(w) == 4 order by w { print(w) }
+//> [16, 1, 9, 4] [2, 3, 4] [4, 3, 2, 1]
+//> [0, 1, 20, 21] [[], [0], [0, 1], [0, 1, 2]]
+//> 10 5.0 2 -4 none
+//> true true false 1 none
+//> 3 1 4
+//> ["fig", "kiwi", "pear", "apple"] ["apple", "pear", "kiwi", "fig"] apple pear apple
+//> V(x: 10.0, y: 4.0)
+//> kiwi
+//> pear
+=== functions and mut
+fn fib(n: int) -> int { if n < 2 { return n }; return fib(n - 1) + fib(n - 2) }
+fn bump(mut n: int, by: int) { n += by }
+fn swap_ends(mut xs: [int]) -> int { let n = len(xs); xs.swap(0, n - 1); return n }
+fn add_name(mut names: [text], name: text) { names.push(name + "?") }
+fn double(x) = x + x
+fn biggest(xs) { var m = xs[0]; for x in xs { if x > m { m = x } }; return m }
+var n = 1
+bump(mut n, 5); bump(mut n, by: 2)
+var xs = [1, 2, 3]
+let c = swap_ends(mut xs)
+xs.swap_ends()
+xs.swap_ends()
+var names = ["a"]
+names.add_name("b")
+print(fib(20), n, xs, c, names, double(4), double("ab"), double(1.5), biggest([3, 9, 2]), biggest(["x", "zz", "y"]))
+struct S { a: int, xs: [int] }
+var s = S(1, [5, 6])
+bump(mut s.a, 9); bump(mut s.xs[1], 100); swap_ends(mut s.xs)
+print(s)
+//> 6765 8 [3, 2, 1] 3 ["a", "b?"] 8 abab 3.0 9 zz
+//> S(a: 10, xs: [106, 5])
+=== main function
+fn main() { print("from main"); helper(3) }
+fn helper(n: int) { if n == 0 { return }; print(n); helper(n - 1) }
+//> from main
+//> 3
+//> 2
+//> 1
+=== evaluation order and sharing
+fn pop2(mut xs: [int]) -> int { return xs.pop() ?? 0 }
+var xs = [1, 2, 3, 4]
+print(len(xs), pop2(mut xs), len(xs), xs)
+let t = xs[0] + pop2(mut xs) * 10 + len(xs)
+print(t, xs)
+var a = "x"
+let b = a + (if true { a += "y"; a } else { "" }) + a
+print(b, a)
+var ys = ["p", "q"]
+ys.push(ys[0]); ys.extend(ys); ys[0] = ys[1]
+print(ys)
+//> 4 4 3 [1, 2, 3]
+//> 33 [1, 2]
+//> xxyxy xy
+//> ["q", "q", "p", "p", "q", "p"]
+=== text key loops
+let line = "the cat the dog the end"
+table Word { spelling: text key
+  n: int = 0 }
+for w in line.words() { let r = Word[w] ?? new Word(w); r.n += 1 }
+for w in Word order by w.n desc, w.spelling { print(w.spelling, w.n) }
+//> the 3
+//> cat 1
+//> dog 1
+//> end 1
+
+=== loops over the pieces of a text
+let t = "one two\nthree  four\r\n\nlast"
+var kept: [text] = []
+for w in t.words() { if len(w) > 3 { kept.push(w) } }
+var longest = ""
+for l in t.lines() { print("[{l}]"); for w in l.words() { if len(w) > len(longest) { longest = w } } }
+for i, p in "a,,bc,".split(",") { print(i, "<{p}>", p == "") }
+for c in "aé!".chars() { kept.push(c + c) }
+for w in "".words() { print("never") }
+for l in "".lines() { print("never") }
+for p in "".split(",") { print("once [{p}]") }
+fn first_long(t: text, n: int) -> text { for w in t.words() { if len(w) >= n { return w } }; return "?" }
+print(kept, longest, first_long(t, 5), first_long(t, 50))
+var s = "x y"
+for w in s.words() { s += w; print(w, s) }
+let long = "ab".repeat(100) + " " + "c".repeat(300)
+for w in long.words() { let k = w; print(len(k), k == w) }
+//> [one two]
+//> [three  four]
+//> []
+//> [last]
+//> 0 <a> false
+//> 1 <> true
+//> 2 <bc> false
+//> 3 <> true
+//> once []
+//> ["three", "four", "last", "aa", "éé", "!!"] three three ?
+//> x x yx
+//> y x yxy
+//> 200 true
+//> 300 true
+=== index checks moved out of loops are still checks
+fn total(xs: [int], a: int, b: int) -> int { var t = 0; for i in a..b { t += xs[i] }; return t }
+fn smooth(xs: [float]) -> [float] { var out = xs; for i in 1..len(xs) - 1 { out[i] = (xs[i - 1] + xs[i] + xs[i + 1]) / 3 }; return out }
+let xs = [1, 2, 3, 4]
+print(total(xs, 0, 4), total(xs, 1, 3), total(xs, 9, 2), smooth([1.0, 2.0, 6.0, 1.0]), smooth([]))
+var grid = [[1, 2], [3, 4]]
+for y in 0..2 { for x in 0..2 { grid[y][x] *= 10 } }
+print(grid)
+print(total(xs, 2, 6))
+//> 10 5 0 [1.0, 3.0, 3.0, 1.0] []
+//> [[10, 20], [30, 40]]
+//x index 4 is outside a list of length 4
+=== a range starting far below zero
+fn total(xs: [int], a: int, b: int) -> int { var t = 0; for i in a..b { t += xs[i + 1] }; return t }
+let low = -9223372036854775807 - 1
+print(total([1, 2], -1, 1))
+print(total([1, 2], low, 1))
+//> 3
+//x is outside a list of length 2
+
+=== lists that change size or identity while a loop indexes them
+fn shrink(mut xs: [int]) { xs.pop() }
+fn swap_out(mut a: [int], mut b: [int]) { let t = a; a = b; b = t }
+var a = [1, 2, 3, 4, 5]
+var b = [9]
+var log: [int] = []
+var i = 0
+while i < len(a) { log.push(a[i]); if a[i] == 2 { a = [7, 7, 7, 7, 7, 7, 7] }; i += 1 }
+print(log)
+var t = 0
+for k in 0..3 { t += a[k]; if k == 0 { a.push(100) } }
+print(t, len(a))
+var g = [[1], [2, 3], [4, 5, 6]]
+var s = 0
+for r in 0..len(g) { for c in 0..len(g[r]) { s += g[r][c]; if c == 0 { g[r].push(0) } } }
+print(s, g)
+for k in 0..2 { shrink(mut a) }
+print(len(a))
+a = [1, 2, 3]
+swap_out(mut a, mut b)
+print(a, b)
+//> [1, 2, 7, 7, 7, 7, 7]
+//> 21 8
+//> 21 [[1, 0], [2, 3, 0], [4, 5, 6, 0]]
+//> 6
+//> [9] [1, 2, 3]
+=== a list that shrinks through a mut parameter during a counted loop
+fn shrink(mut xs: [int]) { xs.pop(); xs.pop() }
+fn sum_while_shrinking(mut xs: [int]) -> int { var t = 0; for i in 0..4 { t += xs[i]; if i == 1 { shrink(mut xs) } }; return t }
+var a = [1, 2, 3, 4]
+print(sum_while_shrinking(mut a))
+//x index 2 is outside a list of length 2
+=== a list replaced by a shorter one inside the loop
+fn go(xs0: [int], ys: [int]) -> int { var xs = xs0; var t = 0; for i in 0..3 { t += xs[i]; if i == 0 { xs = ys } }; return t }
+print(go([1, 2, 3], [5, 6, 7]))
+print(go([1, 2, 3], [5]))
+//> 14
+//x index 1 is outside a list of length 1
+=== an inner loop shrinks the list the outer loop is reading
+var xs = [1, 2, 3, 4, 5, 6]
+var t = 0
+for i in 0..6 { for j in 0..2 { if i == 2 { xs.pop() } }; t += xs[i] }
+print(t)
+//x index 4 is outside a list of length 4
+=== range checks with offsets on both sides
+fn edge(xs: [int], n: int) -> int { var t = 0; for i in 0..n { t += xs[i + 2] - xs[i - 0] }; return t }
+print(edge([1, 2, 3, 4], 2), edge([], 0), edge([1], -5))
+print(edge([1, 2, 3, 4], 3))
+//> 4 0 0
+//x index 4 is outside a list of length 4
+=== work done before a stop inside a loop still counts
+var xs = [10, 20]
+for i in 0..3 { print("item", i); print(xs[i]) }
+//> item 0
+//> 10
+//> item 1
+//> 20
+//> item 2
+//x index 2 is outside a list of length 2

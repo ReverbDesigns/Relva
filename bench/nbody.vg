@@ -1,0 +1,24 @@
+// Five planets, 5,000,000 steps.
+struct V { x: float, y: float, z: float }
+table Body { pos: V, vel: V, mass: float }
+table Pair { a: Body, b: Body }
+const pi = 3.141592653589793
+const sun = 4.0 * pi * pi
+const year = 365.24
+let bs = [new Body(V(0, 0, 0), V(0, 0, 0), sun),
+  new Body(V(4.84143144246472090, -1.16032004402742839, -0.103622044471123109), V(0.00166007664274403694, 0.00769901118419740425, -0.0000690460016972063023) * year, 0.000954791938424326609 * sun),
+  new Body(V(8.34336671824457987, 4.12479856412430479, -0.403523417114321381), V(-0.00276742510726411831, 0.00499852801234917238, 0.0000230417297573763929) * year, 0.000285885980666130812 * sun),
+  new Body(V(12.8943695621391310, -15.1111514016986312, -0.223307578892655734), V(0.00296460137564761618, 0.00237847173959480950, -0.0000296589568540237556) * year, 0.0000436624404335156298 * sun),
+  new Body(V(15.3796971148509165, -25.9193146099879641, 0.179258772950371181), V(0.00268067772490389322, 0.00162824170038242295, -0.0000951592254519715870) * year, 0.0000515138902046611451 * sun)]
+for i in 0..5 { for j in i + 1..5 { new Pair(bs[i], bs[j]) } }
+bs[0].vel = -(sum(b.vel * b.mass for b in Body)) / sun
+fn energy() -> float { return sum(0.5 * b.mass * dot(b.vel, b.vel) for b in Body) - sum(p.a.mass * p.b.mass / sqrt(dot(p.a.pos - p.b.pos, p.a.pos - p.b.pos)) for p in Pair) }
+print("{energy():.9}")
+let t0 = clock()
+for step in 0..5_000_000 {
+  for p in Pair { let d = p.a.pos - p.b.pos; let q = dot(d, d); let m = 0.01 / (q * sqrt(q)); p.a.vel -= d * (p.b.mass * m); p.b.vel += d * (p.a.mass * m) }
+  for b in Body { b.pos += b.vel * 0.01 }
+}
+let ms = (clock() - t0) * 1000
+print("{energy():.9}")
+print("time {ms:.1} ms")

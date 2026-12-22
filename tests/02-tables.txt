@@ -1,0 +1,362 @@
+=== rows and columns
+struct V { x: float, y: float }
+table P { pos: V, hp: int = 10
+  name: text, tags: [text], boss: P? }
+let a = new P(V(1, 2), name: "a")
+let b = new P(pos: V(3, 4), name: "b", boss: a, tags: ["x"])
+b.tags.push("y"); a.tags = b.tags; b.tags[0] = "z"; b.pos.x += 10; a.pos = b.pos * 2; a.name += b.name
+print(a, a.pos, a.hp, a.name, a.tags, a.boss, b.boss, b.tags, b.boss?.name)
+b.boss = none
+print(len(P), b.boss == none, a == b, sum(p.hp for p in P), sum(p.pos for p in P))
+//> P#0 V(x: 26.0, y: 8.0) 10 ab ["x", "y"] none P#0 ["z", "y"] ab
+//> 2 true false 20 V(x: 39.0, y: 12.0)
+=== growth past the first capacity
+table N { v: int, prev: N? }
+var last: N? = none
+for i in 0..1000 { last = new N(i, last) }
+var s = 0
+var c = last
+while let n = c { s += n.v; c = n.prev }
+print(s, len(N))
+//> 499500 1000
+=== back links keep order and follow changes
+table Dir { name: text, files: back File.dir }
+table File { name: text, dir: Dir? }
+let a = new Dir("a")
+let b = new Dir("b")
+for n in ["1", "2", "3", "4"] { new File(n, a) }
+let f = first(f for f in File where f.name == "2")!
+f.dir = b
+f.dir = b
+let g = first(f for f in File where f.name == "1")!
+g.dir = b
+g.dir = none
+g.dir = a
+print([f.name for f in a.files], [f.name for f in b.files], len(a.files), len(b.files), b.files.len)
+print(a.files.contains(f), b.files.contains(f), max(f.name for f in a.files), any(f.name == "3" for f in a.files))
+for d in Dir { for f in d.files where f.name != "3" { print(d.name, f.name) } }
+//> ["3", "4", "1"] ["2"] 3 1 1
+//> false true 4 true
+//> a 4
+//> a 1
+//> b 2
+=== a deleted row clears optional links and empties lists
+table U { name: text, friend: U?, crew: [U], pair: Pair? }
+struct Pair { a: U, note: text }
+let ann = new U("ann")
+let bob = new U("bob", friend: ann, crew: [ann, ann], pair: Pair(ann, "best"))
+let cat = new U("cat", friend: bob, crew: [ann, bob, ann, bob], pair: Pair(bob, "ok"))
+ann.friend = cat
+delete ann
+print(bob.friend, len(bob.crew), doomed(ann), doomed(bob), len(U))
+commit
+if let bob = bob and let cat = cat { print(bob.friend, bob.crew, bob.pair, cat.friend?.name, [u.name for u in cat.crew], cat.pair?.note) }
+print(ann == none, len(U), [u.name for u in U])
+//> U#0 2 true false 3
+//> none [] none bob ["bob", "bob"] ok
+//> true 2 ["bob", "cat"]
+=== a row that needs a deleted row goes too
+table City { name: text, roads: back Road.from }
+table Road { from: City, to: City, km: int, signs: back Sign.road }
+table Sign { road: Road, txt: text }
+let c = [new City("a"), new City("b"), new City("c")]
+let r1 = new Road(c[0], c[1], 5)
+let r2 = new Road(c[1], c[2], 6)
+let r3 = new Road(c[0], c[2], 7)
+new Sign(r1, "s1"); new Sign(r2, "s2"); new Sign(r3, "s3"); new Sign(r3, "s4")
+delete c[1]
+commit
+print(len(City), len(Road), len(Sign), [s.txt for s in Sign], [x.km for x in Road])
+for x in City { print(x.name, len(x.roads), [r.to.name for r in x.roads]) }
+print(r1 == none, r2 == none, r3!.km, [len(r.signs) for r in Road], len(c))
+//> 2 1 2 ["s3", "s4"] [7]
+//> a 1 ["c"]
+//> c 0 []
+//> true true 7 [2] 2
+=== cascades run through chains of any length
+table Link { n: int, up: Link }
+table Root { n: int }
+enum Where { Top(Root), Under(Item) }
+table Item { n: int, at: Where }
+let r = new Root(1)
+let q = new Root(2)
+var it = new Item(0, Top(r))
+for i in 1..50 { it = new Item(i, Under(it)) }
+new Item(100, Top(q))
+delete r
+commit
+print(len(Item), [i.n for i in Item], len(Root), [match i.at { Top(x) => x.n
+  Under(_) => -1 } for i in Item])
+//> 1 [100] 1 [2]
+=== enums with links inside optionals and lists
+table T { n: int }
+enum Goal { Idle, Chase(T), Guard(T, T) }
+table M { name: text, goal: Goal?, plans: [Goal] }
+let t = [new T(0), new T(1), new T(2)]
+let m = new M("m", Chase(t[0]), [Idle, Chase(t[1]), Guard(t[2], t[0]), Guard(t[1], t[2]), Chase(t[2])])
+let k = new M("k", Guard(t[1], t[2]))
+delete t[0]
+commit
+let show = [match g { Idle => "idle"
+  Chase(x) => "chase {x.n}"
+  Guard(a, b) => "guard {a.n}{b.n}" } for g in m!.plans]
+print(m!.goal == none, k!.goal != none, show, len(t))
+//> true true ["idle", "chase 1", "guard 12", "chase 2"] 2
+=== locals survive a commit renumbered
+table N { v: int }
+let a = [new N(i) for i in 0..10]
+let five = a[5]
+let nine = a[9]
+delete a[0]; delete a[5]; delete a[7]
+var o: N? = a[8]
+commit
+print(five == none, nine!.v, o!.v, [x.v for x in a], len(a), nine)
+new N(77)
+let n = nine!
+delete n
+commit
+print([x.v for x in N], o!.v, nine == none, n == none)
+//> true 9 8 [1, 2, 3, 4, 6, 8, 9] 7 N#6
+//> [1, 2, 3, 4, 6, 8, 77] 8 true true
+=== commits inside functions repair the callers
+table N { v: int }
+struct Two { a: N, b: N }
+fn purge(limit: int) -> int { let before = len(N); delete n for n in N where n.v < limit; commit; return before - len(N) }
+fn deeper(n: N, xs: [N]) -> int { let k = purge(3); if let n = n { return k * 100 + n.v * 10 + len(xs) }; return k }
+fn fresh(v: int) -> N { delete n for n in N where n.v == 4; commit; return new N(v) }
+let ns = [new N(i) for i in 0..6]
+let two = Two(ns[1], ns[5])
+let ok = Two(ns[3], ns[5])
+let r = deeper(ns[5], ns)
+print(r, len(ns), two == none, ok!.a.v, ok!.b.v)
+let f = fresh(50)
+print(f.v, [n.v for n in ns], [n.v for n in N], f)
+//> 353 3 true 3 5
+//> 50 [3, 5] [3, 5, 50] N#2
+=== commit in a while loop
+table Job { left: int, id: int }
+for i in 0..5 { new Job(i * 2 % 5 + 1, i) }
+var watch: Job? = first(j for j in Job where j.left == 5)
+var turn = 0
+while len(Job) > 0 {
+  turn += 1
+  for j in Job { j.left -= 1; if j.left == 0 { delete j } }
+  commit
+  print(turn, [j.id for j in Job], watch == none)
+}
+//> 1 [1, 2, 3, 4] false
+//> 2 [1, 2, 4] false
+//> 3 [2, 4] false
+//> 4 [2] false
+//> 5 [] true
+=== a variable can be given a fresh row
+table N { v: int }
+var a = new N(1)
+for i in 0..3 { delete n for n in N; commit; a = new N(i + 10); print(a.v, len(N)) }
+//> 10 1
+//> 11 1
+//> 12 1
+=== keys
+struct Pos { x: int, y: int }
+table Cell { pos: Pos key, c: text = "." }
+for y in 0..20 { for x in 0..20 { new Cell(Pos(x, y)) } }
+Cell[Pos(3, 4)]!.c = "#"
+print(Cell[Pos(3, 4)]?.c, Cell[Pos(4, 3)]?.c, Cell[Pos(-1, 0)] == none, len(Cell))
+delete c for c in Cell where (c.pos.x + c.pos.y) % 2 == 0
+commit
+print(len(Cell), Cell[Pos(3, 4)]?.c, Cell[Pos(2, 2)] == none, count(c for c in Cell where Cell[c.pos] == c))
+table Pair { a: Cell key, b: int key, w: int }
+let p = Cell[Pos(1, 0)]!
+let q = Cell[Pos(0, 1)]!
+new Pair(p, 1, 11); new Pair(p, 2, 12); new Pair(q, 1, 21)
+print(Pair[p, 2]?.w, Pair[q, 1]?.w, Pair[q, 2]?.w)
+delete p
+commit
+print(len(Pair), Pair[q!, 1]?.w)
+//> # . true 400
+//> 200 # true 200
+//> 12 21 none
+//> 1 21
+=== clear
+table A { t: text, b: B? }
+table B { t: text key, xs: [int] }
+for i in 0..300 { let b = new B("b{i}", [i]); new A("a{i}", b) }
+clear B
+commit
+print(len(A), len(B), count(a for a in A where a.b == none), B["b7"] == none)
+new B("b7", [7])
+print(B["b7"]?.xs)
+clear A; clear B
+commit
+print(len(A), len(B))
+//> 300 0 300 true
+//> [7]
+//> 0 0
+=== deleting twice and deleting while looping
+table N { v: int }
+for i in 0..10 { new N(i) }
+for n in N { if n.v % 2 == 0 { delete n; delete n } }
+delete n for n in N where n.v == 4
+print(count(n for n in N where doomed(n)))
+commit
+print([n.v for n in N])
+commit
+print(len(N))
+//> 5
+//> [1, 3, 5, 7, 9]
+//> 5
+=== new rows while looping are not visited
+table N { v: int }
+new N(1); new N(2)
+for n in N { new N(n.v * 10) }
+print([n.v for n in N])
+//> [1, 2, 10, 20]
+=== lists kept in columns
+table Bag { items: [text], n: int }
+fn fill(mut xs: [text], k: int) { for i in 0..k { xs.push("i{i}") } }
+let b = new Bag([], 0)
+b.items.fill(3)
+fill(mut b.items, 2)
+let copy = b.items
+b.items[0] = "changed"
+for x in b.items { if len(b.items) < 8 { b.items.push(x) } }
+print(b.items, copy, len(b.items))
+b.items = [x for x in b.items where x != "i1"]
+b.items.sort()
+print(b.items, b.items.pop(), b.items[1..2])
+//> ["changed", "i1", "i2", "i0", "i1", "changed", "i1", "i2"] ["i0", "i1", "i2", "i0", "i1"] 8
+//> ["changed", "changed", "i0", "i2", "i2"] i2 ["changed"]
+=== reading text while someone changes it
+table T { s: text }
+let t = new T("old " + "text")
+fn change(t: T) -> text { t.s = "new " + "text"; return "!" }
+fn both(a: text, b: text) = a + b
+print(both(t.s, change(t)), t.s)
+fn sneaky(s: text, t: T) -> text { t.s = "zap" + "ped"; return s + t.s }
+print(sneaky(t.s, t))
+print("{t.s} {change(t)} {t.s}")
+let same = t.s == t.s + change(t)
+print(same)
+//> old text! new text
+//> new textzapped
+//> zapped ! new text
+//> false
+=== back-link order survives commits and rollbacks
+table A { n: int, bs: back B.a }
+table B { n: int, a: A? }
+let x = new A(1)
+let y = new A(2)
+let bs = [new B(i, x) for i in 0..6]
+bs[1].a = y; bs[1].a = x; bs[0].a = none; bs[0].a = x
+print([b.n for b in x.bs])
+attempt { bs[2].a = y; delete bs[3]; new B(9, x); reject }
+print([b.n for b in x.bs], len(y.bs), len(B))
+delete bs[4]; delete bs[2]
+commit
+print([b.n for b in x!.bs], [b.n for b in B], len(x!.bs))
+bs[0].a = y!
+delete x!
+commit
+print([b.n for b in y!.bs], count(b for b in B where b.a == none))
+//> [2, 3, 4, 5, 1, 0]
+//> [2, 3, 4, 5, 1, 0] 0 6
+//> [3, 5, 1, 0] [0, 1, 3, 5] 4
+//> [0] 3
+=== doubly linked list
+table Node { v: int, next: Node?, prev: Node? }
+table List { head: Node?, tail: Node? }
+fn push(l: List, v: int) -> Node { let n = new Node(v, prev: l.tail); if let t = l.tail { t.next = n } else { l.head = n }; l.tail = n; return n }
+fn unlink(l: List, n: Node) { if let p = n.prev { p.next = n.next } else { l.head = n.next }; if let q = n.next { q.prev = n.prev } else { l.tail = n.prev }; delete n }
+//! `push` is built in
+=== doubly linked list works
+table Node { v: int, next: Node?, prev: Node? }
+table List { head: Node?, tail: Node? }
+fn add(l: List, v: int) -> Node { let n = new Node(v, prev: l.tail); if let t = l.tail { t.next = n } else { l.head = n }; l.tail = n; return n }
+fn unlink(l: List, n: Node) { if let p = n.prev { p.next = n.next } else { l.head = n.next }; if let q = n.next { q.prev = n.prev } else { l.tail = n.prev }; delete n }
+fn items(l: List) -> [int] { var out: [int] = []; var c = l.head; while let n = c { out.push(n.v); c = n.next }; return out }
+let l = new List()
+let ns = [l.add(i) for i in 0..6]
+unlink(l, ns[0]); unlink(l, ns[3]); unlink(l, ns[5])
+print(l.items())
+commit
+l!.add(9)
+print(items(l!), len(Node))
+//> [1, 2, 4]
+//> [1, 2, 4, 9] 4
+=== parallel loops
+table P { x: float, v: float, alive: bool = true, n: int }
+for i in 0..20000 { new P(float(i), 1.0, n: i) }
+var total = 0
+var energy = 0.0
+fn step(p: P) { p.x += p.v * 0.5 }
+par for p in P { step(p); total += p.n; energy += p.v; if p.n % 3 == 0 { p.alive = false; delete p } }
+print(total, energy, count(p for p in P where not p.alive), P[..] == none)
+//! I can't take a slice of
+=== parallel loops work
+table P { x: float, v: float, alive: bool = true, n: int, next: P? }
+var before: P? = none
+for i in 0..20000 { let p = new P(float(i), 1.0, n: i); p.next = before; before = p }
+var total = 0
+var energy = 0.0
+fn step(p: P) { p.x += p.v * 0.5 }
+par for p in P { step(p); total += p.n; energy += p.v; if p.n % 3 == 0 { p.alive = false; delete p } }
+print(total, energy, count(p for p in P where not p.alive))
+commit
+print(len(P), first(p for p in P)!.x, before!.n, count(p for p in P where p.next == none))
+var linked = 0
+par for p in P where p.x > 100.0 { if let q = p.next { linked += q.n - p.n } }
+print(linked)
+//> 199990000 20000.0 6667
+//> 13333 1.5 19999 6667
+//> -6633
+=== attempt and reject
+table Acct { name: text key, cents: int, log: [text] }
+let a = new Acct("ann", 100)
+let b = new Acct("bob", 50)
+fn move_money(from: Acct, to: Acct, n: int) { from.cents -= n; to.cents += n; from.log.push("-{n}"); to.log.push("+{n}") }
+var done = 0
+for n in [30, 500, 20] {
+  attempt {
+    done += 1
+    move_money(a, b, n)
+    new Acct("temp{n}", n)
+    a.name + "x" == "y"
+  } else { print("no {n}") }
+}
+//! this value is computed and then thrown away
+=== attempt and reject work
+table Acct { name: text key, cents: int, log: [text], parent: Acct?, kids: back Acct.parent }
+let a = new Acct("ann", 100)
+let b = new Acct("bob", 50, parent: a)
+fn move_money(from: Acct, to: Acct, n: int) { from.cents -= n; to.cents += n; from.log.push("-{n}"); to.log.push("+{n}") }
+var done = 0
+var names = ["start"]
+for n in [30, 500, 20] {
+  attempt {
+    done += 1; names.push("t{n}")
+    move_money(a, b, n)
+    let t = new Acct("temp{n}", n, parent: a)
+    b.parent = t
+    delete b
+    if a.cents < 0 { reject }
+    print("ok {n}", len(Acct), len(a.kids), doomed(b))
+    b.parent = a
+  } else { print("undone {n}", a.cents, b.cents, len(Acct), a.log, len(a.kids), doomed(b), done, names) }
+}
+print(a.cents, b.cents, [x.name for x in Acct], a.log, b.log, [k.name for k in a.kids], Acct["temp500"] == none, Acct["temp20"]?.cents, done)
+//> ok 30 3 1 true
+//> undone 500 70 80 3 ["-30"] 2 true 1 ["start", "t30"]
+//> ok 20 4 2 true
+//> 50 100 ["ann", "bob", "temp30", "temp20"] ["-30", "-20"] ["+30", "+20"] ["temp30", "temp20", "bob"] true 20 2
+=== game of life on a keyed table
+struct At { x: int, y: int }
+table Cell { at: At key, near: int = 0, on: bool = false }
+fn cell(x: int, y: int) -> Cell = Cell[At(x, y)] ?? new Cell(At(x, y))
+for p in [At(1, 0), At(2, 1), At(0, 2), At(1, 2), At(2, 2)] { cell(p.x, p.y).on = true }
+for gen in 0..8 {
+  for c in [c for c in Cell where c.on] { for dx in -1..2 { for dy in -1..2 { if dx != 0 or dy != 0 { let n = cell(c.at.x + dx, c.at.y + dy); n.near += 1 } } } }
+  for c in Cell { c.on = c.near == 3 or (c.on and c.near == 2); c.near = 0; if not c.on { delete c } }
+  commit
+}
+print([c.at for c in Cell order by c.at.y, c.at.x])
+//> [At(x: 3, y: 2), At(x: 4, y: 3), At(x: 2, y: 4), At(x: 3, y: 4), At(x: 4, y: 4)]

@@ -1,0 +1,24 @@
+// A game world: 200,000 units chase each other, die, and are replaced, for 200 frames.
+// When a unit dies, everyone chasing it must notice. That is the classic dangling-pointer trap.
+struct V { x: f32, y: f32 }
+table Unit { pos: V, vel: V, hp: int, id: int, name_id: int, team: int, target: Unit? }
+var seed = 7
+fn roll(mut seed: int, n: int) -> int { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n }
+let size = 200_000
+var recent: [Unit?] = [none; 4096]
+var made = 0
+fn spawn(mut seed: int, mut recent: [Unit?], mut made: int) {
+  let x = f32(roll(mut seed, 1000)); let y = f32(roll(mut seed, 1000)); let hp = roll(mut seed, 300) + 1; let who = roll(mut seed, 4096)
+  recent[made % 4096] = new Unit(V(x, y), V(0, 0), hp, made, 0, made % 4, target: recent[who]); made += 1
+}
+for i in 0..size { spawn(mut seed, mut recent, mut made) }
+let t0 = clock()
+for frame in 0..200 {
+  for u in Unit { if let t = u.target { u.vel += (t.pos - u.pos) * 0.001 } }
+  for u in Unit { u.pos += u.vel * 0.1; u.hp -= 1; if u.hp <= 0 { delete u } }
+  commit
+  while len(Unit) < size { spawn(mut seed, mut recent, mut made) }
+}
+let ms = (clock() - t0) * 1000
+print(made, count(u for u in Unit where u.target != none), sum(u.hp for u in Unit), "{sum(float(u.pos.x) for u in Unit) / float(size):.3}")
+print("time {ms:.1} ms")

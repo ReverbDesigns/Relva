@@ -1,0 +1,116 @@
+// Verdigris: LIR -> C.  The generated file includes runtime/rt.c, so the C compiler sees and inlines everything.
+const CT = { i32: 'i32', i64: 'i64', f64: 'f64', f32: 'f32', r: 'u32', p: 'P' }, WT = { ...CT, u8: 'u8' }, SZ = { u8: 1, i32: 4, f32: 4, r: 4, i64: 8, f64: 8, p: 8 };
+const BIN = { add: '+', sub: '-', mul: '*', div: '/', and: '&', or: '|', xor: '^', eq: '==', ne: '!=', lt: '<', le: '<=', gt: '>', ge: '>=' };
+
+const stT = S => S.cols.length > 1 ? 'T$' + S.name : WT[S.cols[0].w];
+export function emitC(prog, { runtime = 'rt.c', asan = false } = {}) {
+  const out = [], sigs = new Map(), w = s => out.push(s);
+  w(`#include "${runtime}"`);
+  w(`#ifdef VG_ASAN
+#define HOIST(T, n)
+#define COL(n) n
+#else
+#define HOIST(T, n) T *const l_##n = n;
+#define COL(n) l_##n
+#endif
+static inline i64 vg_add(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__builtin_add_overflow(a, b, &r))) rt_trap(T_OVERFLOW, line, 0, 0); return r; }
+static inline i64 vg_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__builtin_sub_overflow(a, b, &r))) rt_trap(T_OVERFLOW, line, 0, 0); return r; }
+#define m_sin sin
+#define m_cos cos
+#define m_tan tan
+#define m_exp exp
+#define m_log log
+#define m_pow pow
+#define m_atan2 atan2`);
+  for (const S of prog.stores) { if (S.cols.length > 1) w(`typedef struct { ${S.cols.map(c => `${WT[c.w]} c${c.id};`).join(' ')} } T$${S.name}; // ${S.cols.map(c => c.name).join(', ')}`); w(`static ${stT(S)} *${S.name};`); }
+  for (const g of prog.globals) w(`static ${CT[g.t]} ${g.id};`);
+  prog.texts.forEach((t, i) => { const b = new TextEncoder().encode(t); w(`static const struct { i32 rc, n; char b[${b.length + 1}]; } tx${i} = { -1, ${b.length}, "${[...b].map(x => x === 34 || x === 92 || x === 63 ? '\\' + String.fromCharCode(x) : x >= 32 && x < 127 ? String.fromCharCode(x) : '\\' + x.toString(8).padStart(3, '0')).join('')}" };`); });
+  const ret = f => { if (!f.rets.length) return 'void'; if (f.rets.length === 1) return CT[f.rets[0]]; const k = 'R_' + f.rets.map(t => ({ i32: 'w', i64: 'i', f64: 'd', f32: 'f', r: 'r', p: 'p' })[t]).join(''); if (!sigs.has(k)) { sigs.set(k, 1); w(`typedef struct { ${f.rets.map((t, i) => `${CT[t]} v${i};`).join(' ')} } ${k};`); } return k; };
+  const heads = prog.funcs.map(f => { const cold = /\$(grow|rehash)$/.test(f.name) || f.name === 'vg_commit' || f.name === 'vg_fini'; return `static ${cold ? '__attribute__((noinline)) ' : ''}${ret(f)} ${f.name}(${f.params.map(p => `${CT[f.locals[p]]} l${p}`).join(', ') || 'void'})`; });
+  heads.forEach(h => w(h + ';'));
+  const fm = new Map(prog.funcs.map(f => [f.name, f]));
+
+  prog.funcs.forEach((f, fi) => {
+    const cols = new Set(), alias = new Map(), body = []; let ind = '  ';
+    const p = s => body.push(ind + s), cast = (t, e) => `((${t})${e})`;
+    const ix = e => e.k === 'l' && alias.has(e.id) ? alias.get(e.id) : e.k === 'c' ? String(e.v) : e.t === 'i64' ? x(e) : `(i64)${x(e)}`;
+    const col = c => { cols.add(c.store); return `COL(${c.store.name})`; }, at = (c, i) => `${col(c)}[${i}]${c.store.cols.length > 1 ? '.c' + c.id : ''}`;
+    const num = (t, v) => {
+      if (t === 'i64') return v === -(2n ** 63n) ? 'INT64_MIN' : `${v}LL`; if (t === 'i32') return v === -2147483648 ? 'INT32_MIN' : String(v); if (t === 'r') return `${v >>> 0}u`; if (t === 'p') return '((P)0)';
+      let s = Object.is(v, -0) ? '-0.0' : v === Infinity ? 'INFINITY' : v === -Infinity ? '-INFINITY' : v !== v ? 'NAN' : String(v); if (/^-?\d+$/.test(s)) s += '.0'; return t === 'f32' ? `((f32)${s})` : v < 0 || Object.is(v, -0) ? `(${s})` : s;
+    };
+    const x = e => {
+      switch (e.k) {
+        case 'c': return num(e.t, e.v);
+        case 'l': return alias.has(e.id) ? `(u32)(${alias.get(e.id)})` : `l${e.id}`;
+        case 'g': return e.id;
+        case 'sd': return `((P)&tx${e.id})`;
+        case 'len': return `LLEN(${x(e.p)})`;
+        case 'tlen': return `TLEN(${x(e.p)})`;
+        case 'ea': return `(${x(e.p)} + ${ix(e.i)} * ${e.st})`;
+        case 'ld': return `*(${WT[e.w]} *)(${x(e.p)}${e.off ? ' + ' + e.off : ''})`;
+        case 'col': return at(e.c, ix(e.i));
+        case 'cptr': return `((P)${col(e.c)})`;
+        case 'sel': return `(${x(e.c)} ? ${x(e.a)} : ${x(e.b)})`;
+        case 'full': return `(!${x(e.p)} || ${x(e.n)} == LCAP(${x(e.p)}))`;
+        case 'room': return `(!${x(e.p)} || ${x(e.need)} > LCAP(${x(e.p)}))`;
+        case 'chkop': return e.op === 'mul' ? `rt_mul_ov(${x(e.a)}, ${x(e.b)}, ${e.line})` : `vg_${e.op}(${x(e.a)}, ${x(e.b)}, ${e.line})`;
+        case 'b': {
+          const a = x(e.a), b = x(e.b), t = e.a.t, wide = t === 'i64';
+          if (e.op === 'shl') return `(${CT[t]})((${wide ? 'u64' : 'u32'})${a} << (${b} & ${wide ? 63 : 31}))`; if (e.op === 'shr') return `(${a} >> (${b} & ${wide ? 63 : 31}))`; if (e.op === 'shru') return `(${CT[t]})((${wide ? 'u64' : 'u32'})${a} >> (${b} & ${wide ? 63 : 31}))`;
+          return `(${a} ${BIN[e.op]} ${b})`;
+        }
+        case 'u': {
+          const a = x(e.a), f3 = e.a.t === 'f32' ? 'f' : '';
+          switch (e.op) {
+            case 'eqz': return `!${a}`; case 'ext': return cast('i64', a); case 'extu': return `((i64)(u32)${a})`; case 'wrap': return cast('i32', a); case 'neg': return `(-${a})`; case 'floor': case 'ceil': case 'sqrt': case 'trunc': return `${e.op}${f3}(${a})`; case 'abs': return `fabs${f3}(${a})`;
+            case 'promote': return cast('f64', a); case 'demote': return cast('f32', a); case 'f2i': return `rt_f2i(${a})`; case 'i2f': case 'w2f': return cast(CT[e.t], a); case 'p2i': return `((i64)(intptr_t)${a})`; case 'i2p': return `((P)(intptr_t)${a})`; case 'i2r': case 'w2r': return cast('u32', a); case 'r2w': return cast('i32', a);
+          }
+        }
+      }
+      throw new Error('C: ' + e.k + ' ' + e.op);
+    };
+    const used = new Set(); const scan = ss => { for (const s of ss) { if (s.s === 'br' || s.s === 'brif') used.add(s.lb); if (s.body) scan(s.body); if (s.a && Array.isArray(s.a)) scan(s.a); if (Array.isArray(s.b)) scan(s.b); } }; scan(f.body);
+    const setsIn = (ss, r) => { for (const s of ss) { if (s.s === 'set' || s.s === 'for' || s.s === 'lane') r.add(s.id); if (s.rets) s.rets.forEach(i => r.add(i)); if (s.body) setsIn(s.body, r); if (Array.isArray(s.a)) setsIn(s.a, r); if (Array.isArray(s.b)) setsIn(s.b, r); } return r; };
+    const isTop = new Set(); const stmts = ss => ss.forEach(stmt);
+    const stmt = s => {
+      switch (s.s) {
+        case 'set': return p(`l${s.id} = ${x(s.e)};`);
+        case 'gset': return p(`${s.id} = ${x(s.e)};`);
+        case 'st': return p(`*(${WT[s.w]} *)(${x(s.p)}${s.off ? ' + ' + s.off : ''}) = ${x(s.e)};`);
+        case 'cst': return p(`${at(s.c, ix(s.i))} = ${x(s.e)};`);
+        case 'call': { const c = `${s.f}(${s.args.map(x).join(', ')})`, g = fm.get(s.f); if (!s.rets.length) return p(c + ';'); if (s.rets.length === 1) return p(`l${s.rets[0]} = ${c};`); return p(`{ ${ret(g)} t = ${c}; ${s.rets.map((r, i) => `l${r} = t.v${i};`).join(' ')} }`); }
+        case 'if': { p(`if (${x(s.c)}) {`); const i = ind; ind += '  '; stmts(s.a); ind = i; if (s.b.length) { p('} else {'); ind += '  '; stmts(s.b); ind = i; } return p('}'); }
+        case 'blk': stmts(s.body); if (used.has(s.lb)) p(`B${s.lb}:;`); return;
+        case 'loop': { if (!used.has(s.lb)) return stmts(s.body); isTop.add(s.lb); p(`B${s.lb}:;`); return stmts(s.body); }
+        case 'br': return p(`goto B${s.lb};`);
+        case 'brif': return p(`if (${x(s.c)}) goto B${s.lb};`);
+        case 'for': {
+          const v = `ix${s.id}`, step = s.step || 1;
+          if (s.par) { const red = new Set(s.red.map(r => r.id)), pr = [...setsIn(s.body, new Set([s.id]))].filter(i => !red.has(i)); p(`#pragma omp parallel for schedule(static) if (${x(s.hi)} > 8192)${pr.length ? ` private(${pr.map(i => 'l' + i).join(',')})` : ''}${s.red.map(r => ` reduction(+:l${r.id})`).join('')}`); }
+          else if (s.indep) p('#pragma GCC ivdep');
+          p(`for (i64 ${v} = ${x(s.lo)}; ${v} < ${s.hi.t === 'i64' ? x(s.hi) : '(i64)' + x(s.hi)}; ${step === 1 ? v + '++' : `${v} += ${step}`}) {`); const i = ind; ind += '  ';
+          if (s.t === 'r') alias.set(s.id, v); else p(`l${s.id} = (${CT[s.t]})${v};`); const uses = s.t === 'i32'; if (uses) alias.set(s.id, v);
+          if (uses) { const o = alias.get(s.id); alias.set(s.id, o); } stmts(s.body); ind = i; alias.delete(s.id); return p('}');
+        }
+        case 'lane': alias.set(s.id, `(ix${s.of} + ${s.k})`); return;
+        case 'ret': return p(!s.es.length ? 'return;' : s.es.length === 1 ? `return ${x(s.es[0])};` : `return (${ret(f)}){ ${s.es.map(x).join(', ')} };`);
+        case 'chk': return p(`if (UNLIKELY((u64)${x(s.i)} >= (u64)${x(s.n)})) rt_trap(T_INDEX, ${s.line}, ${x(s.i)}, ${x(s.n)});`);
+        case 'copy': return p(`memmove(${x(s.d)} + 8, ${x(s.a)} + 8, (size_t)${x(s.n)});`);
+        case 'fill': return p(`memset(${x(s.p)}, ${s.v}, (size_t)${x(s.n)});`);
+        case 'cfill': return p(`if (${x(s.n)}) memset(${col(s.c)}, ${s.v}, (size_t)${x(s.n)} * ${SZ[s.c.w]});`);
+        case 'ccopy': { const n = `(size_t)${x(s.n)} * sizeof(${WT[s.c.w]})`; return p(`if (${x(s.n)}) memcpy(${s.back ? `${col(s.c)}, ${x(s.p)}` : `${x(s.p)}, ${col(s.c)}`}, ${n});`); }
+        case 'cgrow': return p(`${s.c.name} = (${stT(s.c)} *)rt_col_grow((P)${s.c.name}, sizeof(${stT(s.c)}), ${x(s.cap)}, ${x(s.n)});`);
+        case 'unreachable': return p('__builtin_trap();');
+      }
+      throw new Error('C: ' + s.s);
+    };
+    // i32 list loops use the wide index for addressing but the plain local for values
+    const lx = x; void lx; stmts(f.body);
+    w(heads[fi] + ' {'); const ps = new Set(f.params), by = {}; f.locals.forEach((t, i) => { if (!ps.has(i)) (by[CT[t]] ??= []).push('l' + i); });
+    for (const t in by) w(`  ${t === 'P' ? 'P ' + by[t].join(', ') : t + ' ' + by[t].join(', ')};`); for (const c of cols) w(`  HOIST(${stT(c)}, ${c.name})`); body.forEach(w); w('}');
+  });
+  w('int main(void) {'); if (out.some(l => l.includes('#pragma omp'))) w('  #pragma omp parallel'); w('  rt_guard();'); w('#ifndef VG_ASAN'); for (const S of prog.stores) w(`  ${S.name} = (${stT(S)} *)rt_col_reserve(sizeof(${stT(S)}));`); w('#endif');
+  w(`  ${prog.main}();`); if (prog.frame) w(`  for (int i = 0; i < 60; i++) ${prog.frame}(i / 60.0);`); w('  rt_flush();'); if (fm.has('vg_fini')) w('  vg_fini(); if (rt_live) { fflush(stdout); fprintf(stderr, "LEAK: %lld blocks still held\\n", (long long)rt_live); return 99; }'); w('  return 0;\n}');
+  return out.join('\n') + '\n';
+}

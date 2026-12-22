@@ -1,0 +1,36 @@
+// Touch to pull the sparks in.
+//
+// `par for` shares the work among all
+// processors. The compiler allows it only
+// after proving that no two sparks can
+// touch the same data.
+
+struct V { x: float, y: float }
+table Spark { at: V, speed: V, color: int }
+
+fn middle() -> V = V(screen_w(), screen_h()) / 2
+
+for i in 0..12_000 {
+  let a = rand() * 6.2832
+  let far = sqrt(rand()) * middle().x
+  let color = [0xE8874A, 0xFFD9A0, 0x5FC9B4, 0xB8F0E0][rand_int(4)]
+  new Spark(middle() + V(cos(a), sin(a)) * far, V(-sin(a), cos(a)) * 1.5, color)
+}
+
+fn pull(s: Spark, hand: V, force: float) {
+  let gap = hand - s.at
+  s.speed += gap * (force / (dot(gap, gap) + 900))
+  s.speed *= 0.992
+  s.at += s.speed
+}
+
+fn frame(t: float) {
+  let circle = middle() + V(cos(t * 0.7), sin(t * 0.9)) * (middle().x * 0.5)
+  let hand = if touching() { V(touch_x(), touch_y()) } else { circle }
+  let force = if touching() { 40.0 } else { 9.0 }
+
+  par for s in Spark { pull(s, hand, force) }
+
+  draw_fade(0.86)
+  for s in Spark { draw_dot(s.at.x, s.at.y, s.color) }
+}

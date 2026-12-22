@@ -1,0 +1,17 @@
+// The compiler refuses to run this.
+
+table Monster { name: text, health: int }
+
+let dragon = new Monster("Dragon", 100)
+
+dragon.health -= 100
+if dragon.health <= 0 { delete dragon }
+commit
+
+// The dragon may be gone by now. In C
+// this line reads freed memory. Here it
+// does not compile.
+print(dragon.name)
+
+// To fix it, look first:
+// if let d = dragon { print(d.name) }

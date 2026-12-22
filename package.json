@@ -1,0 +1,21 @@
+{
+  "name": "verdigris-lang",
+  "version": "0.1.0",
+  "type": "module",
+  "bin": {
+    "vg": "bin/vg.js"
+  },
+  "description": "A programming language in which nothing can point at something that is gone",
+  "scripts": {
+    "test": "node tests/run.mjs && node tests/docs.mjs",
+    "fuzz": "node tests/fuzz.mjs 1 1000 50",
+    "build": "node web/pictures.mjs && node web/build.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "repository": "github:ReverbDesigns/verdigris-lang",
+  "homepage": "https://reverbdesigns.github.io/verdigris-lang/",
+  "author": "Reverb Designs (https://github.com/ReverbDesigns)",
+  "license": "MIT"
+}

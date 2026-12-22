@@ -1,0 +1,121 @@
+// Verdigris: LIR -> WebAssembly bytes.  Memory and runtime functions come from the shared runtime module.
+const VT = { i32: 0x7f, r: 0x7f, p: 0x7f, i64: 0x7e, f32: 0x7d, f64: 0x7c }, SZ = { u8: 1, i32: 4, f32: 4, r: 4, p: 4, i64: 8, f64: 8 };
+// signatures of runtime functions: parameters..., result
+const S = (s, r) => [s ? s.split(' ') : [], r];
+export const RTSIG = {
+  rt_trap: S('i32 i32 i64 i64'), rt_alloc: S('i64', 'p'), rt_free: S('p i64'), rt_next_cap: S('i32', 'i32'), rt_col_grow: S('p i32 i32 i32', 'p'), rt_put_char: S('i32'), rt_put_text: S('p'), rt_put_bool: S('i32'), rt_put_int: S('i64'), rt_put_float: S('f64'), rt_put_f32: S('f32'), rt_put_fixed: S('f64 i32'),
+  rt_pad_begin: S(''), rt_pad_end: S('i32 i32'), rt_text_keep: S('p', 'p'), rt_text_dec: S('p'), rt_sb_begin: S(''), rt_sb_end: S('', 'p'), rt_text_eq: S('p p', 'i32'), rt_text_cmp: S('p p', 'i32'), rt_text_hash: S('p', 'i64'), rt_text_cat: S('p p', 'p'), rt_text_append: S('p p', 'p'), rt_text_byte: S('p i64 i32', 'i64'), rt_text_slice: S('p i64 i64 i32', 'p'),
+  rt_text_case: S('p i32', 'p'), rt_text_trim: S('p', 'p'), rt_text_find: S('p p', 'i64'), rt_text_starts: S('p p', 'i32'), rt_text_ends: S('p p', 'i32'), rt_text_replace: S('p p p', 'p'), rt_text_repeat: S('p i64 i32', 'p'), rt_ok: S('', 'i32'), rt_text_to_int: S('p', 'i64'), rt_text_to_float: S('p', 'f64'),
+  rt_list_grow: S('p i64 i64', 'p'), rt_list_new: S('i64 i64 i32', 'p'), rt_list_free: S('p i64'), rt_text_split: S('p p', 'p'), rt_text_cut: S('p i32', 'p'), rt_join: S('p p', 'p'), rt_sort_perm: S('p p i32 i32', 'p'), rt_sort: S('p i32'), rt_seed: S('i64'), rt_rand: S('', 'f64'), rt_rand_int: S('i64 i32', 'i64'),
+  rt_cut: S('p i64 i32 p p', 'p'), rt_cut_pos: S('', 'i64'), rt_scratch_free: S('p'), rt_holes: S('p i32 i32', 'p'), rt_renumber: S('p i32 i32', 'p'), rt_compact: S('p i32 p i32 i32'),
+  rt_div: S('i64 i64 i32', 'i64'), rt_mod: S('i64 i64 i32', 'i64'), rt_mul_ov: S('i64 i64 i32', 'i64'), rt_clock: S('', 'f64'), rt_input: S('', 'p'), rt_fail: S('p i32'), rt_root_push: S('i32 i64'), rt_root_pop: S('', 'i64'), rt_root_count: S('', 'i32'), rt_root_kind: S('i32', 'i32'), rt_root_get: S('i32', 'i64'), rt_root_set: S('i32 i64'),
+  rt_draw_clear: S('i64'), rt_draw_fade: S('f64'), rt_draw_dot: S('f64 f64 i64'), rt_draw_circle: S('f64 f64 f64 i64'), rt_draw_glow: S('f64 f64 f64 i64 f64'), rt_draw_ring: S('f64 f64 f64 i64 f64'), rt_draw_line: S('f64 f64 f64 f64 i64'), rt_screen_w: S('', 'f64'), rt_screen_h: S('', 'f64'), rt_touch_x: S('', 'f64'), rt_touch_y: S('', 'f64'), rt_touching: S('', 'i32'),
+  m_sin: S('f64', 'f64'), m_cos: S('f64', 'f64'), m_tan: S('f64', 'f64'), m_exp: S('f64', 'f64'), m_log: S('f64', 'f64'), m_pow: S('f64 f64', 'f64'), m_atan2: S('f64 f64', 'f64'),
+};
+const I = { add: 0x6a, sub: 0x6b, mul: 0x6c, and: 0x71, or: 0x72, xor: 0x73, shl: 0x74, shr: 0x75, shru: 0x76, eq: 0x46, ne: 0x47, lt: 0x48, gt: 0x4a, le: 0x4c, ge: 0x4e }, Lg = { add: 0x7c, sub: 0x7d, mul: 0x7e, and: 0x83, or: 0x84, xor: 0x85, shl: 0x86, shr: 0x87, shru: 0x88, eq: 0x51, ne: 0x52, lt: 0x53, gt: 0x55, le: 0x57, ge: 0x59 };
+const F = { add: 0x92, sub: 0x93, mul: 0x94, div: 0x95, eq: 0x5b, ne: 0x5c, lt: 0x5d, gt: 0x5e, le: 0x5f, ge: 0x60 }, D = { add: 0xa0, sub: 0xa1, mul: 0xa2, div: 0xa3, eq: 0x61, ne: 0x62, lt: 0x63, gt: 0x64, le: 0x65, ge: 0x66 };
+const OPS = { i32: I, r: I, p: I, i64: Lg, f32: F, f64: D };
+const LOAD = { u8: [0x2d, 0], i32: [0x28, 2], r: [0x28, 2], p: [0x28, 2], i64: [0x29, 3], f32: [0x2a, 2], f64: [0x2b, 3] }, STORE = { u8: [0x3a, 0], i32: [0x36, 2], r: [0x36, 2], p: [0x36, 2], i64: [0x37, 3], f32: [0x38, 2], f64: [0x39, 3] };
+
+export function emitWasm(prog) {
+  const enc = new TextEncoder(), types = [], tkey = new Map(), imports = [], fidx = new Map(), gidx = new Map(), globals = [];
+  const u = (a, v) => { do { let b = v & 0x7f; v >>>= 7; if (v) b |= 0x80; a.push(b); } while (v); }, si = (a, v) => { let more = true; while (more) { let b = v & 0x7f; v >>= 7; if ((v === 0 && !(b & 0x40)) || (v === -1 && (b & 0x40))) more = false; else b |= 0x80; a.push(b); } };
+  const sl = (a, v) => { let more = true; while (more) { let b = Number(v & 0x7fn); v >>= 7n; if ((v === 0n && !(b & 0x40)) || (v === -1n && (b & 0x40))) more = false; else b |= 0x80; a.push(b); } };
+  const name = (a, s) => { const b = enc.encode(s); u(a, b.length); for (const x of b) a.push(x); };
+  const type = (ps, rs) => { const k = ps.map(t => VT[t]).join() + '>' + rs.map(t => VT[t]).join(); if (!tkey.has(k)) { tkey.set(k, types.length); types.push([ps, rs]); } return tkey.get(k); };
+  // which runtime functions are used
+  const calls = new Set(), scan = ss => { for (const s of ss) { if (s.s === 'call') calls.add(s.f); if (s.s === 'chk') calls.add('rt_trap'); if (s.s === 'cgrow') calls.add('rt_col_grow'); for (const k in s) { const v = s[k]; if (k !== 'c' && Array.isArray(v) && (k === 'body' || k === 'a' || k === 'b')) scan(v); else if (v && v.k) ex(v); else if (Array.isArray(v)) v.forEach(z => z?.k && ex(z)); } } };
+  const ex = e => { if (e.k === 'chkop') { calls.add('rt_trap'); if (e.op === 'mul') calls.add('rt_mul_ov'); } for (const k in e) if (k !== 'c' || e.k === 'sel') { if (e[k]?.k) ex(e[k]); } };
+  prog.funcs.forEach(f => scan(f.body));
+  const local = new Set(prog.funcs.map(f => f.name));
+  for (const c of calls) if (!local.has(c)) { const sg = RTSIG[c]; if (!sg) throw new Error('no signature for ' + c); fidx.set(c, imports.length); imports.push([c, type(sg[0], sg[1] ? [sg[1]] : [])]); }
+  prog.funcs.forEach((f, i) => { fidx.set(f.name, imports.length + i); f.ti = type(f.params.map(p => f.locals[p]), f.rets); });
+  for (const c of prog.stores) { gidx.set(c, globals.length + 1); globals.push(0x7f); } for (const g of prog.globals) { gidx.set(g.id, globals.length + 1); globals.push(VT[g.t]); } // global 0 is the literal base
+  // literals
+  const data = [], toff = prog.texts.map(t => { const b = enc.encode(t), at = data.length; data.push(255, 255, 255, 255, b.length & 255, (b.length >> 8) & 255, (b.length >> 16) & 255, b.length >>> 24, ...b); while (data.length % 8) data.push(0); return at; });
+
+  const codes = prog.funcs.map(f => {
+    const a = []; let labels = [], lmap = new Map(), extra = [], cached = new Map(); const nP = f.params.length;
+    // parameters come first, then locals grouped by type
+    const order = f.locals.map((t, i) => i).filter(i => !f.params.includes(i)); f.params.forEach((p, i) => lmap.set(p, i)); const groups = [0x7f, 0x7e, 0x7d, 0x7c].map(v => [v, order.filter(i => VT[f.locals[i]] === v)]); let n = nP; for (const [, is] of groups) for (const i of is) lmap.set(i, n++);
+    const newLocal = () => { extra.push(1); return n + extra.length - 1; };
+    const lget = i => { a.push(0x20); u(a, lmap.get(i)); }, lset = i => { a.push(0x21); u(a, lmap.get(i)); }, i32 = v => { a.push(0x41); si(a, v | 0); };
+    const base = c0 => { const c = c0.store || c0; if (cached.has(c)) { a.push(0x20); u(a, cached.get(c)); } else { a.push(0x23); u(a, gidx.get(c)); } };
+    const caddr = (c, i) => { base(c); x(i); const s = c.store.size; if (s > 1) { if (s & (s - 1)) { i32(s); a.push(0x6c); } else { i32(31 - Math.clz32(s)); a.push(0x74); } } a.push(0x6a); };
+    const ld = (w, off) => { a.push(LOAD[w][0], LOAD[w][1]); u(a, off); }, st = (w, off) => { a.push(STORE[w][0], STORE[w][1]); u(a, off); }, call = nm => { a.push(0x10); u(a, fidx.get(nm)); };
+    const x = e => {
+      switch (e.k) {
+        case 'c': if (e.t === 'i64') { a.push(0x42); sl(a, BigInt(e.v)); } else if (e.t === 'f64' || e.t === 'f32') { const d = new DataView(new ArrayBuffer(8)); a.push(e.t === 'f64' ? 0x44 : 0x43); if (e.t === 'f64') { d.setFloat64(0, e.v, true); for (let i = 0; i < 8; i++) a.push(d.getUint8(i)); } else { d.setFloat32(0, e.v, true); for (let i = 0; i < 4; i++) a.push(d.getUint8(i)); } } else i32(e.v); return;
+        case 'l': return lget(e.id);
+        case 'g': a.push(0x23); return u(a, gidx.get(e.id));
+        case 'sd': a.push(0x23, 0); if (toff[e.id]) { i32(toff[e.id]); a.push(0x6a); } return;
+        case 'len': x(e.p); return ld('i32', 0); case 'tlen': x(e.p); return ld('i32', 4); // address 0 holds zeros, so null reads as empty
+        case 'ea': if (e.i.k === 'c' && Number(e.i.v) === 0) return x(e.p); x(e.p); if (e.i.k === 'c') i32(Number(e.i.v) * e.st); else { x(e.i); if (e.i.t === 'i64') a.push(0xa7); if (e.st !== 1) { i32(e.st); a.push(0x6c); } } a.push(0x6a); return;
+        case 'ld': x(e.p); return ld(e.w, e.off);
+        case 'col': caddr(e.c, e.i); return ld(e.c.w, e.c.off); case 'cptr': return base(e.c);
+        case 'sel': x(e.a); x(e.b); x(e.c); a.push(0x1b); return;
+        case 'full': x(e.n); x(e.p); ld('i32', 4); a.push(0x46); return;
+        case 'room': x(e.need); x(e.p); ld('i32', 4); a.push(0xac, 0x55); return;
+        case 'chkop': {
+          if (e.op === 'mul') { x(e.a); x(e.b); i32(e.line); return call('rt_mul_ov'); }
+          // overflow happened if the result's sign disagrees with both inputs
+          const op = Lg[e.op]; x(e.a); x({ k: 'b', t: 'i64', op: e.op, a: e.a, b: e.b }); a.push(0x85); if (e.op === 'add') { x(e.b); x({ k: 'b', t: 'i64', op: e.op, a: e.a, b: e.b }); a.push(0x85); } else { x(e.a); x(e.b); a.push(0x85); } a.push(0x83, 0x42, 0, 0x53, 0x04, 0x40); i32(7); i32(e.line); a.push(0x42, 0, 0x42, 0); call('rt_trap'); a.push(0x0b); x(e.a); x(e.b); a.push(op); return;
+        }
+        case 'b': x(e.a); x(e.b); a.push(OPS[e.a.t][e.op]); return;
+        case 'u': {
+          x(e.a); const f3 = e.a.t === 'f32';
+          switch (e.op) {
+            case 'eqz': a.push(0x45); return; case 'ext': a.push(0xac); return; case 'extu': a.push(0xad); return; case 'wrap': case 'i2r': case 'i2p': a.push(0xa7); return; case 'p2i': a.push(0xad); return; case 'w2r': case 'r2w': return;
+            case 'neg': a.push(f3 ? 0x8c : 0x9a); return; case 'abs': a.push(f3 ? 0x8b : 0x99); return; case 'ceil': a.push(f3 ? 0x8d : 0x9b); return; case 'floor': a.push(f3 ? 0x8e : 0x9c); return; case 'trunc': a.push(f3 ? 0x8f : 0x9d); return; case 'sqrt': a.push(f3 ? 0x91 : 0x9f); return;
+            case 'promote': a.push(0xbb); return; case 'demote': a.push(0xb6); return; case 'f2i': a.push(0xfc, 6); return; case 'i2f': a.push(e.t === 'f32' ? 0xb4 : 0xb9); return; case 'w2f': a.push(e.t === 'f32' ? 0xb2 : 0xb7); return;
+          }
+        }
+      }
+      throw new Error('wasm: ' + e.k + ' ' + e.op);
+    };
+    const br = (op, lb) => { const i = labels.lastIndexOf(lb); a.push(op); u(a, labels.length - 1 - i); };
+    const colsIn = (ss, set) => { // columns touched by a loop, or null if something in it could move them
+      const e = v => { if (!v || typeof v !== 'object') return; if (v.k === 'col') set.set(v.c.store, 1); for (const k in v) if (!((v.k === 'col' || v.k === 'cptr') && k === 'c')) { const y = v[k]; if (y?.k) e(y); } };
+      for (const s of ss) { if (s.s === 'cgrow' || (s.s === 'call' && !s.f.startsWith('rt_') && !s.f.startsWith('m_') && !/^list_|\$link$|\$set$|\$find$/.test(s.f))) return false; if (s.s === 'cst') set.set(s.c.store, 1); for (const k in s) { if (k === 'c' && (s.s === 'cst' || s.s === 'cfill' || s.s === 'ccopy')) continue; const v = s[k]; if (Array.isArray(v)) { if (k === 'body' || ((k === 'a' || k === 'b') && s.s === 'if')) { if (!colsIn(v, set)) return false; } else v.forEach(e); } else e(v); } } return true;
+    };
+    const withCols = (body, f2) => { const m = new Map(), old = cached; if (colsIn(body, m)) { cached = new Map(cached); for (const c of m.keys()) if (!cached.has(c)) { const l = newLocal(); base(c); a.push(0x21); u(a, l); cached.set(c, l); } } f2(); cached = old; };
+    const stmts = ss => ss.forEach(stmt);
+    const stmt = s => {
+      switch (s.s) {
+        case 'set': x(s.e); return lset(s.id);
+        case 'gset': x(s.e); a.push(0x24); return u(a, gidx.get(s.id));
+        case 'st': x(s.p); x(s.e); return st(s.w, s.off);
+        case 'cst': caddr(s.c, s.i); x(s.e); return st(s.c.w, s.c.off);
+        case 'call': s.args.forEach(x); call(s.f); for (let i = s.rets.length - 1; i >= 0; i--) lset(s.rets[i]); return;
+        case 'if': x(s.c); a.push(0x04, 0x40); labels.push(null); stmts(s.a); if (s.b.length) { a.push(0x05); stmts(s.b); } a.push(0x0b); labels.pop(); return;
+        case 'blk': a.push(0x02, 0x40); labels.push(s.lb); stmts(s.body); a.push(0x0b); labels.pop(); return;
+        case 'loop': return withCols(s.body, () => { a.push(0x03, 0x40); labels.push(s.lb); stmts(s.body); a.push(0x0b); labels.pop(); });
+        case 'br': return br(0x0c, s.lb); case 'brif': x(s.c); return br(0x0d, s.lb);
+        case 'for': return withCols(s.body, () => { const w = s.t === 'i64', lt = () => { lget(s.id); x(s.hi); a.push(w ? 0x53 : 0x48); }; x(s.lo); lset(s.id); lt(); a.push(0x04, 0x40, 0x03, 0x40); labels.push(null, null); stmts(s.body); lget(s.id); if (w) a.push(0x42, 1, 0x7c); else { i32(s.step || 1); a.push(0x6a); } lset(s.id); lt(); a.push(0x0d, 0, 0x0b, 0x0b); labels.pop(); labels.pop(); });
+        case 'lane': lget(s.of); i32(s.k); a.push(0x6a); return lset(s.id);
+        case 'ret': s.es.forEach(x); a.push(0x0f); return;
+        case 'chk': x(s.i); x(s.n); a.push(s.n.t === 'i64' ? 0 : 0xad, 0x5a, 0x04, 0x40); i32(1); i32(s.line); x(s.i); x(s.n); a.push(0xad); call('rt_trap'); a.push(0x00, 0x0b); return;
+        case 'copy': x(s.d); i32(8); a.push(0x6a); x(s.a); i32(8); a.push(0x6a); x(s.n); a.push(0xa7, 0xfc, 10, 0, 0); return;
+        case 'fill': x(s.p); i32(s.v); x(s.n); a.push(0xa7, 0xfc, 11, 0); return;
+        case 'cfill': base(s.c); i32(s.v); x(s.n); i32(SZ[s.c.w]); a.push(0x6c, 0xfc, 11, 0); return;
+        case 'ccopy': if (s.back) { base(s.c); x(s.p); } else { x(s.p); base(s.c); } x(s.n); i32(SZ[s.c.w]); a.push(0x6c, 0xfc, 10, 0, 0); return;
+        case 'cgrow': base(s.c); i32(s.c.size); x(s.cap); x(s.n); call('rt_col_grow'); a.push(0x24); return u(a, gidx.get(s.c));
+        case 'unreachable': a.push(0x00); return;
+      }
+      throw new Error('wasm: ' + s.s);
+    };
+    stmts(f.body); if (f.rets.length) a.push(0x00); a.push(0x0b);
+    const h = [], gs = groups.filter(g => g[1].length); u(h, gs.length + (extra.length ? 1 : 0)); for (const [v, is] of gs) { u(h, is.length); h.push(v); } if (extra.length) { u(h, extra.length); h.push(0x7f); }
+    return [h, a];
+  });
+  // assemble the module
+  const out = [0, 0x61, 0x73, 0x6d, 1, 0, 0, 0], sec = (id, f) => { const b = []; f(b); out.push(id); u(out, b.length); for (const z of b) out.push(z); };
+  sec(1, b => { u(b, types.length); for (const [ps, rs] of types) { b.push(0x60); u(b, ps.length); ps.forEach(t => b.push(VT[t])); u(b, rs.length); rs.forEach(t => b.push(VT[t])); } });
+  sec(2, b => { u(b, imports.length + 2); for (const [n, t] of imports) { name(b, n.startsWith('m_') ? 'math' : 'rt'); name(b, n); b.push(0); u(b, t); } name(b, 'rt'); name(b, 'memory'); b.push(2, 0, 1); name(b, 'env'); name(b, 'db'); b.push(3, 0x7f, 0); });
+  sec(3, b => { u(b, prog.funcs.length); prog.funcs.forEach(f => u(b, f.ti)); });
+  sec(6, b => { u(b, globals.length); globals.forEach(t => { b.push(t, 1); if (t === 0x7e) b.push(0x42, 0); else b.push(0x41, 0); b.push(0x0b); }); });
+  sec(7, b => { const e = [['main', prog.main]]; if (prog.frame) e.push(['frame', prog.frame]); if (local.has('vg_fini')) e.push(['fini', 'vg_fini']); u(b, e.length); for (const [n, f] of e) { name(b, n); b.push(0); u(b, fidx.get(f)); } });
+  const total = [], body = []; u(body, codes.length); for (const [h, a] of codes) { u(body, h.length + a.length); for (const z of h) body.push(z); for (const z of a) body.push(z); } out.push(10); u(out, body.length);
+  const bytes = new Uint8Array(out.length + body.length); bytes.set(out); bytes.set(body, out.length); void total;
+  return { bytes, data: new Uint8Array(data) };
+}

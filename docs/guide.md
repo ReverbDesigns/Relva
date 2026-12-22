@@ -1,0 +1,168 @@
+# The Verdigris guide
+
+The whole language, why a program cannot touch freed memory, and what that costs. Every code block here is run by `node tests/docs.mjs`.
+
+[Two kinds of data](#two-kinds-of-data) · [Delete and commit](#delete-and-commit) · [The language](#the-language) · [Why it is safe](#why-a-program-cannot-touch-freed-memory) · [What stops a program](#what-stops-a-running-program) · [What it costs](#what-it-costs) · [Inside the compiler](#inside-the-compiler)
+
+## Two kinds of data
+
+**Values** are numbers, text, structs, enums, optionals and lists. A value is always a copy. Text and lists are shared behind the scenes for as long as nobody can tell, and freed when the last copy goes.
+
+**Rows in tables** hold everything that lasts, is shared, or points in circles. The only pointer in the language is a *link*, which names a row.
+
+No expression gives you a memory address. The compiler knows every table, so it knows every place a link can be, and it can look after links the way a database looks after foreign keys.
+
+## Delete and commit
+
+* `delete x` marks a row. The row can still be read until the next `commit`.
+* `commit` removes all marked rows at once and repairs every link to them, wherever it is kept: in columns, in lists, inside enums, and in the local variables of every function that is still running.
+
+A dead link empties the smallest optional or list entry that holds it. If there is none, the row goes too, and the rule is applied again until nothing changes.
+
+```rust verdigris
+table Team { name: text }
+table Person { name: text, team: Team, friends: [Person], boss: Person? }
+
+let red = new Team("Red")
+let blue = new Team("Blue")
+let ann = new Person("Ann", red, [], none)
+let bob = new Person("Bob", blue, [ann], ann)
+let cat = new Person("Cat", blue, [ann, bob], bob)
+
+delete red
+commit
+
+for p in Person {
+  print(p.name, [f.name for f in p.friends], p.boss?.name ?? "no boss")
+}
+```
+
+```text prints
+Bob [] no boss
+Cat ["Bob"] Bob
+```
+
+Ann needs her team, so she goes with it. She disappears from both lists of friends, and Bob no longer has a boss.
+
+After a `commit`, or a call that may commit, a link in a variable counts as possibly empty. `if let`, `??`, `?.` and `!` all deal with that.
+
+`commit` is refused where a row number could be in use: inside a loop over a table, inside `attempt` and `par`, and in the middle of an expression.
+
+## The language
+
+| | |
+|---|---|
+| `let x = 1`, `var x = 1`, `const x = 1` | fixed, changeable, known when compiling |
+| `int float bool text byte i32 f32`, `T?`, `[T]` | types; numbers never convert by themselves, so write `float(n)` |
+| `struct V { x: float, y: float }` | a value; `+ - * /` work on structs of numbers |
+| `enum Shape { Circle(r: float), Dot }` | one of several shapes, taken apart with `match` |
+| `table T { a: int, b: U? }` | rows; `new T(1)` adds one |
+| `id: int key` | fast lookup: `T[5]` gives a `T?` |
+| `kids: back Person.parent` | every row that links here, always up to date |
+| `delete x`, `commit`, `clear T`, `doomed(x)` | mark a row, remove all marked rows, mark a whole table, ask whether a row is marked |
+| `if let`, `let ... else`, `while let`, `??`, `?.`, `!` | dealing with what may be missing |
+| `for x in T where ... order by ... desc` | loops over tables, lists, ranges and back links |
+| `[x.a for x in T where ...]` | the same, as a list |
+| `sum count min max any all first argmin argmax` | the same, as one answer |
+| `fn f(a: int) -> int { }`, `fn f(a: int) -> int = a + 1` | functions; leave the types out and it works for any type that fits |
+| `fn f(mut a: int)`, called as `f(mut x)` | the function may change your variable, and both sides say so |
+| `pure fn` | promises to touch nothing, and the compiler checks it |
+| `par for x in T { }` | runs on all processors, if the compiler can prove that is safe |
+| `attempt { ... reject ... } else { ... }` | all of the block happens, or none of it |
+| `"{name} is {x:.2}"` | text with values in it |
+
+A longer example, with keys, optionals and formatting:
+
+```rust verdigris
+table Word { spelling: text key, count: int = 0 }
+
+for w in "to be or not to be".words() {
+  let word = Word[w] ?? new Word(w)
+  word.count += 1
+}
+for w in Word where w.count > 1 order by w.spelling { print("{w.spelling:<4}{w.count}") }
+print("share of 'to': {float(Word["to"]?.count ?? 0) / 6:.2}")
+```
+
+```text prints
+be  2
+to  2
+share of 'to': 0.33
+```
+
+Parallel loops, with a shared total:
+
+```rust verdigris
+table Cell { heat: float }
+for i in 0..100_000 { new Cell(float(i % 8)) }
+
+var total = 0.0
+par for c in Cell {
+  c.heat *= 0.5
+  total += c.heat
+}
+print(total)
+```
+
+```text prints
+175000.0
+```
+
+A promise the compiler checks:
+
+```rust verdigris refused
+table Log { line: text }
+pure fn double(n: int) -> int { new Log("doubling"); return n * 2 }
+print(double(2))
+```
+
+```text says
+error: `double` is marked `pure`, but it adds to `Log`
+  --> line 2:9
+ 2 | pure fn double(n: int) -> int { new Log("doubling"); return n * 2 }
+   |         ^
+```
+
+## Why a program cannot touch freed memory
+
+1. **There is nothing to misuse.** No expression names a memory address. Values are copied, and a link is a typed row number.
+2. **Rows are freed in one place**, `commit`. After `delete`, a row is still there.
+3. **`commit` sees everything.** The compiler lists every column, list, enum and live variable that can hold a link. `commit` first works out all the rows that must go, then repairs every link, then closes the gaps and renumbers.
+4. **You must look again.** After a `commit`, each link variable counts as possibly empty.
+5. **No surprise in the middle.** `commit` is refused wherever a row number could be in use.
+6. **Parallel loops** are accepted only if each turn changes nothing but its own row, reads no changing column of another row, and touches shared totals only with `+=`.
+7. **What can't be known early** stops the program with a clear message.
+
+This is an argument, not a mathematical proof. You also have to trust the compiler (about 2,600 dense lines of JavaScript), the runtime (about 500 lines of C), and `gcc` or your browser.
+
+## What stops a running program
+
+An index outside a list, division by zero, `!` on nothing, two rows with one key, running out of memory, and runaway recursion. The program prints what it had printed so far, says what went wrong and where, and ends with exit code 101.
+
+Whole numbers wrap around when they get too large, unless you compile with `--checked`. That matches Rust's release and debug builds.
+
+Not caught: rows you no longer need but never delete. They stay, as in a database.
+
+## What it costs
+
+* **A `commit` looks at every link that could point at a deleted row**, in every table that can hold one. The cost depends on the amount of linked data, not on how many rows were deleted. Delete many rows and commit once, such as once per frame, per request or per batch.
+* **Tables stay dense and in order.** Closing the gaps moves the rows after the first deleted one.
+* **Links are 32 bits**, so a table holds at most four billion rows.
+* **Lists and text are copied when changed while shared.** A list with one owner is changed in place.
+
+What you get for it: links half the size of a pointer, no counting or checking when a link is followed, and fields laid out by how the program uses them.
+
+## Inside the compiler
+
+| | |
+|---|---|
+| `src/syntax.js` | text to syntax tree |
+| `src/types.js`, `src/check.js` | types, safety rules, what each function touches |
+| `src/layout.js` | which fields sit side by side in memory |
+| `src/lower.js` | tables, links, `commit` and `attempt` as simple steps |
+| `src/emit_c.js`, `src/emit_wasm.js` | simple steps to C or WebAssembly |
+| `runtime/rt.c` | memory, text, numbers, sorting, drawing; `build-runtime.sh` makes the WebAssembly version with clang |
+| `web/` | the playground and the pictures; `node web/build.mjs` writes `docs/index.html` |
+| `bin/vg.js` | `run`, `build`, `check`, `effects`, `c`, with `--wasm`, `--checked` and `-o` |
+
+Tests: `node tests/run.mjs` runs every program in `tests/*.txt` as WebAssembly, with overflow checks, as native code, and as native code under memory detectors. `node tests/fuzz.mjs 1 1000 50` makes a thousand random programs that create, link, change, delete, commit and roll back, compares their output with a separate model of the rules, and runs every fiftieth under the memory detectors too.

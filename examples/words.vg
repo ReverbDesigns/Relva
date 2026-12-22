@@ -1,0 +1,16 @@
+// The most common words in a text.
+
+table Word { spelling: text key, count: int = 0 }
+
+let story = "the cat sat on the mat and the dog " +
+  "sat by the cat and the cat did not mind the dog"
+
+for w in story.words() {
+  let word = Word[w] ?? new Word(w)
+  word.count += 1
+}
+
+for w in Word where w.count > 1 order by w.count desc, w.spelling {
+  print("{w.spelling:<5}{"#".repeat(w.count)} {w.count}")
+}
+print("{sum(w.count for w in Word)} words, {len(Word)} different")

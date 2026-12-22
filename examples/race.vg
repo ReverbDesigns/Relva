@@ -1,0 +1,15 @@
+// The compiler refuses to run this.
+
+table Cell { heat: float, next: Cell? }
+
+for i in 0..1000 { new Cell(float(i)) }
+
+// Many processors at once, each warming
+// the neighbour of its own cell. Two of
+// them could change one cell together.
+par for c in Cell {
+  if let n = c.next { n.heat += 1.0 }
+}
+
+// To fix it, change only your own row:
+// par for c in Cell { c.heat += 1.0 }

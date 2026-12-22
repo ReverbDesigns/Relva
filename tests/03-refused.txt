@@ -1,0 +1,218 @@
+=== use after delete
+table N { v: int }
+let a = new N(1)
+delete a
+commit
+print(a.v)
+//! `a` may have been deleted by a `commit`
+//! insist with `a!.v`
+=== use after a function that commits
+table N { v: int }
+fn tidy() { commit }
+let a = new N(1)
+tidy()
+a.v = 3
+//! may have been deleted
+=== use after an indirect commit
+table N { v: int }
+fn tidy() { commit }
+fn outer() { tidy() }
+fn show(n: N) { print(n.v) }
+let a = new N(1)
+outer()
+show(a)
+//! `a` may have been deleted by a `commit`
+=== second time round a loop
+table N { v: int }
+let a = new N(1)
+for i in 0..3 { print(a.v); commit }
+//! may have been deleted
+=== while condition after a commit
+table N { v: int }
+let a = new N(1)
+while a.v > 0 { a.v -= 1; commit }
+//! may have been deleted
+=== one branch commits
+table N { v: int }
+let a = new N(1)
+if len(N) > 5 { commit }
+print(a.v)
+//! may have been deleted
+=== struct holding a deleted row
+table N { v: int }
+struct S { n: N, k: int }
+let s = S(new N(1), 2)
+commit
+print(s.k)
+//! may have been deleted
+=== commit while looping over the table
+table N { v: int }
+for n in N { delete n; commit }
+//! `commit` can't run while looping over `N`
+=== function that commits while looping
+table N { v: int }
+fn tidy() { commit }
+for n in N { tidy() }
+//! `tidy` commits, so it can't run while looping over `N`
+=== commit while looping over a list of rows
+table N { v: int }
+let ns = [new N(1)]
+for n in ns { commit }
+//! a list that contains links
+=== commit in the middle of an expression
+table N { v: int }
+fn f(a: N, x: int) = a.v + x
+let a = new N(1)
+print(f(a, if true { delete a; commit; 1 } else { 2 }))
+//! can't run in the middle of an expression
+=== committing call inside an expression
+table N { v: int }
+fn tidy() -> int { commit; return 1 }
+let a = new N(1)
+print(a.v + tidy())
+//! `tidy` commits, so it needs a line of its own
+=== commit inside attempt
+table N { v: int }
+attempt { commit }
+//! can't run inside `attempt`
+=== mut parameter that may be gone
+table N { v: int }
+fn f(mut n: N) { delete n; commit }
+//! `n` may have been deleted by a commit, but it is handed back to the caller here
+=== mut value reached twice
+table T { xs: [int] }
+fn f(mut xs: [int], t: T) { t.xs = []; xs.push(1) }
+let t = new T([1])
+f(mut t.xs, t)
+//! `f` also uses `T.xs` directly
+=== same variable changed twice
+fn f(mut a: int, mut b: int) { a = b }
+var x = 1
+f(mut x, mut x)
+//! can't be changed through two parameters at once
+=== race: writing other rows
+table P { x: int, other: P? }
+par for p in P { if let q = p.other { q.x = 1 } }
+//! it changes `P.x` on rows other than `p`
+=== race: reading what others write
+table P { x: int, other: P? }
+par for p in P { if let q = p.other { p.x = q.x } }
+//! while also reading it from other rows
+=== race: through a function
+table P { x: int, other: P? }
+fn poke(p: P) { if let q = p.other { q.x += 1 } }
+par for p in P { poke(p) }
+//! on rows other than `p`
+=== race: shared variable
+table P { x: int }
+var last = 0
+par for p in P { last = p.x }
+//! workers can't share `last`
+=== race: shared list
+table P { x: int }
+var hist = [0; 10]
+par for p in P { hist[p.x] += 1 }
+//! workers can't share `hist`
+=== race: copying text
+table P { name: text, n: int }
+par for p in P { let s = p.name; p.n = len(s) }
+//! it builds text or lists
+=== race: printing
+table P { x: int }
+par for p in P { print(p.x) }
+//! the order would be random
+=== race: reading a total
+table P { x: int }
+var t = 0
+par for p in P { t += p.x; p.x = t }
+//! workers can't read `t`
+=== changing links while walking them
+table A { bs: back B.a }
+table B { a: A? }
+let a = new A()
+for b in a.bs { b.a = none }
+//! changes `B.a` at the same time
+=== no references
+fn f(x: int) { }
+f(&3)
+//! there are no references in Verdigris
+=== no uninitialized variables
+let x: int
+//! needs a starting value
+=== optional used directly
+let xs = [1]
+let y = xs.pop() + 1
+//! `xs` can't be changed
+=== optional arithmetic
+var xs = [1]
+let y = xs.pop() + 1
+//! one side might be `none`
+=== optional field
+table N { next: N?, v: int }
+let n = new N(none, 1)
+print(n.next.v)
+//! might be `none`, so it has no `.v` yet
+=== immutable parameter
+fn f(xs: [int]) { xs[0] = 1 }
+//! write `mut xs` in the parameter list
+=== mut must be visible at the call
+fn f(mut x: int) { x += 1 }
+var a = 1
+f(a)
+//! say so at the call
+=== missing match arm
+enum E { A, B, C }
+fn f(e: E) -> int = match e { A => 1
+  B => 2 }
+//! misses `C`
+=== no silent number conversion
+let a = 1.5
+let b = 2
+print(a * b)
+//! numbers never convert silently
+=== missing field
+table T { a: int, b: text }
+new T(1)
+//! `T` needs `b`
+=== key can't change
+table T { k: int key }
+let t = new T(1)
+t.k = 2
+//! is a key, so it can't change
+=== backlink can't be assigned
+table A { bs: back B.a }
+table B { a: A }
+let a = new A()
+a.bs = []
+//! keeps itself up to date
+=== infinite struct
+struct S { x: int, s: S? }
+//! contains itself
+=== pure means pure
+table T { n: int }
+pure fn f(t: T) -> int { t.n += 1; return t.n }
+//! marked `pure`, but it changes `T.n`
+=== forgetting to return
+fn f(x: int) -> int { if x > 1 { return 2 } }
+//! can reach the end without returning
+=== unknown names get suggestions
+let counter = 1
+print(countr)
+//! did you mean `counter`?
+=== list of floats and ints
+let x: byte = 300
+//! 300 does not fit in `byte`
+=== recursion without a type
+fn f(n: int) = if n == 0 { 1 } else { f(n - 1) }
+//! needs a written return type
+=== wrong type in a call
+fn f(x: text) { }
+f(5)
+//! expected `text`, found `int`
+=== break in par
+table P { x: int }
+par for p in P { break }
+//! `break` can't be used in a `par for`
+=== float key
+table T { k: float key }
+//! can't be a key

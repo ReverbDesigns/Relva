@@ -1,0 +1,35 @@
+// All of it happens, or none of it.
+
+table Account { owner: text key, cents: int }
+table Payment { from: Account, to: Account, cents: int }
+
+fn pay(from: Account, to: Account, cents: int) {
+  from.cents -= cents
+  to.cents += cents
+  new Payment(from, to, cents)
+}
+
+fn show(title: text) {
+  print(title)
+  for a in Account { print("  {a.owner:<5}{float(a.cents) / 100:>8.2}") }
+  print("  {len(Payment)} payments on record")
+}
+
+let ann = new Account("Ann", 100_00)
+let bob = new Account("Bob", 20_00)
+let cat = new Account("Cat", 0)
+show("Start")
+
+for amount in [80_00, 30_00] {
+  attempt {
+    pay(ann, bob, amount)
+    pay(ann, cat, amount)
+    // `reject` undoes this whole block
+    if ann.cents < 0 { reject }
+    print("Paid Bob and Cat {amount / 100} each")
+  } else {
+    print("Not enough for {amount / 100} each, so nothing changed")
+  }
+}
+
+show("End")

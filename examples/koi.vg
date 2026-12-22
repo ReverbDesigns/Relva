@@ -1,0 +1,101 @@
+// Touch the water to drop food.
+//
+// Each koi holds a direct link to the
+// crumb it wants, and several koi may
+// want the same one. When it is eaten,
+// `commit` empties every link to it, so
+// no koi can chase a crumb that is gone.
+
+struct V { x: float, y: float }
+
+table Crumb { at: V }
+table Ripple { at: V, r: float }
+table Pad { at: V, r: float }
+table Koi {
+  at: V
+  heading: float
+  skin: int
+  wants: Crumb?
+  body: back Joint.koi  // all its joints
+}
+table Joint { koi: Koi, at: V, r: float, color: int }
+
+const pi = 3.14159265
+const copper = 0xD9713A
+const shape = [10.0, 14, 16, 16, 15, 13, 10.5, 8, 5.5, 4, 6.5, 8.5]
+
+fn length(v: V) -> float = sqrt(dot(v, v))
+fn toward(a: float) -> V = V(cos(a), sin(a))
+fn anywhere() -> V = V(rand() * screen_w(), rand() * screen_h())
+
+for i in 0..9 {
+  let skin = if i % 3 == 0 { copper } else { 0xFBF1E4 }
+  let spot = if i % 3 == 0 { 0xF3A768 } else { copper }
+  let k = new Koi(anywhere(), rand() * 2 * pi, skin)
+  for n, r in shape { new Joint(k, k.at - toward(k.heading) * float(n * 10), r, if rand() < 0.4 { spot } else { skin }) }
+}
+for i in 0..12 { new Crumb(anywhere()) }
+for i in 0..4 { new Pad(anywhere(), 34 + rand() * 30) }
+
+fn swim(k: Koi, t: float) {
+  let middle = V(screen_w(), screen_h()) / 2
+  var speed = 1.3
+  var turn = 0.012 * sin(t * 0.8 + k.at.x / 90)
+  var goal: V? = none
+  if let c = k.wants { goal = c.at - k.at; speed = 3.4 }
+  else if length(middle - k.at) > middle.x * 0.9 { goal = middle - k.at }
+  if let g = goal { turn = clamp((atan2(g.y, g.x) - k.heading + pi) % (2 * pi) - pi, -0.06, 0.06) }
+  k.heading += turn
+  k.at += toward(k.heading) * speed
+  // and keeps some distance from others
+  for o in Koi where o != k {
+    let gap = k.at - o.at
+    if length(gap) < 80 { k.at += gap * (1.2 / max(length(gap), 1)) }
+  }
+
+  // the body follows the head
+  var ahead = k.at
+  for j in k.body {
+    let gap = j.at - ahead
+    j.at = ahead + gap * (10 / max(length(gap), 0.01))
+    ahead = j.at
+  }
+}
+
+fn drop(at: V) { new Crumb(at); new Ripple(at, 4) }
+
+fn frame(t: float) {
+  if touching() and rand() < 0.4 { drop(V(touch_x(), touch_y()) + V(rand() - 0.5, rand() - 0.5) * 50) }
+  if rand() < 0.012 { drop(anywhere()) }
+
+  for k in Koi {
+    if k.wants == none { k.wants = argmin(length(c.at - k.at) for c in Crumb) }
+    swim(k, t)
+    if let c = k.wants and length(c.at - k.at) < 16 { delete c; new Ripple(c.at, 6) }
+  }
+  for r in Ripple { r.r += 1.6; if r.r > 90 { delete r } }
+  commit
+  draw(t)
+}
+
+fn draw(t: float) {
+  draw_clear(0x17635B)
+  for n in [0.0, 1, 2, 3, 4] { draw_glow(screen_w() * n / 4, screen_h() * (0.5 + 0.5 * sin(t * 0.2 + n * 2.4)), 260, 0x4FB3A0, 0.42) }
+  for j in Joint { draw_glow(j.at.x + 14, j.at.y + 26, j.r * 1.9, 0x06302B, 0.3) }
+  for r in Ripple { draw_ring(r.at.x, r.at.y, r.r, 0xCFF3E8, 0.5 * (1 - r.r / 90)) }
+  for c in Crumb { draw_circle(c.at.x, c.at.y, 4, 0xFFDFA3) }
+  for k in Koi {
+    // two soft fins
+    for side in [-1.0, 1] {
+      let f = k.at - toward(k.heading) * 26 + toward(k.heading + side * 1.9) * 20
+      draw_glow(f.x, f.y, 17, k.skin, 0.9)
+    }
+  }
+  for j in Joint { draw_circle(j.at.x, j.at.y, j.r, j.color) }
+  for p in Pad {
+    draw_glow(p.at.x + 10, p.at.y + 18, p.r * 1.5, 0x06302B, 0.55)
+    draw_circle(p.at.x, p.at.y, p.r, 0x3F8F63)
+    draw_glow(p.at.x - p.r * 0.3, p.at.y - p.r * 0.3, p.r * 1.1, 0xA9D98F, 0.6)
+    draw_line(p.at.x, p.at.y, p.at.x + p.r, p.at.y - p.r * 0.3, 0x17635B)
+  }
+}

@@ -1,0 +1,43 @@
+// A Road needs both of its cities.
+// A Person may be without a home.
+
+table City { name: text key }
+table Road {
+  from: City
+  to: City
+  km: int
+}
+table Person { name: text, home: City? }
+
+let oslo = new City("Oslo")
+let voss = new City("Voss")
+let bergen = new City("Bergen")
+
+new Road(oslo, voss, 360)
+new Road(voss, bergen, 100)
+new Road(bergen, oslo, 463)
+
+new Person("Ada", home: oslo)
+new Person("Liv", home: bergen)
+
+fn show(title: text) {
+  print(title)
+  for r in Road {
+    print("  {r.from.name} to {r.to.name}, {r.km} km")
+  }
+  for p in Person {
+    print("  {p.name}: {p.home?.name ?? "no home"}")
+  }
+}
+
+show("Before")
+
+delete oslo
+commit  // the city and every link to it
+
+show("After Oslo is deleted")
+
+// `oslo` may be empty now, so the
+// compiler makes us look first.
+if let city = oslo { print(city.name) }
+else { print("There is no Oslo any more") }

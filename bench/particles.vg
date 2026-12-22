@@ -1,0 +1,9 @@
+// 1,000,000 particles, 200 steps. Each has 11 fields; the hot loop needs six.
+struct V { x: f32, y: f32, z: f32 }
+table P { pos: V, vel: V, color: i32, mass: f32, charge: f32, age: i32, group: i32 }
+for i in 0..1_000_000 { let f = f32(i % 1000); new P(V(f, f * 2, f * 3), V(1.0, 0.5, f32(0.25)), i32(i), 1.0, 0.0, 0, i32(i % 7)) }
+let t0 = clock()
+for step in 0..200 { for p in P { p.pos += p.vel * 0.01 } }
+let t1 = clock()
+print("{sum(float(p.pos.x) for p in P):.1} {sum(float(p.pos.z) for p in P):.1}")
+print("time {(t1 - t0) * 1000:.1} ms")

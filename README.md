@@ -1,0 +1,296 @@
+<p align="center">
+  <a href="https://reverbdesigns.github.io/verdigris-lang/"><img src="assets/pond.gif" width="800" alt="Copper and white koi chasing crumbs in a green pond, drawn by a Verdigris program"></a>
+</p>
+
+# Verdigris
+
+**A programming language in which nothing can point at something that is gone.**
+
+[![tests](https://github.com/ReverbDesigns/verdigris-lang/actions/workflows/tests.yml/badge.svg)](https://github.com/ReverbDesigns/verdigris-lang/actions/workflows/tests.yml)
+
+Rust stops memory bugs by limiting who may point at what. Verdigris has no pointers into memory at all. Lasting data lives in tables, like a small database inside the program, and a *link* names a row. Delete a row, and one `commit` repairs every link to it in the whole program: in other tables, in lists, and in the variables of functions that are still running.
+
+There is no garbage collector and no borrow checker. Graphs, parent links and circular data are ordinary code.
+
+**[Open the playground](https://reverbdesigns.github.io/verdigris-lang/)**. The whole compiler runs in your browser, on a phone too. The pond above is [a 97-line Verdigris program](examples/koi.vg), and in the playground you can feed the fish.
+
+## Delete anything
+
+```rust verdigris
+table City { name: text key }
+table Road { from: City, to: City }
+table Person { name: text, home: City? }
+
+let oslo = new City("Oslo")
+let voss = new City("Voss")
+new Road(oslo, voss)
+new Person("Ada", home: oslo)
+
+delete oslo
+commit
+
+print(len(Road), "roads")
+for p in Person {
+  print(p.name, p.home?.name ?? "has no home")
+}
+```
+
+```text prints
+0 roads
+Ada has no home
+```
+
+One rule decides what happens to a dead link:
+
+> It empties the smallest optional or list entry that holds it. If there is none, the row goes too.
+
+A road cannot exist without both of its cities, so it goes. A person's `home` may be empty, so Ada stays.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/delete-dark.svg">
+    <img src="assets/delete-light.svg" width="560" alt="Oslo is deleted. The three roads that need Oslo go with it. Ada, who lived there, stays without a home.">
+  </picture>
+</p>
+
+## Mistakes that do not compile
+
+After a `commit`, a link you held in a variable may be empty. The compiler makes you look before you use it.
+
+```rust verdigris refused
+table Monster { name: text, health: int }
+
+let dragon = new Monster("Dragon", 100)
+dragon.health -= 100
+if dragon.health <= 0 { delete dragon }
+commit
+
+print(dragon.name)
+```
+
+```text says
+error: `dragon` may have been deleted by a `commit`
+  --> line 8:14
+ 8 | print(dragon.name)
+   |              ^
+   = try: check it first: `if let dragon = dragon { ... }`, or insist with `dragon!.name`
+```
+
+A parallel loop runs only if the compiler can prove that no two workers touch the same data.
+
+```rust verdigris refused
+table Cell { heat: float, next: Cell? }
+
+par for c in Cell {
+  if let n = c.next { n.heat += 1.0 }
+}
+```
+
+```text says
+error: this loop can't run in parallel: it changes `Cell.heat` on rows other than `c`
+  --> line 3:1
+ 3 | par for c in Cell {
+   | ^
+   = try: two workers could write the same row: change only `c`, or use a plain `for`
+```
+
+Also refused: using a value that may be missing, forgetting a case in a `match`, breaking a `pure fn` promise, and a `commit` in the middle of a loop over a table.
+
+## A short tour
+
+**All of it, or none of it.** `reject` undoes the whole `attempt`, including rows it added and deleted.
+
+```rust verdigris
+table Account { owner: text, cents: int }
+let ann = new Account("Ann", 100_00)
+let bob = new Account("Bob", 20_00)
+
+attempt {
+  ann.cents -= 150_00
+  bob.cents += 150_00
+  if ann.cents < 0 { reject }
+} else {
+  print("not enough money")
+}
+print(ann.cents, bob.cents)
+```
+
+```text prints
+not enough money
+10000 2000
+```
+
+**Links go both ways.** A `back` field lists every row that links here, always up to date.
+
+```rust verdigris
+table Star {
+  name: text
+  planets: back Planet.sun
+}
+table Planet { name: text, sun: Star }
+
+let sol = new Star("Sol")
+new Planet("Earth", sol)
+new Planet("Mars", sol)
+print([p.name for p in sol.planets])
+```
+
+```text prints
+["Earth", "Mars"]
+```
+
+**Ask questions of your data.** The same words work on tables and lists.
+
+```rust verdigris
+table Sale { who: text, amount: int }
+new Sale("Ann", 40)
+new Sale("Bob", 95)
+new Sale("Ann", 30)
+
+let hers = [s.amount for s in Sale
+  where s.who == "Ann"]
+let best = argmax(s.amount for s in Sale)
+
+print(sum(hers), best?.who)
+for s in Sale order by s.amount desc {
+  print(s.who, s.amount)
+}
+```
+
+```text prints
+70 Bob
+Bob 95
+Ann 40
+Ann 30
+```
+
+**One of several shapes.** Structs of numbers add and scale without extra code, and functions without types work for any type that fits.
+
+```rust verdigris
+struct V { x: float, y: float }
+enum Shape {
+  Circle(r: float)
+  Box(size: V)
+}
+
+fn area(s: Shape) -> float = match s {
+  Circle(r) => 3.14159 * r * r
+  Box(size) => size.x * size.y
+}
+fn largest(xs) {
+  var best = xs[0]
+  for x in xs where x > best { best = x }
+  return best
+}
+
+let all = [Circle(1.0), Box(V(1, 2) * 1.5)]
+print(largest([area(s) for s in all]))
+print(largest(["pear", "zebra"]))
+```
+
+```text prints
+4.5
+zebra
+```
+
+The [guide](docs/guide.md) has the whole language on one page, the safety argument, and what it costs.
+
+## Speed
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/speed-dark.svg">
+    <img src="assets/speed-light.svg" width="480" alt="Seven tests against Rust. The numbers are in the table below.">
+  </picture>
+</p>
+
+Shorter is faster, and each test has its own scale. Against Rust written the usual safe way, Verdigris was faster in four of the seven tests, level in one and slower in two. Against Rust tuned by hand, partly with `unsafe`, it was level or slightly ahead in four of five, and 2.4 times slower at counting words.
+
+It is quick because the compiler sees every use of every field, and no program can observe where a field is kept. So fields that are used together are stored together, and fields that loops scan alone get an array of their own.
+
+<details>
+<summary>Method, memory and size of the source</summary>
+
+<br>
+
+Best of eleven runs, taken in turns, on a two-core Intel Xeon server at 2.1 GHz. rustc 1.97 (`opt-level=3`, `target-cpu=native`, one codegen unit) and gcc 13 (`-O3 -march=native`), standard library only. Size counts words and symbols in the source.
+
+<!-- results -->
+| | Verdigris | Safe Rust | Tuned Rust | Size, Verdigris / safe Rust |
+|---|---|---|---|---|
+| Move a million particles | 176 ms, 46 MB | 335 ms, 44 MB | 178 ms, 50 MB | 150 / 342 |
+| Build and walk trees | 152 ms, 36 MB | 765 ms, 66 MB | 158 ms, 18 MB | 148 / 235 |
+| Rank a million web pages | 1,454 ms, 97 MB | 1,826 ms, 179 MB | 1,469 ms, 110 MB | 230 / 376 |
+| A game world | 339 ms, 12 MB | 393 ms, 16 MB | 403 ms, 17 MB | 391 / 1,096 |
+| Count three million words | 77 ms, 52 MB | 66 ms, 21 MB | 32 ms, 21 MB | 154 / 263 |
+| Primes below 50 million | 240 ms, 49 MB | 231 ms, 50 MB | not written | 95 / 142 |
+| Orbits of five planets | 209 ms, 10 MB | 152 ms, 10 MB | not written | 476 / 801 |
+| All seven | | | | 1,644 / 3,255 |
+<!-- /results -->
+
+Verdigris loses at orbits because it follows links where Rust uses a small fixed array, and at words because it copies each word before looking it up. No tuned version was written for the last two tests.
+
+`python3 bench/measure.py` repeats the measurement.
+
+</details>
+
+## Run it on your computer
+
+You need [Node](https://nodejs.org) 20 or newer. With `gcc` on Linux, programs become fast native ones. Without it, they run as WebAssembly.
+
+```sh
+git clone https://github.com/ReverbDesigns/verdigris-lang
+cd verdigris-lang
+node bin/vg.js run examples/cities.vg
+node bin/vg.js build examples/maze.vg
+./maze
+node bin/vg.js effects examples/undo.vg
+```
+
+The last one shows what every function can touch. You never write this down, and the compiler checks its promises against it:
+
+```
+pay(Account, Account, int)
+  changes  Account.cents
+  adds     Payment
+```
+
+## How far to trust it
+
+This is version 0.1, a prototype. Please don't build anything important on it yet.
+
+What has been checked:
+
+<!-- checks -->
+* 66 test programs run four ways each, one of them as native code under memory detectors, and 50 more must be refused.
+* 10,000 random programs printed 1,372,079 lines, and all of them matched a separate model of the rules.
+* Every code block on this page is run by the tests.
+<!-- /checks -->
+
+That is good evidence, not a proof. Rust's rules have been studied for years, and these have not.
+
+What it can't do yet:
+
+* It has no modules, packages, files or network, and functions can't be stored in variables.
+* Deleting one row at a time from a very large table is slow, because each `commit` looks at every link that could point at it. Deleting many together is cheap.
+* Native programs have been tried only on 64-bit Linux.
+
+If you find a program that compiles and then crashes, that is a bug worth reporting.
+
+## Where the ideas come from
+
+Databases have kept references valid for decades. The closest relative is [Rune](https://github.com/google/rune), an unfinished experiment from Google that declares relations between classes the way a database declares foreign keys, destroys children along with their parent, and stores each field in an array of its own. The [Flecs](https://github.com/SanderMertens/flecs) game library cleans up links on delete. [Hylo](https://github.com/hylo-lang/hylo) builds on plain values, [Vale](https://vale.dev) checks old references as a program runs, and [Dex](https://github.com/google-research/dex-lang) keeps parallel loops safe through its types.
+
+A search turned up no language that adds the rest: one sweep that repairs every link wherever it is kept, a compiler that makes you look again afterwards, undo for a whole block, and a memory layout chosen from how the program uses its data. If you know of one, please open an issue.
+
+## Who made it
+
+Verdigris was created by [Reverb Designs](https://github.com/ReverbDesigns), with assistance from Claude Opus (Anthropic) and Astra (OpenAI).
+
+The Rust programs it is compared with were written for this project too, not by outside experts, so corrections to them are especially welcome.
+
+The name is the green layer that forms on copper and protects it. Rust eats iron.
+
+## License
+
+[MIT](LICENSE). Use it, change it and share it, as long as the license stays with it.

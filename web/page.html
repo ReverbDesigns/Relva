@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Verdigris language</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="A programming language in which nothing can point at something that is gone. Try it in your browser.">
+<meta property="og:title" content="Verdigris, a programming language"><meta property="og:description" content="Nothing can point at something that is gone. The whole compiler runs in your browser.">
+<meta property="og:type" content="website"><meta property="og:url" content="https://reverbdesigns.github.io/verdigris-lang/"><meta property="og:image" content="https://reverbdesigns.github.io/verdigris-lang/card.jpg"><meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600&family=Inconsolata:wght@400;600&family=Marcellus&display=swap">
+<style>
+/* Copper and the green layer that protects it: pond green leads, white supports, copper marks what matters. */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0b211e);--ink:light-dark(#0c2f2b,#e4f2ee);--soft:light-dark(#46655f,#a9c6c0);--line:light-dark(#cfe3dd,#24463f);--cop:light-dark(#b04f26,#f0935f);--deep:light-dark(#0c2f2b,#061714);--field:light-dark(#a9dacd,#144b43);--vg:light-dark(#c4602b,#e07a45);--rs:light-dark(#008a76,#12a28c);--rx:light-dark(#6f63b8,#8580d6);--mono:Inconsolata,ui-monospace,Menlo,Consolas,monospace}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}html{scroll-padding-top:16px;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 Figtree,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:Marcellus,Georgia,serif;font-weight:400;line-height:1.08;margin:0;text-wrap:balance}h2{font-size:clamp(32px,5vw,44px)}h3{font-size:18px;line-height:1.3;margin:0;font-weight:600}
+p{margin:14px 0 0;max-width:66ch}a{color:inherit}pre{margin:0}code,pre,textarea{font-family:var(--mono)}code{overflow-wrap:anywhere;font-size:1.04em}
+.band{padding-block:clamp(44px,7vw,84px);padding-inline:max(5vw,18px)}.band>*{max-width:1160px;margin-inline:auto}.scroll{overflow-x:auto;scrollbar-width:none}.ed,pre{scrollbar-color:#4f8076 transparent;scrollbar-width:thin}
+.deep{background:var(--deep);color:#e4f2ee;--soft:#a9c6c0;--line:#2a4f48}
+button{font:500 16px/1.2 Figtree,system-ui,sans-serif;min-height:44px;padding:10px 18px;border:0;border-radius:22px;background:#e07a45;color:#1d0d04;cursor:pointer}button.quiet{background:none;color:inherit;box-shadow:inset 0 0 0 1.5px currentColor}
+:focus-visible{outline:3px solid #ffc48f;outline-offset:2px}
+.c{color:#8fb8ae}.s{color:#ffd9a0}.k{color:#ff9f6b}.t{color:#7fe3cf}.n{color:#f6c56f}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.hero{position:relative;height:clamp(420px,74svh,640px);background:#17635b;color:#fff;overflow:hidden}
+.hero canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:pan-y;cursor:pointer}
+.hero::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(#052f2ad9,#052f2a73 30%,#052f2a00 50%,#052f2a00 60%,#052f2acc 84%,#052f2ae6)}
+.hero div{position:absolute;inset:0;z-index:1;pointer-events:none;padding:max(5vw,20px);display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;gap:16px}
+.hero h1{font-size:clamp(46px,9vw,76px)}.hero p{margin-top:10px;font-size:clamp(18px,2.4vw,22px);line-height:1.38;max-width:30ch}
+.hero footer{display:flex;flex-wrap:wrap;gap:14px 22px;align-items:center;font-size:15px;line-height:1.4}.hero footer span{flex:1 1 230px;max-width:44ch}.hero button{pointer-events:auto}
+nav{background:var(--deep);color:#e4f2ee;display:flex;gap:4px;padding-inline:max(5vw - 12px,6px)}nav a{flex:none;padding:13px 12px;text-decoration:none;font-size:15px}
+</style>
+<header class="hero">
+  <canvas id="pond" aria-label="A pond of copper and white koi, drawn by a Verdigris program"></canvas>
+  <div>
+    <section><h1>Verdigris</h1><p>A programming language in which nothing can point at something that is gone.</p></section>
+    <footer><span>This pond is a <!--LINES-->-line Verdigris program, compiled on your device just now. Touch the water to feed the koi.</span><button id="pondcode" type="button">Open its code</button></footer>
+  </div>
+</header>
+<nav class="scroll" aria-label="Sections"><a href="#idea">The idea</a><a href="#try">Try it</a><a href="#speed">Against Rust</a><a href="#tour">On one page</a><a href="#safety">What it catches</a><a href="#limits">Limits</a><a href="https://github.com/ReverbDesigns/verdigris-lang">Source code</a></nav>
+
+<style>
+.idea{display:grid;gap:28px clamp(28px,5vw,72px)}@media(min-width:860px){.idea{grid-template-columns:1fr 1fr;align-items:center}}
+.idea svg{display:block;width:100%;max-width:520px;margin:auto;background:var(--field);border-radius:20px;touch-action:manipulation}
+.idea svg text{font:600 15px Figtree,system-ui,sans-serif;fill:var(--ink);text-anchor:middle}.idea svg .km{font-weight:500;font-size:13px}
+.idea svg g[role=button]{cursor:pointer;transition:opacity .35s}.idea svg g.gone{opacity:0;pointer-events:none}.idea svg .tie{stroke:var(--cop);stroke-width:2.5;stroke-dasharray:3 5;stroke-linecap:round;transition:opacity .35s}
+.idea svg g{outline:none}.idea svg g:focus-visible circle,.idea svg g:focus-visible rect{stroke:var(--cop);stroke-width:4}
+#ran{background:var(--deep);color:#e4f2ee;border-radius:14px;padding:14px 16px;margin-top:16px;font-size:16px;line-height:1.45;min-height:76px;white-space:pre-wrap}
+#said{min-height:3.2em}#undo{margin-top:14px}
+</style>
+<section class="band" id="idea">
+  <div class="idea">
+    <div>
+      <h2>Delete anything, and every link to it is repaired</h2>
+      <p>Most memory bugs come from a pointer that outlives the thing it points at. C lets you follow it. Rust rules it out by limiting who may hold a reference, and that is why graphs, parent links and game worlds are hard work in Rust.</p>
+      <p>Verdigris has no memory addresses. Lasting data lives in tables, and a link names a row. The compiler knows every table, so it knows every link in the program, and a single <code>commit</code> repairs them all together.</p>
+      <p>There is one rule. A dead link empties the smallest optional or list entry that holds it. If there is none, the row goes too.</p>
+    </div>
+    <div>
+      <svg viewBox="0 0 360 300" id="net" aria-label="Cities joined by roads, and the people who live in them"></svg>
+      <pre id="ran" aria-live="polite">Tap a city, a road or a person to delete it.</pre>
+      <p id="said" aria-live="polite">A road needs both of its cities. A person may or may not have a home.</p>
+      <button id="undo" class="quiet" type="button">Put everything back</button>
+    </div>
+  </div>
+</section>
+
+<style>
+.chips{display:flex;gap:8px;margin-top:22px;padding-block:4px}.chips button{flex:none;background:#184a43;color:#e4f2ee}.chips button[aria-pressed=true]{background:#e07a45;color:#1d0d04}.chips button.no::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;border:2.5px solid #ffb48a;margin-right:8px;vertical-align:-1px}.chips button.no[aria-pressed=true]::before{border-color:#1d0d04}
+.bench{display:grid;gap:14px;margin-top:14px}@media(min-width:940px){.bench{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:22px}}
+.ed{overflow:auto;max-height:min(52svh,620px);background:light-dark(#071f1c,#0b2622);border-radius:16px;overscroll-behavior:auto}
+.ed>div{display:grid;position:relative;width:max-content;min-width:100%}.ed pre,.ed textarea{grid-area:1/1;margin:0;padding:16px;font:16px/23px var(--mono);white-space:pre;tab-size:2;border:0;letter-spacing:0}
+.ed pre{pointer-events:none;color:#dcefea;position:relative}.ed textarea{color:transparent;caret-color:#ffb37c;background:none;resize:none;overflow:hidden;width:100%;height:100%;outline-offset:-3px;border-radius:16px}.ed textarea::selection{background:#2f6f64}
+.ed i{position:absolute;left:0;right:0;height:23px;background:#8a3414aa;box-shadow:inset 4px 0 #ff9f6b}
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.tools span{font-size:15px;color:var(--soft);flex:1 1 150px}
+.shown{margin-top:12px}.shown canvas{display:block;width:100%;height:min(60svh,460px);border-radius:16px;touch-action:none;background:#000}
+#out{font-size:16px;line-height:1.42;white-space:pre-wrap;overflow-wrap:anywhere;max-height:420px;overflow:auto;padding:14px 16px;border-radius:16px;box-shadow:inset 0 0 0 1.5px #2a4f48}
+#err{border-radius:16px;background:#7a2f12;color:#fff;padding:16px;margin-bottom:12px}#err p{margin:6px 0 0}#err p:first-child{margin-top:0}#err pre{overflow-x:auto;margin-top:8px;padding:8px 10px;background:#0003;border-radius:8px}#err section+section{margin-top:16px;padding-top:14px;border-top:1px solid #fff4}
+[hidden]{display:none!important}details{margin-top:12px;border-radius:16px;box-shadow:inset 0 0 0 1.5px #2a4f48;padding:4px 16px}summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:500}summary::before{content:"+";font:600 20px/1 var(--mono);margin-right:10px;color:#ff9f6b}details[open] summary::before{content:"\2212"}
+#facts{padding-bottom:14px;font-size:15px;line-height:1.5}#facts p{margin-top:10px}#facts dl{margin:10px 0 0;display:grid;gap:10px}#facts dt{font:600 16px var(--mono);color:#7fe3cf;overflow-wrap:anywhere}#facts dd{margin:0;color:#c9ded8}#facts mark{display:inline-block;background:#184a43;color:#e4f2ee;border-radius:6px;padding:1px 8px;margin:3px 5px 0 0;font:15px var(--mono)}
+</style>
+<section class="band deep" id="try">
+  <h2>Try it</h2>
+  <p>The whole compiler runs inside this page. Change anything and press Run.</p>
+  <div class="chips scroll" id="chips" role="group" aria-label="Examples"></div>
+  <div class="bench">
+    <div class="ed" id="ed"><div><i id="bad" hidden></i><textarea id="src" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-label="Verdigris code"></textarea><pre id="hl" aria-hidden="true"></pre></div></div>
+    <div>
+      <div class="tools"><button id="run" type="button">Run</button><button id="reset" class="quiet" type="button">Start over</button><button id="copy" class="quiet" type="button">Copy</button><span id="note" role="status"></span></div>
+      <div class="shown"><div id="err" hidden></div><canvas id="cv" hidden aria-label="Drawing made by the program"></canvas><pre id="out" tabindex="0" aria-label="What the program printed" hidden></pre></div>
+      <details id="more"><summary>What the compiler worked out</summary><div id="facts"></div></details>
+    </div>
+  </div>
+</section>
+
+<style>
+.key{display:flex;flex-wrap:wrap;gap:6px 20px;margin-top:22px;font-size:15px}.key span::before,.bars i{background:var(--c)}.key span::before{content:"";display:inline-block;width:13px;height:13px;border-radius:3px;margin-right:8px;vertical-align:-1px}
+.bars{display:grid;gap:30px clamp(28px,5vw,64px);margin-top:26px}@media(min-width:760px){.bars{grid-template-columns:1fr 1fr}}
+.bars small{display:block;color:var(--soft);font-size:15px;margin-bottom:8px}.bars div{display:flex;align-items:center;gap:10px;height:22px;margin-top:2px}.bars i{height:18px;border-radius:0 4px 4px 0;flex:none}.bars b{font-weight:500;font-size:15px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.big{display:grid;gap:22px 40px;margin-top:44px;padding-top:26px;border-top:1.5px solid var(--line)}@media(min-width:680px){.big{grid-template-columns:repeat(3,1fr)}}.big strong{display:block;font:400 44px/1.05 Marcellus,Georgia,serif;color:var(--cop)}
+.fine{font-size:15px;color:var(--soft);margin-top:26px}
+</style>
+<section class="band" id="speed">
+  <h2>Against Rust: four wins, one draw, two losses</h2>
+  <p>That is against Rust written the usual safe way. Against Rust tuned by hand, partly with <code>unsafe</code>, Verdigris keeps up on linked data and moving particles, and loses the word count badly.</p>
+  <div class="key"><span style="--c:var(--vg)">Verdigris</span><span style="--c:var(--rs)">Rust, the usual safe way</span><span style="--c:var(--rx)">Rust, tuned by hand</span></div>
+  <div class="bars" id="bars"><!--BARS--></div>
+  <div class="big"><!--BIG--></div>
+  <p class="fine">Milliseconds, shorter is faster, and each test has its own scale. Best of eleven runs taken in turns on a two-core Intel Xeon server: rustc 1.97 and gcc 13, both with full optimisation for that processor, standard library only. Where there is no third bar, no hand-tuned version was written. The Rust programs were written for this project too, not by outside experts, so read this as a first result and not a verdict.</p>
+</section>
+
+<style>
+#tour{background:var(--field)}.cards{display:grid;gap:34px 28px;margin-top:30px}@media(min-width:760px){.cards{grid-template-columns:1fr 1fr}}@media(min-width:1180px){.cards{grid-template-columns:repeat(3,1fr)}}
+.cards article{display:flex;flex-direction:column}.cards p{margin-top:4px;flex:none}.cards pre{overflow-x:auto;background:var(--deep);color:#dcefea;font-size:15px;line-height:1.42;padding:14px 16px}.cards pre:first-of-type{border-radius:14px 14px 0 0;margin-top:12px;flex:1}.cards pre+pre{border-radius:0 0 14px 14px;background:light-dark(#fff,#0b211e);color:var(--ink)}.cards button{margin-top:10px;align-self:flex-start;color:var(--ink)}
+</style>
+<section class="band" id="tour">
+  <h2>The language on one page</h2>
+  <p>Each snippet is a whole program, with what it prints underneath.</p>
+  <div class="cards" id="cards"><!--TOUR--></div>
+</section>
+
+<style>
+.catch{width:100%;border-collapse:collapse;margin-top:24px}.catch td{padding:13px 0;border-top:1px solid var(--line);vertical-align:top;line-height:1.4}.catch td+td{padding-left:18px;width:44%;font-weight:600}.catch .stop{color:var(--soft)}.catch .free{color:var(--cop)}
+.two{display:grid;gap:44px clamp(28px,5vw,72px)}@media(min-width:860px){.two{grid-template-columns:1fr 1fr}}ul{margin:16px 0 0;padding-left:20px;max-width:66ch}li{margin-top:9px}li::marker{color:#ff9f6b}
+</style>
+<section class="band" id="safety">
+  <h2>What it catches, and when</h2>
+  <table class="catch"><tbody>
+    <tr><td>Using a row that a <code>commit</code> may have removed</td><td>Does not compile</td></tr>
+    <tr><td>Two processors changing the same data at once</td><td>Does not compile</td></tr>
+    <tr><td>Forgetting that a value can be missing</td><td>Does not compile</td></tr>
+    <tr><td>Forgetting a case in a <code>match</code></td><td>Does not compile</td></tr>
+    <tr><td>Reading memory that was freed, or freeing it twice</td><td>Cannot be written</td></tr>
+    <tr><td>An index outside a list, or dividing by zero</td><td class="stop">Stops and names the line</td></tr>
+    <tr><td>A whole number too large for its type</td><td class="stop">Wraps, or stops with <code>--checked</code>, like Rust’s two build modes</td></tr>
+    <tr><td>Rows you no longer need but never delete</td><td class="free">Not caught, they stay</td></tr>
+  </tbody></table>
+  <p><!--TESTS--></p>
+</section>
+
+<section class="band deep" id="limits">
+  <div class="two">
+    <div>
+      <h2>What it is not yet</h2>
+      <ul>
+        <li>It is a prototype, version 0.1. Nothing in it has been proven mathematically, while Rust’s rules have been studied for years.</li>
+        <li>There are no modules, packages or libraries, and no files or network. A program reads text, prints text and draws.</li>
+        <li>Functions cannot be stored in variables or passed around.</li>
+        <li>A <code>commit</code> looks at every link that could point at a deleted row. Deleting many rows at once is cheap. Deleting one row at a time from a very large table is not.</li>
+        <li>A table holds at most four billion rows.</li>
+        <li>Fast native programs have been tried only on 64-bit Linux. In this page, <code>par for</code> uses one processor.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>Where the ideas come from</h2>
+      <p>The parts have ancestors. Databases have kept references valid for decades. The closest relative is <a href="https://github.com/google/rune">Rune</a>, an unfinished Google experiment that declares relations between classes like database columns, deletes children along with their parent, and stores each field in an array of its own. The Flecs game library cleans up links when things are deleted. Hylo builds on plain values, Vale checks old references as a program runs, and Dex keeps parallel loops safe through its types.</p>
+      <p>A search turned up no language that adds the rest: one sweep that repairs every link wherever it is kept, even in lists and variables, a compiler that makes you look again afterwards, undo for a whole block, and a memory layout chosen from how the program uses its data.</p>
+      <p>The name is the green layer that forms on copper and protects it. Rust, by contrast, eats the iron.</p>
+      <p>Created by <a href="https://github.com/ReverbDesigns">Reverb Designs</a>, with assistance from Claude Opus (Anthropic) and Astra (OpenAI). Free to use under the MIT license.</p>
+    </div>
+  </div>
+</section>
+
+<script type="text/plain" id="runtime"><!--RUNTIME--></script>
+<script type="text/plain" id="worker"><!--WORKER--></script>
+<script><!--CORE--></script>
+<script><!--HIGHLIGHT--></script>
+<script>
+{
+const EXAMPLES = /*EXAMPLES*/[];
+const { compile, describeEffects, describeLayout, lineCol } = Verdigris, $ = id => document.getElementById(id);
+const RUNTIME = Uint8Array.from(atob($('runtime').textContent.trim()), c => c.charCodeAt(0));
+const WORKER = URL.createObjectURL(new Blob([$('worker').textContent], { type: 'text/javascript' }));
+const calm = matchMedia('(prefers-reduced-motion:reduce)').matches, draws = src => /\bdraw_\w|\bfn\s+frame\b/.test(src);
+const time = ms => ms < 1 ? 'under 1 ms' : ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`;
+
+// Runs a compiled program in a worker of its own, so a program that never ends cannot freeze the page.
+function Runner(canvas, on) {
+  const ctx = canvas?.getContext('2d'); let w = null, raf = 0, W = 0, H = 0, buf = null, busy = false, seen = true, sent = 0, clock = 0, down = false, until = 0, wake = 0, x = 0, y = 0, warm = 0;
+  const stop = () => { cancelAnimationFrame(raf); raf = 0; w?.terminate(); w = null; };
+  const send = step => { clock += step; busy = true; w.postMessage({ t: clock, x, y, down: down || performance.now() < until, buf }, buf ? [buf] : []); buf = null; };
+  const tick = now => { raf = requestAnimationFrame(tick); if (!w || busy || !seen || now - sent < 14 || (calm && now > wake)) return; send(Math.min(0.05, (now - sent) / 1000)); sent = now; };
+  const start = (c, picture, skip = 0) => {
+    stop(); busy = false; buf = null; clock = 0; sent = performance.now(); warm = skip;
+    if (picture) { const r = canvas.getBoundingClientRect(), k = Math.min(devicePixelRatio || 1, 2), s = k * Math.min(1, Math.sqrt(9e5 / (r.width * r.height * k * k || 1))); W = canvas.width = Math.max(1, Math.round(r.width * s)); H = canvas.height = Math.max(1, Math.round(r.height * s)); }
+    const me = w = new Worker(WORKER);
+    me.onerror = e => { if (w === me) { stop(); on.stopped('this browser would not run it' + (e.message ? ': ' + e.message : ''), 0); } };
+    me.onmessage = ({ data: m }) => {
+      if (w !== me) return;
+      if (m.out !== undefined) on.out(m.out);
+      else if (m.px) { busy = false; buf = m.px; if (warm > 0) { warm--; return send(1 / 60); } ctx.putImageData(new ImageData(new Uint8ClampedArray(m.px), W, H), 0, 0); }
+      else if (m.stop !== undefined) { stop(); on.stopped(m.stop, m.line); }
+      else { on.done(m.ms, m.frames); if (m.frames) { send(0); raf = requestAnimationFrame(tick); } else if (picture) me.postMessage({ still: true }); else stop(); }
+    };
+    me.postMessage({ rt: RUNTIME, bytes: c.bytes, data: c.data, w: picture ? W : 0, h: H });
+  };
+  if (canvas) {
+    const at = e => { const r = canvas.getBoundingClientRect(); x = (e.clientX - r.left) * W / r.width; y = (e.clientY - r.top) * H / r.height; };
+    canvas.addEventListener('pointerdown', e => { at(e); down = true; until = performance.now() + 220; wake = performance.now() + 9000; });
+    canvas.addEventListener('pointermove', e => { if (down) { at(e); wake = performance.now() + 9000; } });
+    for (const t of ['pointerup', 'pointercancel', 'pointerleave']) canvas.addEventListener(t, () => { down = false; });
+    const io = new IntersectionObserver(es => { seen = es[es.length - 1].isIntersecting; }); io.observe(canvas);
+  }
+  return { start, stop, get running() { return !!w; } };
+}
+
+// The pond at the top.
+const pond = Runner($('pond'), { out() {}, done() {}, stopped: m => console.error('The pond stopped: ' + m) }), koi = EXAMPLES.find(e => e.id === 'koi').src;
+const fill = () => { const c = compile(koi); if (c.ok) pond.start(c, true, calm ? 60 : 2); };
+fill();
+{ let width = innerWidth, later = 0; addEventListener('resize', () => { if (innerWidth === width) return; width = innerWidth; clearTimeout(later); later = setTimeout(fill, 300); }); }
+
+// The diagram: every tap writes one more line of a real program, runs it, and shows what is left.
+const CITY = { Trondheim: [246, 48], Oslo: [262, 196], Voss: [138, 138], Bergen: [58, 214] }, ROAD = [['Trondheim', 'Oslo', 494], ['Oslo', 'Voss', 360], ['Voss', 'Bergen', 100], ['Bergen', 'Oslo', 463]], PERSON = { Per: ['Trondheim', 128, 48], Ada: ['Oslo', 316, 262], Liv: ['Bergen', 62, 274] };
+let done = [], before = '';
+const at = (n, x, y, body) => `<g role="button" tabindex="0" data-do="${n}" aria-label="Delete ${n}" transform="translate(${x} ${y})">${body}</g>`;
+$('net').innerHTML = Object.entries(PERSON).map(([p, [c, x, y]]) => `<line class="tie" data-tie="${p}" x1="${x}" y1="${y}" x2="${CITY[c][0]}" y2="${CITY[c][1]}"/>`).join('')
+  + ROAD.map(([a, b, km]) => { const [x1, y1] = CITY[a], [x2, y2] = CITY[b], x = (x1 + x2) / 2, y = (y1 + y2) / 2; return at(`Road ${km}`, x, y, `<line x1="${x1 - x}" y1="${y1 - y}" x2="${x2 - x}" y2="${y2 - y}" stroke="transparent" stroke-width="26"/><line x1="${x1 - x}" y1="${y1 - y}" x2="${x2 - x}" y2="${y2 - y}" stroke="var(--ink)" stroke-width="5" stroke-linecap="round"/><rect x="-28" y="-13" width="56" height="26" rx="13" fill="var(--bg)"/><text class="km" y="4.5">${km} km</text>`); }).join('')
+  + Object.entries(CITY).map(([c, [x, y]]) => at(`City ${c}`, x, y, `<rect x="${-c.length * 4.6 - 15}" y="-19" width="${c.length * 9.2 + 30}" height="38" rx="19" fill="var(--ink)"/><text y="5" style="fill:var(--bg)">${c}</text>`)).join('')
+  + Object.entries(PERSON).map(([p, [, x, y]]) => at(`Person ${p}`, x, y, `<circle r="21" fill="var(--vg)"/><text y="5" style="fill:#1d0d04">${p}</text>`)).join('');
+const undone = ([kind, n]) => kind === 'Road' ? `delete r for r in Road where r.km == ${n}` : `delete ${kind}["${n}"]!`;
+const story = () => `table City { name: text key }
+table Road { from: City, to: City, km: int }
+table Person { name: text key, home: City? }
+${Object.keys(CITY).map(c => `new City("${c}")`).join('\n')}
+${ROAD.map(([a, b, km]) => `new Road(City["${a}"]!, City["${b}"]!, ${km})`).join('\n')}
+${Object.entries(PERSON).map(([p, [c]]) => `new Person("${p}", home: City["${c}"])`).join('\n')}
+${done.map(d => undone(d) + '\ncommit').join('\n')}
+for c in City { print("City {c.name}") }
+for r in Road { print("Road {r.km}") }
+for p in Person { print("Person {p.name}"); if p.home != none { print("Tie {p.name}") } }`;
+let heard = '';
+const teller = Runner(null, { out: s => { heard += s; }, stopped: m => { $('said').textContent = m; }, done() {
+  const left = new Set(heard.trim().split('\n')), was = new Set(before.trim().split('\n')), lost = before ? [...was].filter(l => !left.has(l)) : [];
+  document.querySelectorAll('#net [data-do]').forEach(g => { const gone = !left.has(g.dataset.do); g.classList.toggle('gone', gone); g.tabIndex = gone ? -1 : 0; });
+  document.querySelectorAll('#net [data-tie]').forEach(l => { l.style.opacity = left.has('Tie ' + l.dataset.tie) ? 1 : 0; });
+  before = heard; if (!done.length) return;
+  const [kind, n] = done[done.length - 1], roads = lost.filter(l => /^Road/.test(l)).length, ties = lost.filter(l => /^Tie/.test(l)).map(l => l.slice(4)).filter(p => left.has('Person ' + p));
+  $('said').textContent = kind === 'City' ? `${n} is gone.${roads ? ` So ${roads > 1 ? 'are' : 'is'} ${['no', 'one', 'two', 'three', 'four'][roads]} road${roads > 1 ? 's' : ''}, because a road needs both cities.` : ''}${ties.length ? ` ${ties.join(' and ')} stays, without a home.` : ''}` : kind === 'Road' ? `That road is gone. Both cities stay, since they never depended on it.` : `${n} is gone. Nothing else depended on ${n}.`;
+} });
+const tell = () => { heard = ''; const c = compile(story()); if (c.ok) teller.start(c, false); };
+const strike = g => { if (g.classList.contains('gone')) return; g.blur(); done.push(g.dataset.do.split(' ')); $('ran').innerHTML = highlight(undone(done[done.length - 1]) + '\ncommit'); tell(); };
+$('net').addEventListener('click', e => { const g = e.target.closest('[data-do]'); if (g) strike(g); });
+$('net').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { const g = e.target.closest('[data-do]'); if (g) { e.preventDefault(); strike(g); } } });
+$('undo').addEventListener('click', () => { done = []; before = ''; $('ran').textContent = 'Tap a city, a road or a person to delete it.'; $('said').textContent = 'A road needs both of its cities. A person may or may not have a home.'; tell(); });
+tell();
+
+// The playground.
+const KEEP = 'verdigris-1', src = $('src'); let S = { cur: 'cities', code: {} }, printed = '', waiting = 0;
+const example = () => EXAMPLES.find(e => e.id === S.cur) || EXAMPLES[0], save = () => { try { localStorage.setItem(KEEP, JSON.stringify(S)); } catch {} };
+const paint = () => { $('hl').innerHTML = highlight(src.value) + '\n'; };
+const mark = line => { $('bad').hidden = !line; if (line) $('bad').style.top = `${16 + (line - 1) * 23}px`; };
+const where = pos => pos === undefined ? 0 : lineCol(src.value, pos).line;
+const say = s => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>');
+const complain = (title, es) => { $('err').hidden = false; $('err').innerHTML = `<p><b>${title}</b></p>` + es.slice(0, 4).map(e => `<section><p>${e.line ? `Line ${e.line}: ` : ''}${say(e.msg)}</p>${e.line ? `<pre>${esc(src.value.split('\n')[e.line - 1]?.trim() || '')}</pre>` : ''}${e.hint ? `<p>Try this: ${say(e.hint)}</p>` : ''}</section>`).join(''); mark(es[0]?.line); };
+const facts = c => {
+  const join = a => a.map(x => `<mark>${esc(x)}</mark>`).join('');
+  $('facts').innerHTML = `<p>For every function, what it can touch. You never write this down, and a promise such as <code>pure fn</code> is checked against it.</p><dl>` + describeEffects(c.ck).map(e => `<div><dt>${esc(e.name === 'program' ? 'the main program' : `${e.name}(${e.sig})`)}</dt><dd>${e.pure ? 'Touches nothing. The same input always gives the same answer.' : [e.reads.length && `Reads ${join(e.reads)}`, e.writes.length && `Changes ${join(e.writes)}`, e.adds.length && `Adds rows to ${join(e.adds)}`, e.deletes.length && `Deletes from ${join(e.deletes)}`, e.commits && 'Commits.', e.prints && 'Prints or draws.', e.random && 'Uses random numbers.'].filter(Boolean).join('<br>') || 'Only its own variables.'}</dd></div>`).join('') + `</dl>`
+    + (c.prog.stores.length ? `<p>How it laid the tables out in memory. Fields in one box sit side by side, because the program reads them together.</p><dl>` + describeLayout(c.prog).map(t => `<div><dt>${esc(t.table)}</dt><dd>${join(t.groups.map(g => g.join('  ')))}</dd></div>`).join('') + '</dl>' : '') + `<p>Compiled to ${c.bytes.length.toLocaleString('en-US')} bytes of WebAssembly.</p>`;
+};
+const player = Runner($('cv'), {
+  out: s => { printed += s; clearTimeout(waiting); waiting = setTimeout(show, 16); },
+  done: (ms, frames) => { show(); $('note').textContent = frames ? 'Running. Touch the picture.' : `${speed}, ran in ${time(ms)}.`; if (!frames) idle(); },
+  stopped: (m, line) => { show(); idle(); $('note').textContent = 'Stopped.'; complain('The program stopped', [{ msg: m, line }]); },
+});
+let speed = '';
+const show = () => { $('out').hidden = !printed; $('out').textContent = printed; };
+const idle = () => { $('run').textContent = 'Run'; };
+const go = () => {
+  player.stop(); clearTimeout(waiting); printed = ''; $('err').hidden = true; mark(0); show(); const text = src.value, t = performance.now(); let c;
+  try { c = compile(text); } catch (e) { $('cv').hidden = true; $('more').hidden = true; idle(); $('note').textContent = ''; return complain('The compiler itself broke. That is a bug in Verdigris, not in your program.', [{ msg: e.message }]); }
+  speed = `Compiled in ${time(performance.now() - t)}`; $('more').hidden = !c.ok;
+  if (!c.ok) { $('cv').hidden = true; idle(); $('note').textContent = ''; return complain('The compiler refused this', c.errors.map(e => ({ msg: e.message, hint: e.hint, line: where(e.pos) }))); }
+  facts(c); const picture = draws(text); $('cv').hidden = !picture; $('run').textContent = 'Stop'; $('note').textContent = 'Running.'; player.start(c, picture);
+};
+const chips = () => { $('chips').innerHTML = EXAMPLES.map(e => `<button type="button" data-id="${e.id}" class="${e.no ? 'no' : ''}" aria-pressed="${e.id === S.cur}">${esc(e.name)}</button>`).join(''); };
+const pick = (id, text) => { S.cur = id; src.value = text ?? S.code[id] ?? example().src; if (text !== undefined) S.code[id] = text; save(); chips(); paint(); $('ed').scrollTo(0, 0); go(); };
+$('chips').addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (b) pick(b.dataset.id); });
+$('run').addEventListener('click', () => { if (player.running) { player.stop(); idle(); $('note').textContent = 'Stopped.'; } else go(); });
+$('reset').addEventListener('click', () => { delete S.code[S.cur]; pick(S.cur); });
+$('copy').addEventListener('click', () => { navigator.clipboard.writeText(src.value).then(() => { $('note').textContent = 'Copied.'; }, () => { src.select(); $('note').textContent = 'Selected. Copy it from here.'; }); });
+$('pondcode').addEventListener('click', () => { pick('koi'); $('try').scrollIntoView({ behavior: calm ? 'auto' : 'smooth' }); });
+src.addEventListener('input', () => { S.code[S.cur] = src.value; paint(); mark(0); save(); });
+src.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); go(); }
+  else if (e.key === 'Tab' && !e.shiftKey && !e.altKey && !e.ctrlKey) { e.preventDefault(); src.setRangeText('  ', src.selectionStart, src.selectionEnd, 'end'); src.dispatchEvent(new Event('input')); }
+  else if (e.key === 'Escape') src.blur();
+});
+$('cards').addEventListener('click', e => { const b = e.target.closest('[data-n]'); if (b) { const p = b.closest('article').querySelector('pre'); pick('guide', p.textContent); $('try').scrollIntoView({ behavior: calm ? 'auto' : 'smooth' }); } });
+const begin = kept => { try { S = { ...S, ...JSON.parse(localStorage.getItem(KEEP) || '{}') }; } catch {} if (kept?.cur) S = kept; if (!EXAMPLES.some(e => e.id === S.cur)) S.cur = 'cities'; pick(S.cur); };
+begin();
+}
+</script>
+</body>
+</html>

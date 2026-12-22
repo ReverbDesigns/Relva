@@ -1,0 +1,15 @@
+// Verdigris: runs a compiled program next to the shared runtime, in a browser or in Node.
+export class Stop extends Error {}
+const WHY = { 1: (a, b) => `index ${a} is outside a list of length ${b}`, 2: () => '`!` was used on `none`', 3: () => 'division by zero', 5: () => 'this assert is false', 6: () => 'a row with this key already exists', 7: () => 'the number got too big for its type', 8: () => 'out of memory', 9: a => `a size or count of ${a} is not possible` };
+export function instantiate(rtModule, bytes, data, { write, input = '', clock = () => performance.now() / 1000 }) {
+  let rt; const dec = new TextDecoder(), inp = new TextEncoder().encode(input), mem = () => new Uint8Array(rt.exports.memory.buffer);
+  rt = new WebAssembly.Instance(rtModule, { host: {
+    write: (p, n) => write(dec.decode(mem().slice(p, p + n), { stream: true })), clock, input_len: () => inp.length, input_read: p => { mem().set(inp, p); },
+    trap: (code, line, a, b) => { const e = new Stop(code === 4 ? dec.decode(mem().slice(Number(a) + 8, Number(a) + 8 + Number(b))) : WHY[code] ? WHY[code](a, b) : 'stopped'); e.line = line; throw e; },
+  } });
+  const x = rt.exports, db = data.length ? x.rt_alloc(BigInt(data.length)) : 0; if (data.length) mem().set(data, db); const live0 = data.length ? 1 : 0;
+  const math = { m_sin: Math.sin, m_cos: Math.cos, m_tan: Math.tan, m_exp: Math.exp, m_log: Math.log, m_pow: Math.pow, m_atan2: Math.atan2 };
+  const prog = new WebAssembly.Instance(new WebAssembly.Module(bytes), { rt: x, math, env: { db } });
+  const run = f => { try { return f(); } catch (e) { if (e instanceof Stop) throw e; if (e instanceof RangeError || /stack|recursion/i.test(e.message)) throw Object.assign(new Stop('too much recursion: a function kept calling itself'), { line: 0 }); throw e; } finally { x.rt_flush(); } };
+  return { main: () => run(() => prog.exports.main()), frame: prog.exports.frame && (t => run(() => prog.exports.frame(t))), fini: prog.exports.fini && (() => { prog.exports.fini(); return Number(x.rt_blocks()) - live0; }), screen: (w, h) => x.rt_screen(w, h), pixels: (p, w, h) => new Uint8ClampedArray(x.memory.buffer, p, w * h * 4), touch: (a, b, d) => x.rt_touch(a, b, d ? 1 : 0), memory: () => x.memory.buffer.byteLength };
+}

@@ -1,0 +1,9 @@
+// Build a binary tree of 2,097,151 nodes, walk it, throw it away. Ten times.
+table Node { left: Node?, right: Node? }
+fn build(depth: int) -> Node { if depth == 0 { return new Node() }; return new Node(build(depth - 1), build(depth - 1)) }
+fn size(n: Node) -> int { var c = 1; if let l = n.left { c += size(l) }; if let r = n.right { c += size(r) }; return c }
+let t0 = clock()
+var total = 0
+for i in 0..10 { total += size(build(20)); clear Node; commit }
+print(total)
+print("time {(clock() - t0) * 1000:.1} ms")

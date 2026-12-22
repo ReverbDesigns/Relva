@@ -1,0 +1,26 @@
+// Runs every case three ways (optimized native, native under memory detectors, WebAssembly) and compares with the expected output.
+import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import { spawn } from 'node:child_process'; import { fileURLToPath } from 'node:url';
+import { compile, formatError } from '../src/verdigris.js'; import { instantiate, Stop } from '../src/host.js';
+const here = path.dirname(fileURLToPath(import.meta.url)), root = path.join(here, '..'), rt = new WebAssembly.Module(fs.readFileSync(path.join(root, 'runtime/rt.wasm'))), rtc = path.join(root, 'runtime/rt.c'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vgt-'));
+const only = process.argv.slice(2).find(a => !a.startsWith('-')), quick = process.argv.includes('--quick');
+const cases = []; for (const f of fs.readdirSync(here).filter(f => f.endsWith('.txt')).sort()) for (const c of fs.readFileSync(path.join(here, f), 'utf8').split(/^=== /m).slice(1)) { const [name, ...body] = c.split('\n'), t = body.join('\n').trimEnd(); cases.push({ name: name.trim(), src: t.split('\n').filter(l => !/^\/\/[>!x]/.test(l)).join('\n') + '\n', out: t.split('\n').filter(l => l.startsWith('//>')).map(l => l.slice(4)).join('\n'), err: t.split('\n').filter(l => l.startsWith('//!')).map(l => l.slice(4)), stop: t.split('\n').filter(l => l.startsWith('//x')).map(l => l.slice(4))[0] }); }
+const sh = (c, a, o = {}) => new Promise(r => { const p = spawn(c, a, o); let out = '', err = ''; p.stdout.on('data', d => out += d); p.stderr.on('data', d => err += d); p.on('close', (code, sig) => r({ out, err, code: sig || code })); });
+let pass = 0, fail = 0, n = 0; const bad = (c, how, msg) => { fail++; console.log(`FAIL ${c.name} [${how}]\n${msg}\n`); };
+async function one(c, i) {
+  if (c.err.length) { const r = compile(c.src); if (r.ok) return bad(c, 'reject', 'was accepted, should say: ' + c.err[0]); const m = r.errors.map(e => formatError(c.src, e)).join('\n'), miss = c.err.find(e => !m.includes(e)); return miss ? bad(c, 'reject', `wanted "${miss}", got:\n${m}`) : void pass++; }
+  let ok = true; const judge = (how, out, stop) => { if (out.trimEnd() !== c.out) { ok = false; bad(c, how, `--- wanted\n${c.out}\n--- got\n${out.trimEnd()}${stop ? '\n(' + stop + ')' : ''}`); } else if (!!stop !== !!c.stop || (c.stop && !stop.includes(c.stop))) { ok = false; bad(c, how, `wanted stop "${c.stop}", got "${stop}"`); } };
+  for (const checked of [false, true]) {
+    const r = compile(c.src, { checked, leaks: true }); if (!r.ok) return bad(c, 'compile', r.errors.map(e => formatError(c.src, e)).join('\n')); let o = '', st = '', leak = 0;
+    try { const p = instantiate(rt, r.bytes, r.data, { write: s => { o += s; }, clock: () => 0 }); try { p.main(); leak = p.fini(); } catch (e) { if (!(e instanceof Stop)) throw e; st = `line ${e.line}: ${e.message}`; } } catch (e) { ok = false; bad(c, 'wasm', e.stack.split('\n').slice(0, 4).join('\n')); break; }
+    judge('wasm' + (checked ? ' checked' : ''), o, st); if (leak) { ok = false; bad(c, 'wasm', `leaks ${leak} blocks`); }
+  }
+  for (const par of quick ? [true] : [false, true]) {
+    const r = compile(c.src, { target: 'c', leaks: par, checked: par, runtime: rtc }), f = path.join(tmp, `t${i}${par ? 'p' : ''}`); fs.writeFileSync(f + '.c', r.c);
+    const g = await sh('gcc', [...(par ? ['-O1', '-g', '-DVG_ASAN', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-fno-sanitize=alignment'] : ['-O3', '-march=native', '-fopenmp', '-fstack-clash-protection']), '-w', '-fwrapv', '-fno-math-errno', '-o', f, f + '.c', '-lm']); if (g.code) { ok = false; bad(c, 'gcc', g.err.slice(0, 1500)); continue; }
+    const x = await sh(f, []); if (x.code !== 0 && x.code !== 101) { ok = false; bad(c, par ? 'detectors' : 'native', `exit ${x.code}\n${x.out.slice(0, 500)}\n${x.err.slice(0, 1800)}`); continue; } judge(par ? 'detectors' : 'native', x.out, x.code === 101 ? x.err.trim() : '');
+  }
+  if (ok) pass++;
+}
+const q = cases.map((c, i) => [c, i]).filter(([c]) => !only || c.name.includes(only)); n = q.length;
+await Promise.all([0, 1].map(async () => { while (q.length) { const [c, i] = q.shift(); try { await one(c, i); } catch (e) { bad(c, 'crash', e.stack.split('\n').slice(0, 5).join('\n')); } } })); fs.rmSync(tmp, { recursive: true });
+console.log(`${pass} of ${n} cases pass`); process.exit(fail ? 1 : 0);

@@ -1,0 +1,957 @@
+// Verdigris: names, types, and the safety rules.  Syntax tree -> typed tree ("HIR").
+//   HIR expressions have {h, t}; statements have {s}; patterns have {p}; loops sources have {gen}.
+import { VgError } from './syntax.js';
+import { Types, INT, I32, BYTE, FLOAT, F32, BOOL, TEXT, UNIT, NEVER, NONE, BASE, isInt, isFloat, isNum, tstr } from './types.js';
+
+const upper = s => /^[A-Z]/.test(s);
+// properties of typed nodes that point at declarations, not at child nodes
+export const LINKS = new Set(['t', 'v', 'iv', 'vt', 'fn', 'table', 'f', 'vr', 'roots', 'r', 'et', 'pos']);
+export const AGGS = new Set(['sum', 'count', 'min', 'max', 'any', 'all', 'first', 'argmin', 'argmax']);
+const MATH1 = new Set(['sqrt', 'floor', 'ceil', 'round', 'sin', 'cos', 'tan', 'exp', 'ln', 'abs']);
+const TEXTFN = { lower: [], upper: [], trim: [], contains: [TEXT], starts_with: [TEXT], ends_with: [TEXT], find: [TEXT], split: [TEXT], lines: [], words: [],
+  chars: [], replace: [TEXT, TEXT], repeat: [INT], to_int: [], to_float: [] };
+const LISTMUT = { push: 1, pop: 0, insert: 2, remove: 1, clear: 0, extend: 1, reverse: 0, sort: 0, swap: 2 };
+const DRAW = { draw_clear: [INT], draw_fade: [FLOAT], draw_dot: [FLOAT, FLOAT, INT], draw_circle: [FLOAT, FLOAT, FLOAT, INT], draw_glow: [FLOAT, FLOAT, FLOAT, INT, FLOAT], draw_ring: [FLOAT, FLOAT, FLOAT, INT, FLOAT], draw_line: [FLOAT, FLOAT, FLOAT, FLOAT, INT],
+  screen_w: [], screen_h: [], touch_x: [], touch_y: [], touching: [] };
+export const BUILTINS = new Set(['print', 'len', 'clamp', 'pow', 'atan2', 'dot', 'rand', 'rand_int', 'seed', 'fail', 'assert', 'clock', 'input', 'join', 'last', 'doomed',
+  ...AGGS, ...MATH1, ...Object.keys(TEXTFN), ...Object.keys(LISTMUT), ...Object.keys(DRAW), ...Object.keys(BASE)]);
+
+function near(name, options) {
+  let best = null, bd = 3; if (name.length < 3) return null;
+  for (const o of options) {
+    const d = dist(name.toLowerCase(), o.toLowerCase()); if (d < bd && d < Math.max(name.length, 2)) { bd = d; best = o; }
+  }
+  return best;
+}
+function dist(a, b) {
+  const m = [...Array(b.length + 1).keys()];
+  for (let i = 1; i <= a.length; i++) { let p = i - 1; m[0] = i; for (let j = 1; j <= b.length; j++) { const q = m[j]; m[j] = Math.min(m[j] + 1, m[j - 1] + 1, p + (a[i - 1] === b[j - 1] ? 0 : 1)); p = q; } }
+  return m[b.length];
+}
+
+export class Checker {
+  constructor(ast) {
+    this.ast = ast; this.ty = new Types(); this.types = new Map(); this.tables = []; this.structs = []; this.enums = [];
+    this.variants = new Map(); this.fns = new Map(); this.consts = new Map(); this.insts = new Map(); this.errors = []; this.varId = 0; this.fieldId = 0;
+    this.notes = [];
+  }
+  err(msg, pos, hint) { throw new VgError(msg, pos, hint); }
+  guard(f) { try { return f(); } catch (e) { if (!(e instanceof VgError)) throw e; this.errors.push(e); return null; } }
+
+  run() {
+    const A = this.ast.items;
+    for (const d of A) this.guard(() => {
+      if (d.k === 'Const') { if (this.consts.has(d.name)) this.err(`\`${d.name}\` is defined twice`, d.pos); this.consts.set(d.name, d); return; }
+      if (d.k === 'Fn') {
+        if (this.fns.has(d.name)) this.err(`function \`${d.name}\` is defined twice`, d.pos);
+        if (BUILTINS.has(d.name)) this.err(`\`${d.name}\` is built in`, d.pos, 'pick another name');
+        this.fns.set(d.name, d); return;
+      }
+      if (this.types.has(d.name) || BASE[d.name]) this.err(`\`${d.name}\` is defined twice`, d.pos);
+      const o = { k: d.k.toLowerCase(), name: d.name, pos: d.pos, ast: d, fields: [], variants: [], keys: [] };
+      this.types.set(d.name, o); ({ table: this.tables, struct: this.structs, enum: this.enums })[o.k].push(o); o.id = this.tables.length - 1;
+      if (o.k === 'enum') for (const v of d.variants) {
+        if (o.variants.some(x => x.name === v.name)) this.err(`variant \`${v.name}\` is listed twice`, v.pos);
+        const vv = { name: v.name, en: o, tag: o.variants.length, ast: v, fields: [] }; o.variants.push(vv);
+        if (!this.variants.has(v.name)) this.variants.set(v.name, []); this.variants.get(v.name).push(vv);
+      }
+    });
+    if (this.errors.length) return this;
+    for (const o of this.types.values()) this.guard(() => this.fields(o));
+    for (const o of this.tables) for (const f of o.fields) if (f.back) this.guard(() => this.back(o, f));
+    if (this.errors.length) return this;
+    for (const o of [...this.structs, ...this.enums]) this.guard(() => {
+      try { this.ty.leaves(o.k === 'struct' ? this.ty.struct(o) : this.ty.enum(o)); }
+      catch (e) { if (!e.recursive) throw e; this.err(`\`${o.name}\` contains itself, so it would be infinitely large`, o.pos, 'make it a `table`: rows can link to each other freely'); }
+    });
+    if (this.errors.length) return this;
+    this.findCommits();
+    for (const o of this.tables) for (const f of o.fields) if (f.ast.def) this.guard(() => { this.enter({ name: 'default', params: [] }); f.def = this.fit(this.ex(f.ast.def, f.t), f.t, f.ast.def.pos); this.leave(); });
+    for (const o of this.structs) for (const f of o.fields) if (f.ast.def) this.guard(() => { this.enter({ name: 'default', params: [] }); f.def = this.fit(this.ex(f.ast.def, f.t), f.t, f.ast.def.pos); this.leave(); });
+    for (const d of this.fns.values()) if (d.params.every(p => p.type)) this.guard(() => this.instance(d, d.params.map(p => this.type(p.type)), d.pos));
+    // the program is either top-level statements or `fn main()`
+    const top = this.ast.top, mainFn = this.fns.get('main');
+    if (top.length && mainFn) this.guard(() => this.err('use either top-level statements or `fn main()`, not both', top[0].pos));
+    else if (mainFn) { if (mainFn.params.length) this.guard(() => this.err('`main` takes no parameters', mainFn.pos)); else this.main = [...this.insts.values()].find(i => i.decl === mainFn); }
+    else this.guard(() => { this.main = this.instance({ k: 'Fn', name: 'main', params: [], ret: null, body: top, pos: 0, top: true }, [], 0); });
+    this.frame = [...this.insts.values()].find(i => i.name === 'frame');
+    if (this.frame && (this.frame.params.length !== 1 || this.frame.params[0].t !== FLOAT)) this.guard(() => this.err('`frame` should look like `fn frame(t: float)`', this.frame.decl.pos));
+    if (!this.errors.length) { this.effects(); this.contracts(); }
+    return this;
+  }
+
+  // ---- declarations
+  type(a) {
+    if (a.k === 'TList') return this.ty.list(this.type(a.of));
+    if (a.k === 'TOpt') return this.ty.opt(this.type(a.of));
+    if (BASE[a.n]) return BASE[a.n];
+    const d = this.types.get(a.n);
+    if (!d) { const g = near(a.n, [...Object.keys(BASE), ...this.types.keys()]); this.err(`there is no type called \`${a.n}\``, a.pos, ({ f64: '`float`', i64: '`int`', String: '`text`', str: '`text`', string: '`text`', u8: '`byte`', double: '`float`', number: '`int` or `float`' })[a.n] || (g && `did you mean \`${g}\`?`)); }
+    return d.k === 'table' ? this.ty.link(d) : d.k === 'struct' ? this.ty.struct(d) : this.ty.enum(d);
+  }
+  fields(o) {
+    const add = (list, f, owner) => {
+      if (list.some(x => x.name === f.name)) this.err(`field \`${f.name}\` is listed twice`, f.pos);
+      const g = { name: f.name, owner, ast: f, pos: f.pos, id: this.fieldId++, i: list.length }; list.push(g);
+      if (f.back) { g.back = f.back; return; }
+      g.t = this.type(f.type); g.key = !!f.key; if (g.key) { o.keys.push(g); if (!this.keyable(g.t)) this.err(`\`${tstr(g.t)}\` can't be a key`, f.pos, 'keys are whole numbers, text, bools, links, or structs and enums made of those'); }
+    };
+    if (o.k === 'enum') for (const v of o.variants) for (const f of v.ast.fields) add(v.fields, f, o);
+    else for (const f of o.ast.fields) add(o.fields, f, o);
+  }
+  keyable(t) { return isInt(t) || t === TEXT || t === BOOL || t.k === 'link' || (t.k === 'opt' && this.keyable(t.of)) || (t.k === 'struct' && t.d.ast.fields.every(f => this.keyable(this.type(f.type)))) || (t.k === 'enum' && t.d.ast.variants.every(v => v.fields.every(f => this.keyable(this.type(f.type))))); }
+  back(o, f) {
+    const t = this.types.get(f.back.table), pos = f.back.pos;
+    if (!t || t.k !== 'table') this.err(`there is no table called \`${f.back.table}\``, pos);
+    const l = t.fields.find(x => x.name === f.back.field);
+    if (!l || l.back) this.err(`table \`${t.name}\` has no field \`${f.back.field}\``, pos);
+    const lt = l.t.k === 'opt' ? l.t.of : l.t;
+    if (lt.k !== 'link' || lt.table !== o) this.err(`\`${t.name}.${l.name}\` does not point at \`${o.name}\``, pos, `\`back\` lists the rows whose link points here, so \`${t.name}.${l.name}\` must have type \`${o.name}\` or \`${o.name}?\``);
+    if (l.chain) this.err(`\`${t.name}.${l.name}\` already has a \`back\` field: \`${o.name}.${l.chain.name}\``, pos);
+    f.link = l; l.chain = f; f.t = { k: 'back', key: `back ${t.name}.${l.name}`, name: `the rows of ${t.name} linked by \`${l.name}\``, f, table: t };
+  }
+  // Which functions can reach a `commit`?  Decided by name, before types are known.
+  findCommits() {
+    const direct = new Map(), calls = new Map();
+    const scan = (x, c) => {
+      if (Array.isArray(x)) return x.forEach(y => scan(y, c));
+      if (!x || typeof x !== 'object') return;
+      if (x.k === 'Commit') c.commit = true;
+      if (x.k === 'Call') c.calls.add(x.f.n);
+      for (const k in x) if (k !== 'pos') scan(x[k], c);
+    };
+    for (const d of this.fns.values()) { const c = { commit: false, calls: new Set() }; scan(d.expr || d.body, c); direct.set(d.name, c.commit); calls.set(d.name, c.calls); }
+    for (let ch = true; ch;) { ch = false; for (const [n, cs] of calls) if (!direct.get(n)) for (const m of cs) if (direct.get(m)) { direct.set(n, true); ch = true; } }
+    this.commits = direct;
+    this.mayCommit = ast => { const c = { commit: false, calls: new Set() }; scan(ast, c); return c.commit || [...c.calls].some(n => direct.get(n)); };
+  }
+
+  // ---- functions
+  enter(inst) { const old = this.fx; this.fx = { inst, scopes: [new Map()], weak: new Set(), dead: false, loops: [], old }; return this.fx; }
+  leave() { this.fx = this.fx.old; }
+  instance(d, ts, pos) {
+    const key = d.name + '(' + ts.map(t => t.key).join(',') + ')';
+    let inst = this.insts.get(key);
+    if (inst) { if (!inst.ret) this.err(`\`${d.name}\` calls itself, so it needs a written return type`, pos, `add \`-> type\` to \`fn ${d.name}\``); return inst; }
+    inst = { name: d.name, key, decl: d, id: this.insts.size, params: [], ret: d.ret ? this.type(d.ret) : null, commits: !!(this.commits.get(d.name) || (d.top && this.mayCommit(d.body))) };
+    this.insts.set(key, inst); this.enter(inst);
+    try {
+      d.params.forEach((p, i) => { const v = this.declare(p.name, ts[i], p.pos, p.mut); v.param = i; v.mutParam = p.mut; inst.params.push(v); });
+      const say = !d.ret;
+      if (d.expr) {
+        this.fx.okCall = d.expr;
+        const h = inst.ret ? this.fit(this.ex(d.expr, inst.ret), inst.ret, d.expr.pos) : this.ex(d.expr);
+        if (h.t === NONE) this.err('I cannot tell what kind of optional this is', d.expr.pos, 'write the return type with `->`');
+        if (!inst.ret) inst.ret = h.t === NEVER ? UNIT : h.t;
+        inst.body = { blk: 1, ss: [], val: h, t: h.t, dead: false };
+        this.mutsStrong(d.expr.pos);
+      } else {
+        if (say) inst.infer = true;
+        const want = inst.ret && inst.ret !== UNIT ? inst.ret : null;
+        const b = this.block(d.body, want, !!want);
+        if (!inst.ret) inst.ret = UNIT;
+        if (want && !b.dead && (!b.val || b.t === UNIT)) this.err(`\`${d.name}\` promises \`${tstr(want)}\` but can reach the end without returning one`, d.pos);
+        if (!b.dead) this.mutsStrong(d.pos);
+        inst.body = b;
+      }
+    } catch (e) { this.leave(); if (!inst.ret) inst.ret = UNIT; inst.bad = true; throw e; }
+    this.leave(); return inst;
+  }
+  mutsStrong(pos) { for (const v of this.fx.inst.params) if (v.mutParam && this.fx.weak.has(v)) this.err(`\`${v.name}\` may have been deleted by a commit, but it is handed back to the caller here`, pos, `give \`${v.name}\` a fresh row before returning, or make the parameter optional`); }
+
+  // ---- scopes and flow
+  declare(name, t, pos, mut = false) {
+    const v = { v: 1, id: this.varId++, name, t, mut, pos, fn: this.fx.inst };
+    if (name !== '_') this.fx.scopes[this.fx.scopes.length - 1].set(name, v); else { v.name = 'unused'; this.fx.scopes[this.fx.scopes.length - 1].set('_' + v.id, v); }
+    return v;
+  }
+  find(n) { const s = this.fx.scopes; for (let i = s.length - 1; i >= 0; i--) { const v = s[i].get(n); if (v) return v; } return null; }
+  scoped(f) { this.fx.scopes.push(new Map()); const r = f(); this.fx.scopes.pop(); return r; }
+  save() { return { weak: new Set(this.fx.weak), dead: this.fx.dead }; }
+  load(s) { this.fx.weak = new Set(s.weak); this.fx.dead = s.dead; }
+  join(a, b) { if (a.dead) return this.load(b); if (b.dead) return this.load(a); this.fx.weak = new Set([...a.weak, ...b.weak]); this.fx.dead = false; }
+  liveVars() { const r = []; for (const s of this.fx.scopes) for (const v of s.values()) r.push(v); return r; }
+  onCommit(pos, what) {
+    for (const l of this.fx.loops) {
+      if (l.walks) this.err(`${what} can't run while looping over ${l.walks}`, pos, 'commit moves rows around: `delete` inside the loop, then `commit` after it');
+      if (l.expr) this.err(`${what} can't run in the middle of an expression`, pos, 'values computed earlier on this line might no longer exist: give it its own statement');
+      if (l.attempt) this.err(`${what} can't run inside \`attempt\``, pos, 'a commit is final, so it cannot be rolled back: commit after the block');
+    }
+    const roots = this.liveVars().filter(v => this.ty.hasLink(v.t));
+    for (const v of roots) if (this.ty.fragile(v.t)) { this.fx.weak.add(v); v.everWeak = true; v.weakPos = pos; }
+    return roots;
+  }
+  loop(info, asts, f, after) {
+    // anything the loop might delete has to be treated as deleted from the first iteration on
+    if (this.mayCommit(asts)) {
+      if (info.walks) { let p = null; const look = x => { if (p !== null || !x || typeof x !== 'object') return; if (x.k === 'Commit' || (x.k === 'Call' && this.commits.get(x.f.n))) { p = x; return; } for (const k in x) if (k !== 'pos') look(x[k]); }; look(asts);
+        this.fx.loops.push(info); this.onCommit(p.pos, p.k === 'Commit' ? '`commit`' : `\`${p.f.n}\` commits, so it`); }
+      for (const v of this.liveVars()) if (this.ty.fragile(v.t)) { this.fx.weak.add(v); v.everWeak = true; v.weakPos ??= asts[0]?.pos; }
+    }
+    const s = this.save(); this.fx.loops.push(info); const r = f(); this.fx.loops.pop();
+    this.load(s); after?.(r); return r;
+  }
+
+  // ---- blocks and statements
+  block(ss, want, needVal) {
+    return this.scoped(() => {
+      const out = []; let val = null, t = UNIT;
+      ss.forEach((s, i) => {
+        if (this.fx.dead && !this.fx.warned) { this.fx.warned = true; this.err('this line can never run', s.pos); }
+        const full = e => !!e.els && (e.els.length !== 1 || e.els[0].k !== 'ExprS' || e.els[0].e.k !== 'If' || full(e.els[0].e));
+        if (i === ss.length - 1 && needVal && s.k === 'ExprS' && (s.e.k !== 'If' || full(s.e))) {
+          this.fx.okCall = s.e; val = this.ex(s.e, want || undefined); if (want) val = this.fit(val, want, s.e.pos); t = val.t; if (t === NEVER) this.fx.dead = true;
+        } else out.push(this.stmt(s));
+      });
+      const dead = this.fx.dead; if (dead) t = NEVER;
+      return { blk: 1, ss: out, val, t, dead };
+    });
+  }
+  stmt(s) {
+    const fx = this.fx, r = this['s' + s.k](s); if (r) r.pos = s.pos; return r;
+  }
+  sBlock(s) { return { s: 'Block', b: this.block(s.body, null, false) }; }
+  sLet(s) {
+    const want = s.type ? this.type(s.type) : undefined;
+    this.fx.okCall = s.init;
+    let e = this.ex(s.init, s.els && want ? this.ty.opt(want) : want);
+    if (s.els) {
+      if (e.t.k !== 'opt') this.err(`\`let ... else\` needs something that can be \`none\`, but this is \`${tstr(e.t)}\``, s.init.pos);
+      const st = this.save(), b = this.block(s.els, null, false);
+      if (!b.dead) this.err('the `else` part has to leave: use `return`, `break`, `continue` or `fail(...)`', s.pos);
+      this.load(st);
+      if (want && e.t.of !== want) this.err(`expected \`${tstr(want)}\`, found \`${tstr(e.t.of)}\``, s.init.pos);
+      return { s: 'LetElse', v: this.declare(s.name, e.t.of, s.pos, s.mut), e, els: b };
+    }
+    if (want) e = this.fit(e, want, s.init.pos);
+    if (e.t === NONE) this.err('I cannot tell what kind of optional this is', s.init.pos, `write the type: \`${s.mut ? 'var' : 'let'} ${s.name}: Type? = none\``);
+    if (e.t === UNIT || e.t === NEVER || e.t.k === 'tableref' || e.t.k === 'back') this.err(e.t.k === 'back' ? `\`${s.name}\` can't hold a back-link list directly` : 'this has no value to store', s.init.pos, e.t.k === 'back' ? 'loop over it, or copy it with `[x for x in ...]`' : undefined);
+    return { s: 'Let', v: this.declare(s.name, e.t, s.pos, s.mut), e };
+  }
+  sExprS(s) {
+    this.fx.okCall = s.e;
+    if (s.e.k === 'If' || s.e.k === 'Match') return { s: 'Expr', e: this.ex(s.e, undefined, true) };
+    const e = this.ex(s.e);
+    if (!['Call', 'New', 'B', 'If', 'Print', 'Fail', 'Assert'].includes(e.h)) this.err('this value is computed and then thrown away', s.e.pos, s.e.k === 'Bin' && s.e.op === '==' ? 'did you mean `=`?' : 'store it with `let`, or remove it');
+    if (e.t === NEVER) this.fx.dead = true;
+    return { s: 'Expr', e };
+  }
+  sAssign(s) {
+    this.fx.okCall = s.op ? null : s.e;
+    let v;
+    const pre = s.place.k === 'Name' && !upper(s.place.n) && this.find(s.place.n);
+    if (!s.op) {
+      // the right side runs first, and may commit, before the place is looked at
+      const st = this.save(); let pt;
+      if (pre) pt = pre.t; else { pt = this.guardless(() => this.place(s.place).t); this.load(st); }
+      v = this.ex(s.e, pt);
+      if (pre) {
+        this.canChange(pre, s.place.pos); v = this.fit(v, pre.t, s.e.pos);
+        this.fx.weak.delete(pre); return { s: 'Assign', place: { h: 'Var', v: pre, t: pre.t }, e: v, op: '' };
+      }
+      const p = this.place(s.place); return { s: 'Assign', place: p, e: this.fit(v, p.t, s.e.pos), op: '' };
+    }
+    const p = this.place(s.place);
+    if (p.t.k === 'list' && s.op === '+') return { s: 'Expr', e: { h: 'B', f: 'extend', place: p, args: [this.fit(this.ex(s.e, p.t), p.t, s.e.pos)], t: UNIT } };
+    const rhs = this.ex(s.e, isNum(p.t) ? p.t : undefined), r = this.arith(s.op, { ...p }, rhs, s.pos);
+    if (r.t !== p.t) this.err(`this would turn \`${tstr(p.t)}\` into \`${tstr(r.t)}\``, s.pos);
+    return { s: 'Assign', place: p, e: r.b, op: s.op, r };
+  }
+  guardless(f) { return f(); }
+  conds(cs, first) {
+    // returns HIR conditions; bindings are declared in the current scope
+    return cs.map((c, i) => {
+      if (i === 0 && first) this.fx.okCall = c.e; 
+      if (c.name === null) return { cond: 1, e: this.fit(this.ex(c.e, BOOL), BOOL, c.e.pos) };
+      const e = this.ex(c.e);
+      if (e.t.k !== 'opt') this.err(`\`if let\` needs something that can be \`none\`, but this is always \`${tstr(e.t)}\``, c.e.pos, e.t.k === 'none' ? undefined : `use a plain \`let ${c.name} = ...\``);
+      return { cond: 1, v: this.declare(c.name, e.t.of, c.pos), e };
+    });
+  }
+  sWhile(s) {
+    return this.loop({}, [...s.conds.map(c => c.e), s.body], () => this.scoped(() => {
+      const conds = this.conds(s.conds, true); return { s: 'While', conds, b: this.block(s.body, null, false) };
+    }), r => { // `while true` without a `break` never ends normally
+      const brk = x => Array.isArray(x) ? x.some(brk) : !!x && typeof x === 'object' && (x.k === 'Break' || (x.k !== 'While' && x.k !== 'For' && Object.keys(x).some(k => k !== 'pos' && brk(x[k]))));
+      if (s.conds.length === 1 && s.conds[0].e.k === 'Bool' && s.conds[0].e.v && !brk(s.body)) { r.forever = true; this.fx.dead = true; }
+    });
+  }
+  source(g) {
+    const x = g.src, name = g.vars[0];
+    if (x.k === 'Range') {
+      if (g.vars.length > 1) this.err('a range gives one number at a time', g.pos);
+      let a = this.ex(x.a, INT), b = this.ex(x.b, INT);
+      if (a.lit && isInt(b.t)) a = this.adapt(a, b.t, x.a.pos);
+      a = this.fit(a, INT, x.a.pos); b = this.fit(b, INT, x.b.pos);
+      return { gen: 1, kind: 'range', lo: a, hi: b, incl: x.incl, vt: INT };
+    }
+    if (x.k === 'Name' && upper(x.n) && this.types.get(x.n)?.k === 'table') {
+      if (g.vars.length > 1) this.err('looping over a table gives one row at a time', g.pos);
+      const tb = this.types.get(x.n); return { gen: 1, kind: 'table', table: tb, vt: this.ty.link(tb), walks: `\`${tb.name}\`` };
+    }
+    const e = this.ex(x);
+    if (e.t.k === 'back') { if (g.vars.length > 1) this.err('looping over back-links gives one row at a time', g.pos); return { gen: 1, kind: 'back', f: e.f, row: e.row, vt: this.ty.link(e.t.table), walks: `\`${e.f.owner.name}.${e.f.name}\`` }; }
+    if (e.t.k === 'list') return { gen: 1, kind: 'list', e, vt: e.t.of, walks: this.ty.hasLink(e.t) ? 'a list that contains links' : null };
+    this.err(`I can't loop over \`${tstr(e.t)}\``, x.pos, e.t === TEXT ? 'use `.chars()`, `.words()` or `.lines()`' : e.t === INT ? 'write a range such as `0..n`' : undefined);
+  }
+  // run f inside the nested loops described by gens
+  gens(gs, f, i = 0, acc = [], stmt = false) {
+    if (i === gs.length) return f(acc);
+    const g = gs[i], src = this.source(g);
+    if (g.order.length && (i < gs.length - 1 || !stmt)) this.err('`order by` can only go on the last `for` of a list or a `for` loop', g.order[0].e.pos);
+    return this.scoped(() => {
+      if (g.vars.length > 1) { src.iv = this.declare(g.vars[0], INT, g.pos); src.v = this.declare(g.vars[1], src.vt, g.pos); } else src.v = this.declare(g.vars[0], src.vt, g.pos);
+      src.v.loopVar = true;
+      if (g.where) src.where = this.fit(this.ex(g.where, BOOL), BOOL, g.where.pos);
+      acc.push(src); return this.gens(gs, f, i + 1, acc, stmt);
+    });
+  }
+  sFor(s) {
+    let g = s.gen;
+    if (g.order.length) {
+      if (s.par) this.err('a `par for` has no order', g.order[0].e.pos);
+      if (g.vars.length > 1) this.err('`order by` works with a single loop variable', g.pos);
+      g = { vars: g.vars, src: { k: 'Comp', body: { k: 'Name', n: g.vars[0], pos: g.pos }, gens: [g], pos: g.pos }, where: null, order: [], pos: g.pos };
+    }
+    const src = this.source(g);
+    return this.loop({ walks: src.walks }, [g.where, s.body], () => this.scoped(() => {
+      if (g.vars.length > 1) { src.iv = this.declare(g.vars[0], INT, g.pos); src.v = this.declare(g.vars[1], src.vt, g.pos); } else src.v = this.declare(g.vars[0], src.vt, g.pos);
+      src.v.loopVar = true;
+      if (g.where) src.where = this.fit(this.ex(g.where, BOOL), BOOL, g.where.pos);
+      if (s.par && src.kind !== 'table') this.err('`par for` works on tables', s.pos, 'for example: `par for p in Particle { ... }`');
+      return { s: 'For', par: s.par, g: src, b: this.block(s.body, null, false) };
+    }));
+  }
+  sReturn(s) {
+    const inst = this.fx.inst; let e = null;
+    if (this.fx.loops.some(l => l.attempt)) this.err('`return` can\'t leave an `attempt` block', s.pos, 'finish the block first, or `reject` it');
+    if (s.e) {
+      this.fx.okCall = s.e; e = this.ex(s.e, inst.ret || undefined);
+      if (inst.decl.top) this.err('top-level code has nobody to return a value to', s.pos);
+      if (!inst.ret) { if (e.t === NONE || e.t === UNIT) this.err('write the return type of this function with `->`', s.pos); inst.ret = e.t; }
+      if (inst.ret === UNIT) this.err(`\`${inst.name}\` does not return a value`, s.pos, `add \`-> ${tstr(e.t)}\` to its first line`);
+      e = this.fit(e, inst.ret, s.e.pos);
+    } else if (inst.ret && inst.ret !== UNIT) this.err(`\`return\` needs a value of type \`${tstr(inst.ret)}\``, s.pos);
+    else inst.ret = UNIT;
+    this.mutsStrong(s.pos); this.fx.dead = true; return { s: 'Return', e };
+  }
+  sBreak(s) { return this.jump('Break', s); }
+  sContinue(s) { return this.jump('Continue', s); }
+  jump(k, s) {
+    const l = this.fx.loops.filter(x => !x.expr).pop();
+    if (!l) this.err(`\`${k.toLowerCase()}\` only makes sense inside a loop`, s.pos);
+    if (l.attempt) this.err(`\`${k.toLowerCase()}\` can't leave an \`attempt\` block`, s.pos, 'finish the block first, or `reject` it');
+    this.fx.dead = true; return { s: k };
+  }
+  sDelete(s) {
+    const one = () => { const e = this.ex(s.e); if (e.t.k !== 'link') this.err(`\`delete\` needs a row, but this is \`${tstr(e.t)}\``, s.e.pos, e.t.k === 'opt' && e.t.of.k === 'link' ? 'check it first with `if let`' : 'other values clean up after themselves'); return { s: 'Delete', e }; };
+    if (!s.gens.length) return one();
+    const src = this.gens(s.gens, gs => ({ gs, d: one() }));
+    return this.nest(src.gs, src.d);
+  }
+  nest(gs, inner) { let r = inner; for (let i = gs.length - 1; i >= 0; i--) r = { s: 'For', g: gs[i], b: { blk: 1, ss: [r], val: null, t: UNIT } }; return r; }
+  sClear(s) { const t = this.types.get(s.table); if (t?.k !== 'table') this.err(`there is no table called \`${s.table}\``, s.pos); return { s: 'Clear', table: t }; }
+  sCommit(s) { return { s: 'Commit', roots: this.onCommit(s.pos, '`commit`') }; }
+  sAttempt(s) {
+    const st = this.save(); this.fx.loops.push({ attempt: true });
+    const a = this.block(s.body, null, false); this.fx.loops.pop();
+    const after = this.save(); after.dead = false; this.load(st);
+    const b = s.els ? this.block(s.els, null, false) : null; this.join(after, this.save());
+    return { s: 'Attempt', a, b };
+  }
+  sReject(s) {
+    if (!this.fx.loops.some(l => l.attempt)) this.err('`reject` only makes sense inside an `attempt` block', s.pos);
+    this.fx.dead = true; return { s: 'Reject' };
+  }
+
+  // ---- fitting a value to an expected type
+  adapt(h, t, pos) {
+    if (!h.lit || h.t === t) return h;
+    if (isInt(h.t) && isFloat(t)) return { ...h, v: Number(h.v), t };
+    if (h.t === FLOAT && t === F32) return { ...h, t };
+    if (isInt(h.t) && isInt(t)) {
+      const [lo, hi] = t === BYTE ? [0n, 255n] : t === I32 ? [-(2n ** 31n), 2n ** 31n - 1n] : [-(2n ** 63n), 2n ** 63n - 1n];
+      if (h.v < lo || h.v > hi) this.err(`${h.v} does not fit in \`${tstr(t)}\``, pos);
+      return { ...h, t };
+    }
+    return h;
+  }
+  level(a, b, pos) { if (a.t !== b.t && a.lit && isNum(b.t)) a = this.adapt(a, b.t, pos); if (a.t !== b.t && b.lit && isNum(a.t)) b = this.adapt(b, a.t, pos); return [a, b]; }
+  fit(h, want, pos) {
+    if (h.t === want || h.t === NEVER) return h;
+    if (h.lit) { const a = this.adapt(h, want, pos); if (a.t === want) return a; }
+    if (want.k === 'opt') {
+      if (h.t === NONE) return { h: 'None', t: want };
+      if (h.t.k !== 'opt') return { h: 'Wrap', e: this.fit(h, want.of, pos), t: want };
+    }
+    let hint;
+    if (h.t.k === 'opt' && h.t.of === want) {
+      if (h.weak) this.err(`\`${h.v.name}\` may have been deleted by a \`commit\``, pos, `check it first: \`if let ${h.v.name} = ${h.v.name} { ... }\`, or insist with \`${h.v.name}!\``);
+      hint = 'it might be `none`: use `if let`, `??`, or `!`';
+    } else if (isNum(h.t) && isNum(want)) hint = `convert it: \`${tstr(want)}(...)\``;
+    else if (want === TEXT) hint = 'put it in text: `"{value}"`';
+    else if (h.t.k === 'back') hint = 'copy it with `[x for x in ...]`';
+    this.err(`expected \`${tstr(want)}\`, found \`${tstr(h.t)}\``, pos, hint);
+  }
+
+  // ---- expressions
+  ex(e, want, asStmt) {
+    const f = this['e' + e.k]; if (!f) this.err('I cannot use this here', e.pos);
+    const ok = this.fx.okCall === e; const r = f.call(this, e, want, asStmt, ok); if (r.pos === undefined) r.pos = e.pos; return r;
+  }
+  eInt(e, want) { const h = { h: 'Const', v: e.v, t: INT, lit: true }; const w = want?.k === 'opt' ? want.of : want; return w && isNum(w) ? this.adapt(h, w, e.pos) : h; }
+  eFloat(e, want) { return { h: 'Const', v: e.v, t: want === F32 ? F32 : FLOAT, lit: true }; }
+  eBool(e) { return { h: 'Const', v: e.v ? 1 : 0, t: BOOL }; }
+  eNone(e, want) { return { h: 'None', t: want?.k === 'opt' ? want : NONE }; }
+  eStr(e) {
+    if (e.parts.every(p => typeof p === 'string')) return { h: 'Text', v: e.parts.join(''), t: TEXT };
+    return { h: 'Interp', t: TEXT, parts: e.parts.map(p => {
+      if (typeof p === 'string') return p;
+      const x = this.ex(p.e); this.showable(x, p.e.pos);
+      if (p.fmt && p.fmt.prec >= 0 && !isNum(x.t)) this.err('decimals only apply to numbers', p.e.pos);
+      return { e: x, fmt: p.fmt };
+    }) };
+  }
+  showable(x, pos) { if (x.t === UNIT || x.t.k === 'tableref') this.err('this has no value to show', pos); if (x.t.k === 'back') this.err('this is a list of back-links', pos, 'show it with `[x for x in ...]` or `len(...)`'); if (x.t === NONE) this.err('this is always `none`', pos); }
+  eName(e, want) {
+    const n = e.n;
+    if (!upper(n)) {
+      const v = this.find(n);
+      if (v) { const weak = this.fx.weak.has(v); return { h: 'Var', v, weak, t: weak ? this.ty.opt(v.t) : v.t }; }
+      const c = this.consts.get(n);
+      if (c) { if (c.busy) this.err(`constant \`${n}\` depends on itself`, c.pos); c.busy = true; const fx = this.fx; this.enter(fx.inst); try { return this.ex(c.e, want); } finally { this.leave(); c.busy = false; } }
+      if (this.fns.has(n) || BUILTINS.has(n)) this.err(`\`${n}\` is a function`, e.pos, `call it: \`${n}(...)\``);
+      const names = [...this.fx.scopes.flatMap(s => [...s.keys()]), ...this.consts.keys()], g = near(n, names);
+      if (this.ast.top.some(s => s.name === n && /^Let/.test(s.k)) && !this.fx.inst?.decl?.top) this.err(`\`${n}\` belongs to the main program`, e.pos, 'a function sees its parameters, constants and tables: pass it in, or keep it in a table');
+      this.err(`there is nothing called \`${n}\` here`, e.pos, g ? `did you mean \`${g}\`?` : `create it with \`let ${n} = ...\``);
+    }
+    const vs = this.pickVariant(n, want, e.pos, true);
+    if (vs) { if (vs.fields.length) this.err(`\`${n}\` carries values: \`${n}(${vs.fields.map(f => f.name).join(', ')})\``, e.pos); return { h: 'Variant', vr: vs, args: [], order: [], t: this.ty.enum(vs.en) }; }
+    const d = this.types.get(n);
+    if (d?.k === 'table') return { h: 'TableRef', table: d, t: { k: 'tableref', key: n, name: `the table ${n}` } };
+    const g = near(n, [...this.types.keys(), ...this.variants.keys()]);
+    this.err(d ? `\`${n}\` is a type, not a value` : `there is nothing called \`${n}\``, e.pos, d?.k === 'struct' ? `make one: \`${n}(...)\`` : g ? `did you mean \`${g}\`?` : undefined);
+  }
+  pickVariant(n, want, pos, soft) {
+    const vs = this.variants.get(n); if (!vs) return null;
+    const w = want?.k === 'opt' ? want.of : want;
+    if (w?.k === 'enum') { const v = vs.find(x => x.en === w.d); if (v) return v; }
+    if (vs.length > 1) this.err(`\`${n}\` exists in ${vs.map(v => '`' + v.en.name + '`').join(' and ')}`, pos, `say which: \`${vs[0].en.name}.${n}\``);
+    return vs[0];
+  }
+  eList(e, want) {
+    const w = want?.k === 'opt' ? want.of : want; let et = w?.k === 'list' ? w.of : null;
+    if (!e.items.length) { if (!et) this.err('I cannot tell what this empty list holds', e.pos, 'write the type, for example `var xs: [int] = []`'); return { h: 'List', items: [], t: this.ty.list(et) }; }
+    let hs = e.items.map(x => this.ex(x, et || undefined));
+    if (!et) { et = hs[0].t; for (const h of hs) { if (et === NONE || (et.k !== 'opt' && h.t.k === 'opt' && h.t.of === et)) et = h.t; else if (h.t === NONE && et.k !== 'opt') et = this.ty.opt(et); else if (et === INT && h.t === FLOAT && hs[0].lit) et = FLOAT; } if (et === NONE) this.err('I cannot tell what kind of optional this is', e.pos); }
+    this.storable(et, e.pos);
+    hs = hs.map((h, i) => this.fit(h, et, e.items[i].pos)); return { h: 'List', items: hs, t: this.ty.list(et) };
+  }
+  storable(t, pos) { if (t.k === 'back' || t.k === 'tableref' || t === UNIT || t === NEVER) this.err(`a list can't hold ${t.k === 'back' ? 'back-links; copy them first with `[x for x in ...]`' : 'this'}`, pos); }
+  eFill(e, want) { const w = want?.k === 'list' ? want.of : undefined; let v = this.ex(e.e, w); if (w) v = this.fit(v, w, e.e.pos); if (v.t === NONE) this.err('I cannot tell what kind of optional this is', e.pos); this.storable(v.t, e.pos); return { h: 'Fill', v, n: this.fit(this.ex(e.n, INT), INT, e.n.pos), t: this.ty.list(v.t) }; }
+  eComp(e, want) {
+    const w = want?.k === 'list' ? want.of : undefined;
+    return this.gens(e.gens, gs => {
+      let b = this.ex(e.body, w); if (w) b = this.fit(b, w, e.body.pos); if (b.t === NONE) this.err('I cannot tell what kind of optional this is', e.pos); this.storable(b.t, e.body.pos);
+      const order = e.gens[e.gens.length - 1].order.map(o => { const k = this.ex(o.e); if (!isNum(k.t) && k.t !== TEXT && k.t !== BOOL) this.err(`I can't put \`${tstr(k.t)}\` in order`, o.e.pos, 'order by a number or text'); return { ord: 1, h: 'Ord', e: k, desc: o.desc }; });
+      return { h: 'Comp', gs, body: b, order, t: this.ty.list(b.t) };
+    }, 0, [], true);
+  }
+  eAgg(e, want) {
+    if (!AGGS.has(e.op)) this.err(`\`${e.op}(... for ...)\` isn't a thing`, e.pos, 'use sum, count, min, max, any, all, first, argmin or argmax');
+    if (e.op === 'first' && e.gens[e.gens.length - 1].order.length) { const c = this.eComp({ body: e.body, gens: e.gens, pos: e.pos }); return { h: 'B', f: 'first', args: [c], t: this.ty.opt(c.t.of) }; }
+    return this.gens(e.gens, gs => {
+      let b = this.ex(e.body, e.op === 'any' || e.op === 'all' ? BOOL : undefined); const p = e.body.pos; let t;
+      if (e.op === 'sum') { if (b.lit && b.t === INT && want === FLOAT) b = this.adapt(b, FLOAT, p); t = b.t; if (!isNum(t) && !this.ty.vecOf(t)) this.err(`I can't add up \`${tstr(t)}\``, p); }
+      else if (e.op === 'count') t = INT;
+      else if (e.op === 'min' || e.op === 'max') { t = b.t; if (!isNum(t) && t !== TEXT) this.err(`I can't compare \`${tstr(t)}\``, p); t = this.ty.opt(t); }
+      else if (e.op === 'any' || e.op === 'all') { b = this.fit(b, BOOL, p); t = BOOL; }
+      else if (e.op === 'first') { if (b.t.k === 'opt') this.err('`first` of something optional is confusing', p, 'filter with `where` instead'); this.storable(b.t, p); t = this.ty.opt(b.t); }
+      else { if (!isNum(b.t)) this.err(`\`${e.op}\` needs a number to compare`, p); t = this.ty.opt(gs[0].v.t); if (gs[0].v.t.k === 'opt') this.err(`\`${e.op}\` over optional items is not supported`, p); }
+      return { h: 'Agg', op: e.op, gs, body: b, t };
+    });
+  }
+  eUn(e, want) {
+    if (e.op === 'not') return { h: 'Not', e: this.fit(this.ex(e.e, BOOL), BOOL, e.e.pos), t: BOOL };
+    const x = this.ex(e.e, want);
+    if (e.op === '~') { if (!isInt(x.t)) this.err('`~` needs a whole number', e.pos); return { h: 'Un', op: '~', e: x, t: x.t }; }
+    if (!isNum(x.t) && !this.ty.vecOf(x.t)) this.err(`I can't negate \`${tstr(x.t)}\``, e.pos);
+    return { h: 'Un', op: '-', e: x, t: x.t };
+  }
+  eBin(e, want) {
+    const { op } = e;
+    if (op === 'and' || op === 'or') return { h: op === 'and' ? 'And' : 'Or', a: this.fit(this.ex(e.a, BOOL), BOOL, e.a.pos), b: this.fit(this.ex(e.b, BOOL), BOOL, e.b.pos), t: BOOL };
+    if (op === '??') {
+      const a = this.ex(e.a, want && want.k !== 'opt' ? this.ty.opt(want) : want);
+      if (a.t.k !== 'opt') this.err(`the left side of \`??\` is never \`none\``, e.a.pos);
+      let b = this.ex(e.b, a.t.of);
+      if (b.t !== a.t && b.t !== NONE) b = this.fit(b, a.t.of, e.b.pos);
+      if (b.t === NONE) return a;
+      return { h: 'Else', a, b, t: b.t === a.t ? a.t : a.t.of };
+    }
+    if (op === 'in') {
+      const l = this.ex(e.b); if (l.t.k !== 'list') this.err(`\`in\` needs a list on the right, not \`${tstr(l.t)}\``, e.b.pos, l.t.k === 'tableref' ? 'every row is always in its table' : undefined);
+      return { h: 'B', f: 'contains', args: [l, this.fit(this.ex(e.a, l.t.of), l.t.of, e.a.pos)], t: BOOL };
+    }
+    if (['==', '!=', '<', '<=', '>', '>='].includes(op)) return this.compare(op, this.ex(e.a), this.ex(e.b), e);
+    const w = want && (isNum(want) || this.ty.vecOf(want)) ? want : undefined;
+    return this.arith(op, this.ex(e.a, isNum(w || UNIT) ? w : undefined), this.ex(e.b, isNum(w || UNIT) ? w : undefined), e.pos);
+  }
+  compare(op, a, b, e) {
+    const eq = op === '==' || op === '!=';
+    if (a.t !== b.t) {
+      [a, b] = this.level(a, b, e.pos);
+      if (a.t.k === 'opt' && a.t !== b.t) b = this.fit(b, a.t, e.b.pos); else if (b.t.k === 'opt' && a.t !== b.t) a = this.fit(a, b.t, e.a.pos);
+      if (a.t !== b.t) this.err(`I can't compare \`${tstr(a.t)}\` with \`${tstr(b.t)}\``, e.pos, isNum(a.t) && isNum(b.t) ? `convert one side: \`${tstr(isFloat(a.t) ? a.t : b.t)}(...)\`` : undefined);
+    }
+    if (eq ? (a.t.k === 'back' || a.t.k === 'tableref' || a.t === UNIT || a.t === NONE) : !(isNum(a.t) || a.t === TEXT)) this.err(`\`${op}\` doesn't work on \`${tstr(a.t)}\``, e.pos, a.t.k === 'opt' && isNum(a.t.of) ? 'it might be `none`: use `??` or `if let` first' : undefined);
+    return { h: 'Cmp', op, a, b, t: BOOL };
+  }
+  arith(op, a, b, pos) {
+    const va = this.ty.vecOf(a.t), vb = this.ty.vecOf(b.t);
+    if (va || vb) {
+      if (!['+', '-', '*', '/'].includes(op)) this.err(`\`${op}\` doesn't work on \`${tstr(va ? a.t : b.t)}\``, pos);
+      if (va && !vb) b = this.adapt(b, va, pos); if (vb && !va) a = this.adapt(a, vb, pos);
+      if (va && vb ? a.t !== b.t : va ? b.t !== va : a.t !== vb) this.err(`I can't use \`${op}\` between \`${tstr(a.t)}\` and \`${tstr(b.t)}\``, pos);
+      return { h: 'VArith', op, a, b, t: va ? a.t : b.t, et: va || vb };
+    }
+    if (op === '+' && a.t === TEXT && b.t === TEXT) return { h: 'Cat', a, b, t: TEXT };
+    if (op === '+' && a.t.k === 'list' && a.t === b.t) return { h: 'ListCat', a, b, t: a.t };
+    [a, b] = this.level(a, b, pos);
+    if (!isNum(a.t) || a.t !== b.t) {
+      const m = [a.t, b.t].find(t => t.k === 'opt');
+      this.err(`I can't use \`${op}\` between \`${tstr(a.t)}\` and \`${tstr(b.t)}\``, pos,
+        m ? (a.weak || b.weak ? 'the row may have been deleted by a `commit`: check it with `if let`' : 'one side might be `none`: use `??`, `if let` or `!`') : isNum(a.t) && isNum(b.t) ? `numbers never convert silently: write \`${isFloat(a.t) || isFloat(b.t) ? 'float' : 'int'}(...)\`` : a.t === TEXT || b.t === TEXT ? 'put values in text with `"{value}"`' : undefined);
+    }
+    if (['&', '|', '^', '<<', '>>'].includes(op) && !isInt(a.t)) this.err(`\`${op}\` needs whole numbers`, pos);
+    return { h: 'Arith', op, a, b, t: a.t, pos };
+  }
+  eUnwrap(e, want) {
+    const x = this.ex(e.e, want ? (want.k === 'opt' ? want : this.ty.opt(want)) : undefined);
+    if (x.t.k !== 'opt') this.err(`\`!\` is for things that can be \`none\`, but this is always \`${tstr(x.t)}\``, e.pos, 'remove the `!`');
+    return { h: 'Unwrap', e: x, t: x.t.of, pos: e.pos };
+  }
+  eField(e, want) {
+    if (e.e.k === 'Name' && upper(e.e.n)) {
+      const d = this.types.get(e.e.n);
+      if (d?.k === 'enum') { const v = d.variants.find(x => x.name === e.n); if (!v) this.err(`\`${d.name}\` has no variant \`${e.n}\``, e.pos); if (v.fields.length) this.err(`\`${e.n}\` carries values: write \`${d.name}.${e.n}(...)\``, e.pos); return { h: 'Variant', vr: v, args: [], order: [], t: this.ty.enum(d) }; }
+    }
+    const x = this.ex(e.e);
+    if (e.opt) {
+      if (x.t.k !== 'opt') this.err('`?.` is for things that can be `none`', e.pos, 'use a plain `.`');
+      const v = this.scoped(() => this.declare('_opt', x.t.of, e.pos)), f = this.member({ h: 'Var', v, t: v.t }, e.n, e.pos);
+      const isO = f.t.k === 'opt', t = isO ? f.t : this.ty.opt(f.t);
+      if (f.t.k === 'back') this.err('`?.` can\'t reach a back-link list', e.pos, 'use `if let`');
+      return { h: 'If', conds: [{ cond: 1, v, e: x }], then: { blk: 1, ss: [], val: isO ? f : { h: 'Wrap', e: f, t }, t }, els: { blk: 1, ss: [], val: { h: 'None', t }, t }, t };
+    }
+    return this.member(x, e.n, e.pos);
+  }
+  member(x, n, pos) {
+    const t = x.t;
+    if (t.k === 'opt') {
+      if (x.weak) this.err(`\`${x.v.name}\` may have been deleted by a \`commit\``, pos, `check it first: \`if let ${x.v.name} = ${x.v.name} { ... }\`, or insist with \`${x.v.name}!.${n}\``);
+      this.err(`this might be \`none\`, so it has no \`.${n}\` yet`, pos, 'use `?.`, `if let`, or `!`');
+    }
+    if (n === 'len' && (t.k === 'list' || t === TEXT || t.k === 'back' || t.k === 'tableref')) return this.len(x);
+    if (t.k === 'link' || t.k === 'struct') {
+      const d = t.k === 'link' ? t.table : t.d, f = d.fields.find(y => y.name === n);
+      if (!f) { const g = near(n, d.fields.map(y => y.name)); this.err(`\`${d.name}\` has no field \`${n}\``, pos, g ? `did you mean \`${g}\`?` : `it has: ${d.fields.map(y => y.name).join(', ')}`); }
+      if (f.back) return { h: 'Back', row: x, f, t: f.t };
+      return t.k === 'link' ? { h: 'Col', row: x, f, t: f.t, pos } : { h: 'Fld', e: x, f, t: f.t, pos };
+    }
+    this.err(`\`${tstr(t)}\` has no field \`${n}\``, pos, ['list', 'text'].includes(t.k) ? `to call a function on it write \`.${n}(...)\`` : undefined);
+  }
+  len(x) {
+    if (x.t.k === 'tableref') return { h: 'Rows', table: x.table, t: INT };
+    if (x.t.k === 'back') return { h: 'BackLen', row: x.row, f: x.f, t: INT };
+    return { h: 'B', f: 'len', args: [x], t: INT };
+  }
+  eIndex(e) {
+    const x = this.ex(e.e);
+    if (x.t.k === 'tableref') {
+      const tb = x.table; if (!tb.keys.length) this.err(`\`${tb.name}\` has no key to look up`, e.pos, 'mark a field with `key`, for example `name: text key`');
+      const as = [e.i, ...e.more]; if (as.length !== tb.keys.length) this.err(`\`${tb.name}\` is looked up by ${tb.keys.map(k => '`' + k.name + '`').join(', ')}`, e.pos);
+      return { h: 'Find', table: tb, args: as.map((a, i) => this.fit(this.ex(a, tb.keys[i].t), tb.keys[i].t, a.pos)), t: this.ty.opt(this.ty.link(tb)) };
+    }
+    if (e.more.length) this.err('one index at a time', e.pos);
+    let i = this.ex(e.i, INT); i = this.fit(i, INT, e.i.pos);
+    if (x.t === TEXT) return { h: 'B', f: 'byte_at', args: [x, i], t: INT, pos: e.pos };
+    if (x.t.k !== 'list') this.err(`I can't index into \`${tstr(x.t)}\``, e.pos, x.t.k === 'back' ? 'copy it to a list first: `[x for x in ...]`' : x.t.k === 'opt' ? 'it might be `none`: use `if let` or `!`' : undefined);
+    return { h: 'Idx', e: x, i, t: x.t.of, pos: e.pos };
+  }
+  eSlice(e) {
+    const x = this.ex(e.e); if (x.t !== TEXT && x.t.k !== 'list') this.err(`I can't take a slice of \`${tstr(x.t)}\``, e.pos);
+    const a = e.a ? this.fit(this.ex(e.a, INT), INT, e.a.pos) : { h: 'Const', v: 0n, t: INT }, b = e.b ? this.fit(this.ex(e.b, INT), INT, e.b.pos) : null;
+    return { h: 'B', f: 'slice', args: b ? [x, a, b] : [x, a], t: x.t, pos: e.pos };
+  }
+  fill(d, args, pos, what) {
+    // match call arguments with fields, by position or name
+    const fs = d.fields.filter(f => !f.back), out = new Map(); let i = 0, named = false;
+    for (const a of args) {
+      let f;
+      if (a.mut) this.err('`mut` only goes in calls to functions', a.pos);
+      if (a.name) { named = true; f = fs.find(x => x.name === a.name); if (!f) { const g = near(a.name, fs.map(x => x.name)); const bk = d.fields.find(x => x.name === a.name && x.back); this.err(`${what} has no field \`${a.name}\``, a.pos, bk ? `\`${a.name}\` fills itself in from \`${bk.back.table}.${bk.back.field}\`` : g ? `did you mean \`${g}\`?` : undefined); } }
+      else { if (named) this.err('give the remaining values by name too', a.pos); f = fs[i++]; if (!f) this.err(`${what} has only ${fs.length} field${fs.length === 1 ? '' : 's'}`, a.pos); }
+      if (out.has(f)) this.err(`\`${f.name}\` is given twice`, a.pos);
+      out.set(f, this.fit(this.ex(a.e, f.t), f.t, a.e.pos));
+    }
+    const missing = [], order = [...out.keys()];
+    const vals = fs.map(f => {
+      if (out.has(f)) return out.get(f); if (f.def) return f.def;
+      if (f.t.k === 'opt') return { h: 'None', t: f.t }; if (f.t.k === 'list') return { h: 'List', items: [], t: f.t };
+      missing.push(f.name); return null;
+    });
+    if (missing.length) this.err(`${what} needs ${missing.map(m => '`' + m + '`').join(', ')}`, pos, `for example \`${missing[0]}: ...\``);
+    return { vals, order: order.map(f => fs.indexOf(f)) };
+  }
+  eNew(e) {
+    const d = this.types.get(e.table); if (d?.k !== 'table') this.err(`there is no table called \`${e.table}\``, e.pos, d ? `\`${e.table}\` is a plain value: write \`${e.table}(...)\` without \`new\`` : undefined);
+    const { vals, order } = this.fill(d, e.args, e.pos, `\`${d.name}\``); return { h: 'New', table: d, vals, order, t: this.ty.link(d), pos: e.pos };
+  }
+  // if / match as statement or value
+  merge(bs, want, poss) {
+    let t = null;
+    for (const b of bs) { if (b.t === NEVER) continue; if (!t) t = b.t; else if (t !== b.t) { if (t === NONE) t = b.t.k === 'opt' ? b.t : this.ty.opt(b.t); else if (b.t === NONE) t = t.k === 'opt' ? t : this.ty.opt(t); else if (b.t.k === 'opt' && b.t.of === t) t = b.t; else if (isFloat(b.t) && isInt(t)) t = b.t; } }
+    t = want || t || NEVER; if (t === NONE) this.err('I cannot tell what kind of optional this is', poss[0]);
+    bs.forEach((b, i) => { if (b.t !== NEVER) { if (!b.val && t !== UNIT) this.err(`this branch has no value, but \`${tstr(t)}\` is expected`, poss[i]); if (b.val) { b.val = this.fit(b.val, t, b.val.pos ?? poss[i]); b.t = t; } } });
+    return t;
+  }
+  eIf(e, want, asStmt, ok) { return this.inExpr(asStmt || ok, () => this.eIf_(e, want, asStmt)); }
+  inExpr(fine, f) { if (fine) return f(); this.fx.loops.push({ expr: true }); try { return f(); } finally { this.fx.loops.pop(); } }
+  eIf_(e, want, asStmt) {
+    const s0 = this.save(); let conds, then;
+    if (!asStmt && !e.els) this.err('an `if` used as a value needs an `else`', e.pos);
+    this.fx.scopes.push(new Map()); conds = this.conds(e.conds, true); const sc = this.save(); then = this.block(e.then, asStmt ? null : want, !asStmt); this.fx.scopes.pop();
+    const s1 = this.save(); this.load({ weak: sc.weak, dead: false });
+    const els = e.els ? (asStmt && e.els.length === 1 && e.els[0].k === 'ExprS' && e.els[0].e.k === 'If' ? this.elseIf(e.els[0].e) : this.block(e.els, asStmt ? null : want, !asStmt)) : null;
+    const s2 = this.save(); this.join(s1, s2); this.fx.dead = s1.dead && s2.dead;
+    const t = asStmt ? (this.fx.dead ? NEVER : UNIT) : this.merge([then, els], want, [e.pos, e.pos]);
+    return { h: 'If', conds, then, els, t };
+  }
+  elseIf(e) { const h = this.eIf(e, undefined, true); return { blk: 1, ss: [{ s: 'Expr', e: h }], val: null, t: h.t, dead: h.t === NEVER }; }
+  eMatch(e, want, asStmt, ok) { return this.inExpr(asStmt || ok, () => this.eMatch_(e, want, asStmt)); }
+  eMatch_(e, want, asStmt) {
+    this.fx.okCall = e.e;
+    const x = this.ex(e.e); if (x.t.k === 'back' || x.t.k === 'tableref' || x.t === UNIT || x.t === NONE) this.err('I can\'t match on this', e.e.pos);
+    const s0 = this.save(), arms = [], ends = [], seen = this.seen();
+    if (!e.arms.length) this.err('`match` needs at least one arm', e.pos);
+    for (const a of e.arms) {
+      if (seen.all) this.err('this arm can never be reached', a.pos);
+      this.load(s0); this.fx.scopes.push(new Map());
+      const pats = a.pats.map(p => this.pat(p, x.t, a.pats.length > 1)), guard = a.guard ? this.fit(this.ex(a.guard, BOOL), BOOL, a.guard.pos) : null;
+      const b = this.block(a.body, asStmt ? null : want, !asStmt); this.fx.scopes.pop();
+      arms.push({ arm: 1, pats, guard, b }); ends.push(this.save());
+      if (!guard) for (const p of pats) this.cover(p, seen);
+    }
+    this.exhaust(x.t, seen, e.pos);
+    let st = ends[0]; for (const s of ends.slice(1)) { this.load(st); this.join(st, s); this.fx.dead = st.dead && s.dead; st = this.save(); } this.load(st);
+    const t = asStmt ? (this.fx.dead ? NEVER : UNIT) : this.merge(arms.map(a => a.b), want, e.arms.map(a => a.pos));
+    return { h: 'Match', e: x, arms, t };
+  }
+  seen() { return { vs: new Set(), all: false, none: false, in: null }; }
+  always(p) { return p.p === 'wild' || p.p === 'bind'; }
+  cover(p, seen) {
+    if (this.always(p)) seen.all = true; else if (p.p === 'variant' && p.subs.every(s => this.always(s))) seen.vs.add(p.vr.tag);
+    else if (p.p === 'none') seen.none = true; else if (p.p === 'some') this.cover(p.sub, seen.in ??= this.seen()); else if (p.p === 'const' && p.t === BOOL) seen.vs.add(Number(p.v.v));
+  }
+  exhaust(t, seen, pos) {
+    const miss = this.missing(t, seen);
+    if (miss.length) this.err(`this \`match\` misses ${miss.map(m => '`' + m + '`').join(', ')}`, pos, 'add the missing arms, or `_ => ...` for everything else');
+  }
+  missing(t, seen) {
+    if (seen.all) return [];
+    return t.k === 'enum' ? t.d.variants.filter(v => !seen.vs.has(v.tag)).map(v => v.name + (v.fields.length ? `(${v.fields.map(() => '_').join(', ')})` : '')) : t === BOOL ? [0, 1].filter(b => !seen.vs.has(b)).map(b => (b ? 'true' : 'false'))
+      : t.k === 'opt' ? [...(seen.none ? [] : ['none']), ...(!seen.in ? ['some(_)'] : this.missing(t.of, seen.in).map(m => m === '_' ? 'some(_)' : m))] : ['_'];
+  }
+  pat(p, t, noBind) {
+    switch (p.k) {
+      case 'PWild': return { p: 'wild' };
+      case 'PBind': if (noBind) this.err('names can\'t be used together with `|`', p.pos); return { p: 'bind', v: this.declare(p.n, t, p.pos) };
+      case 'PNone': if (t.k !== 'opt') this.err(`\`${tstr(t)}\` is never \`none\``, p.pos); return { p: 'none' };
+      case 'PSome': if (t.k !== 'opt') this.err(`\`${tstr(t)}\` is never \`none\``, p.pos, 'match the value directly'); return { p: 'some', sub: this.pat(p.sub, t.of, noBind) };
+      case 'PLit': { const v = this.fit(this.ex(p.e, t.k === 'opt' ? t.of : t), t.k === 'opt' ? t.of : t, p.pos); const c = { p: 'const', v, t: v.t }; return t.k === 'opt' ? { p: 'some', sub: c } : c; }
+      case 'PVar': {
+        if (t.k === 'opt') return { p: 'some', sub: this.pat(p, t.of, noBind) };
+        if (t.k !== 'enum') this.err(`\`${tstr(t)}\` has no variants`, p.pos);
+        const v = t.d.variants.find(x => x.name === p.n); if (!v || (p.en && p.en !== t.d.name)) { const g = near(p.n, t.d.variants.map(x => x.name)); this.err(`\`${t.d.name}\` has no variant \`${p.n}\``, p.pos, g ? `did you mean \`${g}\`?` : `it has: ${t.d.variants.map(x => x.name).join(', ')}`); }
+        if (p.subs.length !== v.fields.length) this.err(`\`${v.name}\` carries ${v.fields.length} value${v.fields.length === 1 ? '' : 's'}`, p.pos, v.fields.length ? `\`${v.name}(${v.fields.map(f => /^\d/.test(f.name) ? '_' : f.name).join(', ')})\`` : undefined);
+        return { p: 'variant', vr: v, et: t, subs: p.subs.map((s, i) => this.pat(s, v.fields[i].t, noBind)) };
+      }
+    }
+  }
+
+  // ---- places that can be changed
+  canChange(v, pos) {
+    if (v.mut) return;
+    this.err(`\`${v.name}\` can't be changed`, pos, v.param !== undefined ? `write \`mut ${v.name}\` in the parameter list to change the caller's value, or copy it: \`var ${v.name}2 = ${v.name}\`` : v.loopVar ? 'loop variables are read-only; to change a list item write `xs[i] = ...`' : `declare it with \`var ${v.name} = ...\``);
+  }
+  place(e) {
+    const h = this.ex(e); this.checkPlace(h, e.pos, true); return h;
+  }
+  checkPlace(h, pos, top) {
+    if (h.h === 'Var') { this.canChange(h.v, pos); if (h.weak) { if (top) this.fit(h, h.v.t, pos); } return; }
+    if (h.h === 'Col') { if (h.f.key) this.err(`\`${h.f.name}\` is a key, so it can't change`, pos, 'delete the row and make a new one'); return; }
+    if (h.h === 'Fld') return this.checkPlace(h.e, pos);
+    if (h.h === 'Idx') return this.checkPlace(h.e, pos);
+    if (h.h === 'Back') this.err(`\`${h.f.name}\` keeps itself up to date`, pos, `change \`${h.f.link.owner.name}.${h.f.link.name}\` instead`);
+    if (h.h === 'Rows' || (h.h === 'B' && h.f === 'len')) this.err('a length can\'t be assigned', pos);
+    this.err('this can\'t be changed', pos);
+  }
+  root(h) { while (h.h === 'Fld' || h.h === 'Idx') h = h.e; return h; }
+
+  // ---- calls
+  eCall(e, want, asStmt, ok) {
+    let { f, args } = e, name = f.n;
+    if (f.k === 'Field') {
+      if (f.e.k === 'Name' && upper(f.e.n) && this.types.get(f.e.n)?.k === 'enum') {
+        const d = this.types.get(f.e.n), v = d.variants.find(x => x.name === name); if (!v) this.err(`\`${d.name}\` has no variant \`${name}\``, f.pos); return this.variant(v, args, e.pos);
+      }
+      if (f.opt) this.err('`?.` works on fields, not calls', f.pos, 'use `if let`');
+      args = [{ name: null, mut: false, e: f.e, recv: true, pos: f.e.pos }, ...args];
+    }
+    if (upper(name)) {
+      const v = this.pickVariant(name, want, e.pos); if (v) return this.variant(v, args, e.pos);
+      const d = this.types.get(name);
+      if (d?.k === 'struct') { const { vals, order } = this.fill(d, args, e.pos, `\`${name}\``); return { h: 'Struct', vals, order, t: this.ty.struct(d) }; }
+      if (d?.k === 'table') this.err(`rows are made with \`new\``, e.pos, `write \`new ${name}(...)\``);
+      this.err(`there is nothing called \`${name}\``, e.pos, near(name, [...this.types.keys(), ...this.variants.keys()]) ? `did you mean \`${near(name, [...this.types.keys(), ...this.variants.keys()])}\`?` : undefined);
+    }
+    const d = this.fns.get(name);
+    if (d) return this.callFn(d, args, e, ok);
+    if (BUILTINS.has(name)) return this.builtin(name, args, e, want);
+    if (this.find(name)) this.err(`\`${name}\` is a value, not a function`, e.pos);
+    const g = near(name, [...this.fns.keys(), ...BUILTINS]); this.err(`there is no function called \`${name}\``, e.pos, g ? `did you mean \`${g}\`?` : undefined);
+  }
+  variant(v, args, pos) { const { vals, order } = this.fill({ fields: v.fields }, args, pos, `\`${v.name}\``); return { h: 'Variant', vr: v, args: vals, order, t: this.ty.enum(v.en) }; }
+  callFn(d, args, e, ok) {
+    const out = [], ts = [];
+    if (args.length !== d.params.length || args.some(a => a.name && !d.params.some(p => p.name === a.name))) { const bad = args.find(a => a.name && !d.params.some(p => p.name === a.name)); this.err(bad ? `\`${d.name}\` has no parameter \`${bad.name}\`` : `\`${d.name}\` takes ${d.params.length} value${d.params.length === 1 ? '' : 's'}, but got ${args.length}`, bad ? bad.pos : e.pos, `\`${d.name}(${d.params.map(p => (p.mut ? 'mut ' : '') + p.name).join(', ')})\``); }
+    const roots = [];
+    args.forEach((a, i) => {
+      const j = a.name ? d.params.findIndex(p => p.name === a.name) : i, p = d.params[j], pt = p.type ? this.type(p.type) : undefined;
+      if (out[j]) this.err(`\`${p.name}\` is given twice`, a.pos);
+      if (p.mut) {
+        if (!a.mut && !a.recv) this.err(`\`${d.name}\` changes this value`, a.pos, `say so at the call: \`mut ...\``);
+        const h = this.place(a.e); if (pt && h.t !== pt) this.err(`expected \`${tstr(pt)}\`, found \`${tstr(h.t)}\``, a.pos);
+        const r = this.root(h), id = r.h === 'Var' ? r.v : r.f;
+        if (roots.includes(id)) this.err('the same value can\'t be changed through two parameters at once', a.pos);
+        roots.push(id);
+        if (r.h === 'Col' && this.commits.get(d.name)) this.err(`\`${d.name}\` commits, which could delete the row this value lives in`, a.pos, 'copy the value to a `var` first');
+        out[j] = { arg: 1, mut: true, e: h }; ts[j] = h.t; return;
+      }
+      if (a.mut) this.err(`\`${d.name}\` doesn't change this value`, a.pos, 'remove `mut`');
+      let h = this.ex(a.e, pt); if (pt) h = this.fit(h, pt, a.e.pos);
+      else { if (h.t === NONE) this.err('I cannot tell what kind of optional this is', a.pos); if (h.t.k === 'back' || h.t.k === 'tableref' || h.t === UNIT) this.err('this can\'t be passed to a function', a.pos, h.t.k === 'back' ? 'pass the row, or copy the links with `[x for x in ...]`' : undefined); }
+      out[j] = { arg: 1, e: h }; ts[j] = h.t === NEVER && pt ? pt : h.t;
+    });
+    let inst;
+    try { inst = this.instance(d, ts, e.pos); }
+    catch (er) { if (d.params.every(p => p.type) || !(er instanceof VgError)) throw er; er.message += ` (while using \`${d.name}\` with ${ts.map(t => '`' + tstr(t) + '`').join(', ')})`; throw er; }
+    if (inst.bad) throw Object.assign(new VgError('', 0), { silent: true });
+    const h = { h: 'Call', fn: inst, args: out, t: inst.ret, pos: e.pos };
+    if (inst.commits) {
+      if (!ok) this.err(`\`${d.name}\` commits, so it needs a line of its own`, e.pos, `\`let x = ${d.name}(...)\` first, then use \`x\``);
+      h.roots = this.onCommit(e.pos, `\`${d.name}\` commits, so it`);
+    }
+    return h;
+  }
+  builtin(n, args, e, want) {
+    const pos = e.pos, A = args.map(a => a.e), need = (k, sig) => { if (args.length !== k) this.err(`\`${n}\` takes ${k} value${k === 1 ? '' : 's'}, but got ${args.length}`, pos, sig); };
+    const bad = args.find(a => a.name || (a.mut && !LISTMUT.hasOwnProperty(n))); if (bad) this.err(bad.name ? `\`${n}\` has no named parameters` : 'remove `mut`', bad.pos);
+    const arg = (i, t) => this.fit(this.ex(A[i], t), t, A[i].pos), B = (f, as, t, more) => ({ h: 'B', f, args: as, t, pos, ...more });
+    if (BASE[n]) {
+      need(1); const t = BASE[n]; if (t === TEXT) { const x = this.ex(A[0]); this.showable(x, A[0].pos); return x.t === TEXT ? x : { h: 'Interp', parts: [{ e: x, fmt: null }], t: TEXT }; }
+      const x = this.ex(A[0]); if (!(isNum(x.t) || (x.t === BOOL && isInt(t))) || t === BOOL) this.err(`I can't turn \`${tstr(x.t)}\` into \`${n}\``, pos, x.t === TEXT && isNum(t) ? `use \`.to_${isInt(t) ? 'int' : 'float'}()\`, which can fail` : undefined);
+      return x.t === t ? { ...x, lit: false } : { h: 'Cast', e: x, t };
+    }
+    if (n === 'print') { const xs = A.map(a => { const x = this.ex(a); this.showable(x, a.pos); return x; }); return { h: 'Print', args: xs, t: UNIT }; }
+    if (n === 'fail') { need(1); return { h: 'Fail', e: arg(0, TEXT), t: NEVER, pos }; }
+    if (n === 'assert') { if (args.length < 1 || args.length > 2) need(1); return { h: 'Assert', c: arg(0, BOOL), e: args[1] ? arg(1, TEXT) : null, t: UNIT, pos }; }
+    if (n === 'len') { need(1); const x = this.ex(A[0]); if (!(x.t.k === 'list' || x.t === TEXT || x.t.k === 'back' || x.t.k === 'tableref')) this.err(`\`${tstr(x.t)}\` has no length`, pos); return this.len(x); }
+    if (n === 'doomed') { need(1, '`doomed(row)` is true once the row was deleted but not yet committed'); const x = this.ex(A[0]); if (x.t.k !== 'link') this.err('`doomed` needs a row', pos); return { h: 'Doomed', e: x, t: BOOL }; }
+    if (n === 'clock') { need(0); return B('clock', [], FLOAT); }
+    if (n === 'input') { need(0); return B('input', [], TEXT); }
+    if (n === 'rand') { need(0); return B('rand', [], FLOAT); }
+    if (n === 'rand_int') { need(1, '`rand_int(6)` gives 0 to 5'); return B('rand_int', [arg(0, INT)], INT); }
+    if (n === 'seed') { need(1); return B('seed', [arg(0, INT)], UNIT); }
+    if (DRAW[n]) { const sig = DRAW[n]; need(sig.length); return B(n, sig.map((t, i) => arg(i, t)), n === 'touching' ? BOOL : sig.length ? UNIT : FLOAT); }
+    if (n === 'dot') { need(2); const a = this.ex(A[0]), v = this.ty.vecOf(a.t); if (!v) this.err('`dot` needs two structs made of numbers', pos); return B('dot', [a, arg(1, a.t)], v); }
+    if (n === 'pow' || n === 'atan2') { need(2); return B(n, [arg(0, FLOAT), arg(1, FLOAT)], FLOAT); }
+    if (n === 'clamp') { need(3, '`clamp(x, low, high)`'); const x = this.ex(A[0], want); if (!isNum(x.t)) this.err('`clamp` needs numbers', pos); return B('clamp', [x, arg(1, x.t), arg(2, x.t)], x.t); }
+    if (MATH1.has(n)) {
+      need(1); let x = this.ex(A[0], n === 'abs' ? want : FLOAT); if (x.lit && n !== 'abs') x = this.adapt(x, FLOAT, pos);
+      if (n === 'abs' ? !isNum(x.t) : !(x.t === FLOAT || (x.t === F32 && ['sqrt', 'floor', 'ceil', 'round'].includes(n)))) this.err(`\`${n}\` needs a \`float\`, but this is \`${tstr(x.t)}\``, A[0].pos, isNum(x.t) ? 'convert it: `float(...)`' : undefined); return B(n, [x], x.t);
+    }
+    if ((n === 'min' || n === 'max') && args.length === 2) {
+      let a = this.ex(A[0], want), b = this.ex(A[1], want); [a, b] = this.level(a, b, pos);
+      if (a.t !== b.t || !isNum(a.t)) this.err(`\`${n}\` needs two numbers of the same type, not \`${tstr(a.t)}\` and \`${tstr(b.t)}\``, pos); return B(n, [a, b], a.t);
+    }
+    if (AGGS.has(n) && args.length === 1 && n !== 'first') {
+      const x = this.ex(A[0]); if (x.t.k !== 'list' && x.t.k !== 'back' && x.t.k !== 'tableref') this.err(`\`${n}\` works on lists and loops`, pos, `for example \`${n}(x for x in xs)\``);
+      if (n === 'count') return this.len(x);
+      const nm = { k: 'Name', n: 'it', pos }; return this.eAgg({ op: n, body: nm, gens: [{ vars: ['it'], src: A[0], where: null, order: [], pos }], pos }, want);
+    }
+    const x0 = A.length ? this.ex(A[0]) : this.err(`\`${n}\` needs a value to work on`, pos);
+    if (x0.t.k === 'opt') this.err(`this might be \`none\`, so \`.${n}()\` can't be used yet`, pos, 'use `if let`, `??` or `!`');
+    if (x0.t === TEXT && TEXTFN[n]) {
+      const sig = TEXTFN[n]; need(sig.length + 1); const as = [x0, ...sig.map((t, i) => arg(i + 1, t))];
+      return B('text_' + n, as, { contains: BOOL, starts_with: BOOL, ends_with: BOOL, find: this.ty.opt(INT), split: this.ty.list(TEXT), lines: this.ty.list(TEXT), words: this.ty.list(TEXT), chars: this.ty.list(TEXT), to_int: this.ty.opt(INT), to_float: this.ty.opt(FLOAT) }[n] || TEXT);
+    }
+    if (x0.t.k === 'list') {
+      const t = x0.t, el = t.of;
+      if (n === 'contains') { need(2); return B('contains', [x0, arg(1, el)], BOOL); }
+      if (n === 'first' || n === 'last') { need(1); if (el.k === 'opt') this.err(`\`${n}\` of a list of optionals is confusing`, pos, 'index it instead'); return B(n, [x0], this.ty.opt(el)); }
+      if (n === 'join') { need(2); if (el !== TEXT) this.err('`join` needs a list of text', pos, '`["{x}" for x in xs].join(", ")`'); return B('join', [x0, arg(1, TEXT)], TEXT); }
+      if (LISTMUT.hasOwnProperty(n)) {
+        need(LISTMUT[n] + 1); this.checkPlace(x0, A[0].pos, true); const P = (as, r) => ({ h: 'B', f: n, place: x0, args: as, t: r, pos });
+        if (n === 'push') return P([arg(1, el)], UNIT);
+        if (n === 'pop') { if (el.k === 'opt') this.err('`pop` on a list of optionals is confusing', pos); return P([], this.ty.opt(el)); }
+        if (n === 'insert') return P([arg(1, INT), arg(2, el)], UNIT);
+        if (n === 'remove') return P([arg(1, INT)], el);
+        if (n === 'extend') return P([arg(1, t)], UNIT);
+        if (n === 'swap') return P([arg(1, INT), arg(2, INT)], UNIT);
+        if (n === 'sort' && !isNum(el) && el !== TEXT) this.err(`I don't know how to sort \`${tstr(el)}\``, pos, '`xs = [x for x in xs order by x.something]`');
+        return P([], UNIT);
+      }
+    }
+    if (x0.t.k === 'back' && n === 'contains') { need(2); const l = this.ty.link(x0.t.table); return this.compare('==', { h: 'Col', row: this.fit(this.ex(A[1], l), l, A[1].pos), f: x0.f.link, t: x0.f.link.t }, x0.row, { pos, a: A[0], b: A[0] }); }
+    this.err(`\`${n}\` doesn't work on \`${tstr(x0.t)}\``, pos);
+  }
+
+  // ---- effects: which columns does each function read and write, and through which rows?
+  effects() {
+    const list = [...this.insts.values()].filter(i => i.body);
+    for (const i of list) { i.eff = { reads: new Set(), writes: new Map(), news: new Set(), dels: new Map(), commits: i.commits, prints: false, rand: false, heap: false }; i.own = this.collect(i.body, i); if (this.ty.hasHeap(i.ret)) i.own.heap = true; }
+    for (let ch = true; ch;) {
+      ch = false;
+      for (const i of list) {
+        const e = i.eff, before = size(e); apply(e, i.own, i);
+        for (const c of i.own.calls) apply(e, this.through(c, i), i);
+        if (size(e) !== before) ch = true;
+      }
+    }
+    function size(e) { let n = e.reads.size + e.news.size + e.prints + e.rand + e.heap; for (const s of e.writes.values()) n += s.size + 1; for (const s of e.dels.values()) n += s.size + 1; return n; }
+    function apply(e, x) {
+      x.reads.forEach(f => e.reads.add(f)); x.news.forEach(t => e.news.add(t)); e.prints ||= x.prints; e.rand ||= x.rand; e.heap ||= x.heap;
+      for (const k of ['writes', 'dels']) for (const [f, s] of x[k]) { if (!e[k].has(f)) e[k].set(f, new Set()); s.forEach(r => e[k].get(f).add(r)); }
+    }
+    // which tables can ever lose rows?
+    this.mortal = new Set(); for (const i of list) for (const t of i.eff.dels.keys()) this.mortal.add(t);
+    for (let ch = true; ch;) { ch = false; for (const t of this.tables) if (!this.mortal.has(t) && t.fields.some(f => !f.back && this.dies(f.t))) { this.mortal.add(t); ch = true; } }
+  }
+  dies(t) { return t.k === 'link' ? this.mortal.has(t.table) : t.k === 'struct' ? t.d.fields.some(f => this.dies(f.t)) : t.k === 'enum' ? t.d.variants.some(v => v.fields.some(f => this.dies(f.t))) : false; }
+  // effects of one call seen from the caller: parameter rows become the caller's rows
+  through(c, inst) {
+    const e = c.fn.eff, map = s => { const r = new Set(); for (const k of s) r.add(typeof k === 'number' ? this.rowRoot(c.args[k]?.e) : k); return r; }, m = x => new Map([...x].map(([f, s]) => [f, map(s)]));
+    return { reads: e.reads, news: e.news, prints: e.prints, rand: e.rand, heap: e.heap, writes: m(e.writes), dels: m(e.dels) };
+  }
+  // a row reached directly through a parameter or loop variable, or '*' for "some other row"
+  rowRoot(h) { return h?.h === 'Var' && !h.v.mut ? (h.v.param !== undefined ? h.v.param : h.v) : '*'; }
+  collect(body, inst) {
+    const x = { reads: new Set(), writes: new Map(), news: new Set(), dels: new Map(), prints: false, rand: false, heap: false, calls: [], readVia: [], sets: [], resizes: [] };
+    const wr = (m, f, r) => { if (!m.has(f)) m.set(f, new Set()); m.get(f).add(r); };
+    const wrPlace = h => { const r = this.root(h); if (r.h === 'Col') return wr(x.writes, r.f, this.rowRoot(r.row)); x.sets.push(r.v); let p = h, ix = false; while (p !== r) { ix ||= p.h === 'Idx'; p = p.e; } if (ix) x.mem = true; else x.resizes.push(r.v); };
+    const go = (h, lhs) => {
+      if (Array.isArray(h)) { h.forEach(y => go(y)); return; }
+      if (!h || typeof h !== 'object') return;
+      if (!(h.h || h.s || h.p || h.gen || h.blk || h.cond || h.arg || h.arm || (h.e && h.fmt !== undefined))) return;
+      if (h.h === 'Col') { x.reads.add(h.f); x.readVia.push({ f: h.f, r: this.rowRoot(h.row), pos: h.pos }); go(h.row); return; }
+      if (h.h === 'Back' || h.h === 'BackLen' || (h.gen && h.kind === 'back')) { x.reads.add(h.f.link); x.readVia.push({ f: h.f.link, r: '*', pos: h.pos }); }
+      if (h.h === 'Find') h.table.keys.forEach(k => x.reads.add(k));
+      if (h.h === 'New') { x.news.add(h.table); }
+      if (h.h === 'Print') x.prints = true;
+      if (h.h === 'B' && ['rand', 'rand_int', 'seed', 'input'].includes(h.f)) x.rand = true;
+      if (h.h === 'B' && /^draw_/.test(h.f)) x.prints = true;
+      if (['Interp', 'Cat', 'ListCat', 'List', 'Comp', 'Fill'].includes(h.h) || (h.h === 'B' && (h.place || /^text_|^slice$|^join$|^input$/.test(h.f)))) x.heap = true;
+      if ((h.s === 'Let' || h.s === 'LetElse' || h.cond || h.p === 'bind') && h.v && h.v.t && this.ty.hasHeap(h.v.t)) x.heap = true;
+      if (h.h && h.t?.key && !['Var', 'Col', 'Fld', 'Idx', 'Text', 'None'].includes(h.h) && !['tableref', 'back', 'never', 'unit', 'none'].includes(h.t.k) && this.ty.hasHeap(h.t)) x.heap = true;
+      if (h.h === 'Call') { x.calls.push(h); if (h.args.some(a => a.mut && this.ty.hasHeap(a.e.t))) x.mem = true; for (const a of h.args) if (a.mut) wrPlace(a.e); }
+      if (h.h === 'B' && h.place) { wrPlace(h.place); }
+      if (h.s === 'Assign') { wrPlace(h.place); go(h.e); if (h.op) go(h.place); else { let p = h.place; while (p.h === 'Fld' || p.h === 'Idx') { if (p.h === 'Idx') go(p.i); p = p.e; } if (p.h === 'Col') { go(p.row); } } return; }
+      if (h.s === 'Commit') x.commit = true; if (h.s === 'Attempt') x.heap = true;
+      if (h.s === 'Delete') wr(x.dels, h.e.t.table, this.rowRoot(h.e));
+      if (h.s === 'Clear') wr(x.dels, h.table, '*');
+      for (const k in h) if (!LINKS.has(k)) go(h[k]);
+      if (h.p === 'const') go(h.v); if (h.h === 'Fill') go(h.v);
+    };
+    go(body); return x;
+  }
+  effOf(node, inst) {
+    // full effects of a piece of a function, calls included
+    const x = this.collect(node, inst), e = { reads: new Set(x.reads), writes: new Map(x.writes), news: new Set(x.news), dels: new Map(x.dels), prints: x.prints, rand: x.rand, heap: x.heap, commits: !!x.commit, sets: x.sets, resizes: x.resizes, mem: !!x.mem, readVia: [...x.readVia], calls: x.calls };
+    for (const c of x.calls) {
+      const y = this.through(c, inst); y.reads.forEach(f => { e.reads.add(f); }); y.news.forEach(t => e.news.add(t)); e.prints ||= y.prints; e.rand ||= y.rand; e.heap ||= y.heap; e.commits ||= c.fn.commits;
+      for (const k of ['writes', 'dels']) for (const [f, s] of y[k]) { e[k].set(f, new Set([...(e[k].get(f) || []), ...s])); }
+      for (const r of this.readsVia(c.fn)) e.readVia.push({ f: r.f, r: typeof r.r === 'number' ? this.rowRoot(c.args[r.r]?.e) : r.r, pos: c.pos });
+    }
+    return e;
+  }
+  readsVia(fn, seen = new Set()) {
+    if (fn.via) return fn.via; if (seen.has(fn)) return []; seen.add(fn);
+    const out = fn.own.readVia.map(r => ({ f: r.f, r: typeof r.r === 'number' || r.r === '*' ? r.r : '*' }));
+    for (const c of fn.own.calls) for (const r of this.readsVia(c.fn, seen)) out.push({ f: r.f, r: typeof r.r === 'number' ? ((q => typeof q === 'number' ? q : '*')(this.rowRoot(c.args[r.r]?.e))) : '*' });
+    return fn.via = out;
+  }
+  contracts() {
+    for (const i of this.insts.values()) this.guard(() => {
+      if (i.decl.pure) {
+        const e = i.eff, w = [...e.writes.keys()][0], d = [...e.dels.keys()][0], n = [...e.news][0];
+        const why = w ? `changes \`${w.owner.name}.${w.name}\`` : d ? `deletes from \`${d.name}\`` : n ? `adds to \`${n.name}\`` : e.prints ? 'prints' : e.rand ? 'uses random numbers or input' : e.commits ? 'commits' : null;
+        if (why) this.err(`\`${i.name}\` is marked \`pure\`, but it ${why}`, i.decl.pos);
+      }
+      const visit = h => {
+        if (Array.isArray(h)) return h.forEach(visit); if (!h || typeof h !== 'object' || !(h.s || h.h || h.blk || h.gen || h.cond || h.arg || h.arm)) return;
+        if (h.s === 'For') this.guard(() => this.loopRules(h, i));
+        if (h.h === 'Call') for (const a of h.args) if (a.mut) { const r = this.root(a.e); if (r.h === 'Col' && (h.fn.eff.reads.has(r.f) || h.fn.eff.writes.has(r.f))) this.guard(() => this.err(`\`${h.fn.name}\` also uses \`${r.f.owner.name}.${r.f.name}\` directly, while changing it through \`mut\``, h.pos, 'copy the value to a `var`, call, and store it back')); }
+        for (const k in h) if (!LINKS.has(k)) visit(h[k]);
+      };
+      visit(i.body);
+    });
+  }
+  // Can the rows of this table loop be processed in any order, or all at once?
+  independent(h, inst) {
+    const e = this.effOf([h.b, h.g.where], inst), v = h.g.v, bad = (why, pos, hint) => ({ why, pos: pos ?? h.pos, hint });
+    if (e.commits) return bad('it commits'); if (e.news.size) return bad(`it adds rows to \`${[...e.news][0].name}\``, undefined, 'collect what you need, then add the rows after the loop');
+    const dc = e.calls.find(c => c.fn.eff.dels.size); if (dc) return bad(`it calls \`${dc.fn.name}\`, which deletes rows`, dc.pos, 'put the `delete` directly in the loop');
+    if (e.prints) return bad('it prints or draws, and the order would be random'); if (e.rand) return bad('it uses the shared random-number generator');
+    if (e.heap) return bad('it builds text or lists', undefined, 'keep `par` loops to numbers, bools and links');
+    for (const [f, s] of e.writes) {
+      if ([...s].some(r => r !== v)) return bad(`it changes \`${f.owner.name}.${f.name}\` on rows other than \`${v.name}\``, undefined, `two workers could write the same row: change only \`${v.name}\`, or use a plain \`for\``);
+      if (f.chain) return bad(`it re-links \`${f.owner.name}.${f.name}\`, which has back-links`); if (!f.t || this.ty.hasHeap(f.t)) return bad(`it changes text or lists in \`${f.owner.name}.${f.name}\``);
+      const r = e.readVia.find(q => q.f === f && q.r !== v); if (r) return bad(`it changes \`${f.owner.name}.${f.name}\` while also reading it from other rows`, r.pos, 'the answer would depend on timing: write to a second field, then copy it over in another loop');
+    }
+    for (const [t, s] of e.dels) if ([...s].some(r => r !== v)) return bad(`it deletes rows other than \`${v.name}\``);
+    return { ok: true, eff: e };
+  }
+  loopRules(h, inst) {
+    if (h.g.kind === 'back') { const e = this.effOf(h.b, inst); if (e.writes.has(h.g.f.link)) this.err(`this loop walks \`${h.g.f.owner.name}.${h.g.f.name}\` and changes \`${h.g.f.link.owner.name}.${h.g.f.link.name}\` at the same time`, h.pos, `copy the rows first: \`for x in [x for x in ...${h.g.f.name}] { ... }\``); }
+    if (h.g.kind !== 'table') return;
+    const r = this.independent(h, inst); h.indep = !!r.ok && (h.par || (!r.eff.dels.size && !r.eff.mem));
+    if (!h.par) return;
+    if (!r.ok) this.err(`this loop can't run in parallel: ${r.why}`, r.pos, r.hint);
+    // outer variables may only be folded into with += min= style updates
+    const inner = new Set(); const decl = x => { if (Array.isArray(x)) return x.forEach(decl); if (!x || typeof x !== 'object') return; if ((x.s === 'Let' || x.s === 'LetElse') || x.cond || x.gen || x.p === 'bind') { if (x.v) inner.add(x.v); if (x.iv) inner.add(x.iv); } for (const k in x) if (!LINKS.has(k)) decl(x[k]); }; decl(h.b); inner.add(h.g.v);
+    const red = new Map(), reads = new Set();
+    const scan = x => {
+      if (Array.isArray(x)) return x.forEach(scan); if (!x || typeof x !== 'object' || !(x.s || x.h || x.blk || x.gen || x.cond || x.arg || x.arm || x.p)) return;
+      if (x.s === 'Break') this.err('`break` can\'t be used in a `par for`', x.pos, 'other workers would already be past that point'); if (x.s === 'Return') this.err('`return` can\'t be used in a `par for`', x.pos);
+      if (x.s === 'While' || x.s === 'For') { const b = x; for (const k in b) if (!LINKS.has(k)) scanIn(b[k]); return; }
+      if (x.s === 'Assign' && this.root(x.place).h === 'Var') { const v = this.root(x.place).v; if (!inner.has(v)) { if (x.place.h !== 'Var' || x.op !== '+' || !(isNum(v.t))) this.err(`workers can't share \`${v.name}\``, x.pos, `the only shared update allowed is \`${v.name} += ...\``); red.set(v, '+'); scan(x.e); return; } }
+      if (x.h === 'Var' && !inner.has(x.v)) reads.add(x.v);
+      for (const k in x) if (!LINKS.has(k)) scan(x[k]);
+    };
+    const scanIn = x => { const E = this.err; scan(x); };
+    scan(h.b); for (const v of red.keys()) if (reads.has(v)) this.err(`workers can't read \`${v.name}\` while they are adding to it`, h.pos);
+    h.red = [...red.keys()];
+  }
+}
+
+// one readable line per function: what it touches
+export function describeEffects(ck) {
+  const nm = f => `${f.owner.name}.${f.name}`, out = [];
+  for (const i of ck.insts.values()) {
+    if (!i.eff) continue; const e = i.eff, w = [...e.writes.keys()].map(nm).sort(), r = [...e.reads].filter(f => !e.writes.has(f)).map(nm).sort();
+    out.push({ name: i.decl.top ? 'program' : i.name, sig: i.params.map(p => tstr(p.t)).join(', '), reads: r, writes: w, adds: [...e.news].map(t => t.name).sort(), deletes: [...e.dels.keys()].map(t => t.name).sort(), commits: e.commits, prints: e.prints, random: e.rand, pure: !w.length && !e.news.size && !e.dels.size && !e.commits && !e.prints && !e.rand });
+  }
+  return out;
+}

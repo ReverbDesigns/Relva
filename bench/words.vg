@@ -1,0 +1,10 @@
+// Count 3,000,000 words from a vocabulary of about 40,000.
+table Word { spelling: text key, n: int = 0 }
+var seed = 1
+var book = ""
+for i in 0..3_000_000 { seed = (seed * 1103515245 + 12345) & 0x7fffffff; let a = (seed >> 9) % 200; seed = (seed * 1103515245 + 12345) & 0x7fffffff; book += "w{a * ((seed >> 9) % 200)} " }
+let t0 = clock()
+for w in book.words() { let r = Word[w] ?? new Word(w); r.n += 1 }
+let ms = (clock() - t0) * 1000
+for w in Word order by w.n desc, w.spelling { print(w.spelling, w.n, len(Word)); break }
+print("time {ms:.1} ms")

@@ -1,0 +1,10 @@
+// Primes below 50,000,000.
+let n = 50_000_000
+let t0 = clock()
+var prime = [true; n]
+var i = 2
+while i * i < n { if prime[i] { var j = i * i; while j < n { prime[j] = false; j += i } }; i += 1 }
+var total = 0
+for i in 2..n { if prime[i] { total += 1 } }
+print(total)
+print("time {(clock() - t0) * 1000:.1} ms")

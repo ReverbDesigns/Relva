@@ -1,0 +1,44 @@
+#!/usr/bin/env node
+// vg: the Verdigris command line.   vg run|build|check|effects|c file.vg
+import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import { spawnSync, execFileSync } from 'node:child_process'; import { fileURLToPath } from 'node:url';
+import { check, compile, formatError, describeEffects } from '../src/verdigris.js'; import { instantiate, Stop } from '../src/host.js';
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), rtc = path.join(root, 'runtime/rt.c');
+const args = process.argv.slice(2), at = args.indexOf('-o'), out0 = at < 0 ? null : args.splice(at, 2)[1];
+const flags = args.filter(a => a.startsWith('--')), [cmd, file] = args.filter(a => !a.startsWith('--')), flag = f => flags.includes(f);
+const odd = flags.find(f => !['--wasm', '--checked', '--paranoid'].includes(f)); if (odd) { console.error(`I don't know the option ${odd}`); process.exit(2); }
+const HELP = `Verdigris 0.1
+
+  vg run file.vg            compile to native code and run it
+  vg run file.vg --wasm     run it as WebAssembly instead
+  vg build file.vg -o out   make a native program
+  vg check file.vg          look for mistakes only
+  vg effects file.vg        show what every function reads and changes
+  vg c file.vg              print the generated C
+
+  --checked   stop when a whole number overflows (off by default, like Rust's release mode)
+  --paranoid  native build with every memory detector on, and a leak check at exit`;
+if (!cmd || !file) { console.log(HELP); process.exit(cmd ? 2 : 0); }
+if (!fs.existsSync(file)) { console.error(`there is no file ${file}`); process.exit(2); }
+const src = fs.readFileSync(file, 'utf8'), bail = es => { for (const e of es) console.error(formatError(src, e, file) + '\n'); process.exit(1); };
+export function build(c, out, paranoid) {
+  const tmp = path.join(os.tmpdir(), `vg-${process.pid}.c`); fs.writeFileSync(tmp, c);
+  const f = paranoid ? ['-O1', '-g', '-DVG_ASAN', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-fno-sanitize=alignment'] : ['-O3', '-march=native', '-fopenmp'];
+  const r = spawnSync('gcc', [...f, '-w', '-fwrapv', '-fno-math-errno', '-fstack-clash-protection', '-o', out, tmp, '-lm'], { encoding: 'utf8' }); fs.unlinkSync(tmp);
+  if (r.error?.code === 'ENOENT') return false; if (r.status) { console.error(r.stderr); process.exit(3); } return true;
+}
+const noGcc = 'gcc was not found, and making a native program needs it';
+if (cmd === 'check') { const r = check(src); if (!r.ok) bail(r.errors); console.log('no mistakes found'); }
+else if (cmd === 'effects') { const r = check(src); if (!r.ok) bail(r.errors); for (const e of describeEffects(r.ck)) console.log(`${e.name}(${e.sig})${e.pure ? '  pure' : ''}${e.reads.length ? '\n  reads    ' + e.reads.join(', ') : ''}${e.writes.length ? '\n  changes  ' + e.writes.join(', ') : ''}${e.adds.length ? '\n  adds     ' + e.adds.join(', ') : ''}${e.deletes.length ? '\n  deletes  ' + e.deletes.join(', ') : ''}${e.commits ? '\n  commits' : ''}`); }
+else if (cmd === 'run' && flag('--wasm')) runWasm();
+else if (cmd === 'run' || cmd === 'build' || cmd === 'c') {
+  const r = compile(src, { target: 'c', checked: flag('--checked'), leaks: flag('--paranoid'), runtime: rtc }); if (!r.ok) bail(r.errors);
+  if (cmd === 'c') console.log(r.c);
+  else { const out = cmd === 'build' ? path.resolve(out0 || path.basename(file, '.vg')) : path.join(os.tmpdir(), `vg-${process.pid}`); if (!build(r.c, out, flag('--paranoid'))) { if (cmd === 'build') { console.error(noGcc); process.exit(3); } console.error('(' + noGcc + ', so this runs as WebAssembly)'); runWasm(); } else if (cmd === 'run') { const x = spawnSync(out, [], { stdio: 'inherit' }); fs.unlinkSync(out); process.exitCode = x.status ?? 139; if (x.signal) console.error(`stopped by ${x.signal}`); } }
+} else { console.log(HELP); process.exitCode = 2; }
+function runWasm() {
+  const r = compile(src, { checked: flag('--checked'), leaks: flag('--paranoid') }); if (!r.ok) bail(r.errors);
+  const rt = new WebAssembly.Module(fs.readFileSync(path.join(root, 'runtime/rt.wasm'))), o = [];
+  const p = instantiate(rt, r.bytes, r.data, { write: s => { o.push(s); if (o.length > 64) process.stdout.write(o.splice(0).join('')); }, input: process.stdin.isTTY ? '' : (() => { try { return fs.readFileSync(0, 'utf8'); } catch { return ''; } })() });
+  try { p.main(); if (p.frame) for (let i = 0; i < 60; i++) p.frame(i / 60); process.stdout.write(o.join('')); if (p.fini) { const n = p.fini(); if (n) { console.error(`LEAK: ${n} blocks still held`); process.exitCode = 99; } } }
+  catch (e) { process.stdout.write(o.join('')); if (!(e instanceof Stop)) throw e; console.error(`stopped${e.line ? ' at line ' + e.line : ''}: ${e.message}`); process.exitCode = 101; }
+}

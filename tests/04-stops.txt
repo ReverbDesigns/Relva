@@ -1,0 +1,90 @@
+=== index too large
+let xs = [1, 2, 3]
+print("before")
+print(xs[3])
+//> before
+//x index 3 is outside a list of length 3
+=== index negative
+let xs = [1, 2, 3]
+let i = 2 - 3
+print(xs[i])
+//x index -1 is outside a list of length 3
+=== huge index
+let xs = [1, 2, 3]
+print(xs[4294967296])
+//x index 4294967296 is outside
+=== store out of range
+var xs: [int] = []
+xs[0] = 1
+//x index 0 is outside a list of length 0
+=== divide by zero
+var z = 1
+z -= 1
+print(10 / z)
+//x division by zero
+=== modulo zero
+var z = 1
+z -= 1
+print(10 % z)
+//x division by zero
+=== unwrap none
+var xs: [int] = []
+print(xs.pop()!)
+//x `!` was used on `none`
+=== deleted row insisted on
+table N { v: int }
+let a = new N(1)
+delete a
+commit
+print(a!.v)
+//x `!` was used on `none`
+=== duplicate key
+table W { k: text key }
+new W("a"); new W("b")
+print(len(W))
+new W("a")
+//> 2
+//x a row with this key already exists
+=== fail with a message
+fn check(n: int) -> int { if n > 2 { fail("too big: {n}") }; return n }
+print(check(1))
+print(check(3))
+//> 1
+//x too big: 3
+=== assert
+assert(1 + 1 == 2)
+assert(1 + 1 == 3, "math is broken")
+//x math is broken
+=== bad slice
+print("hello"[2..9])
+//x index 9 is outside a list of length 5
+=== bad list slice
+let xs = [1, 2, 3]
+print(xs[2..1])
+//x index 1 is outside a list of length 3
+=== negative fill
+let n = 0 - 5
+print([1; n])
+//x a size or count of -5 is not possible
+=== insert past the end
+var xs = [1]
+xs.insert(1, 2)
+print(xs)
+xs.insert(4, 2)
+//> [1, 2]
+//x index 4 is outside
+=== runaway recursion keeps what was printed
+fn down(n: int) -> text { return "{n}" + down(n + 1) + "{n}" }
+print("start")
+print(len(down(0)))
+//> start
+//x too much recursion
+=== runaway recursion inside a parallel loop
+table T { n: int, m: int = 0 }
+for i in 0..20000 { new T(i) }
+fn dig(n: int) -> int { if n < 0 { return 1 }; let a = dig(n + 1); let b = dig(n + 2); return a * b + n }
+print("before")
+par for t in T { t.m = dig(t.n) }
+print("after")
+//> before
+//x too much recursion

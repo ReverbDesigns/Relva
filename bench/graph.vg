@@ -1,0 +1,16 @@
+// PageRank: 1,000,000 pages, 8,000,000 links, 20 rounds.
+table Page { rank: float, next: float, out: int }
+table Link { from: Page, to: Page }
+var seed = 42
+fn roll(mut seed: int, n: int) -> int { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n }
+let n = 1_000_000
+let pages = [new Page(1.0 / float(n), 0.0, 0) for i in 0..n]
+for i in 0..8_000_000 { let a = pages[roll(mut seed, n)]; let b = pages[roll(mut seed, n)]; new Link(a, b); a.out += 1 }
+let t0 = clock()
+for round in 0..20 {
+  for l in Link { l.to.next += l.from.rank / float(l.from.out) }
+  for p in Page { p.rank = 0.15 / float(n) + 0.85 * p.next; p.next = 0.0 }
+}
+let ms = (clock() - t0) * 1000
+print("{sum(p.rank for p in Page):.9} {max(p.rank for p in Page)! * 1e6:.6}")
+print("time {ms:.1} ms")

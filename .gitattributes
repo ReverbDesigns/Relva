@@ -1,0 +1,5 @@
+* text=auto eol=lf
+# GitHub doesn't know Verdigris yet. Borrow Rust's colours, but don't count these files as Rust.
+*.vg linguist-language=Rust linguist-detectable=false
+docs/index.html linguist-generated=true
+src/runtime.js linguist-generated=true
