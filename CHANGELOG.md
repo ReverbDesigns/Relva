@@ -6,6 +6,7 @@
 * **One early deletion no longer makes `T[5]` slower.** Every row behind the gap moves by one, and 0.5 then looked in the wrong place first, each time. Finding rows took about 10% longer than in 0.4. Now it takes about a third of that. With many scattered gaps, the index is asked straight away.
 * **An `attempt` in a `par for` is refused with the true reason.** It said that the loop builds text or lists.
 * **The compiler knows who wants to call a program.** When C asks, the reasons for leaving a function out speak of C, and a function called `then` may stay.
+* **A constant in capitals gets better advice.** For `MAX_SPEED`, the compiler suggested `mAX_SPEED`. Now it suggests `max_speed`.
 
 ## 0.5
 

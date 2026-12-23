@@ -503,6 +503,28 @@ Now the guess is made anew whenever the index is: a look at up to 64 rows shows 
 
 **Idea:** the compiler knows which columns are only ever changed in single rows. Those could have smaller blocks.
 
+### 40. A constant in capitals gets strange advice
+
+**Status:** fixed.
+
+**Tried:** `const DAYS = [...]`, as in many other languages.
+
+**Happened:** "try `dAYS`". Only the first letter had become small.
+
+**Expected:** `days`.
+
+### 41. An empty list doesn't learn its type from the other half of an `if`
+
+**Status:** open.
+
+**Tried:** `let before = if let p = to { [x.what for x in problems(p)] } else { [] }`.
+
+**Happened:** "I cannot tell what this empty list holds". The other half says it: a list of texts. A function that returns `[text]` has no such trouble, because the type is known before.
+
+**Expected:** if one half is only `[]`, it takes the type of the other half. The same goes for the arms of a `match`.
+
+**Way around it:** `var before: [text] = []`, and an `if` that fills it.
+
 ### 34. A search doesn't use the back-links that would answer it
 
 **Status:** open. This is only a proposal.

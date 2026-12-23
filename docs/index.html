@@ -423,7 +423,7 @@ class Parser {
     const t = this.p; if (t.k === 'id') { this.i++; return t; }
     return this.fail(`expected ${what}, found ${show(t)}`, KW.has(t.k) ? `\`${t.k}\` is a reserved word` : undefined);
   }
-  lower(what) { const t = this.name(what); if (upper(t.v)) this.fail(`${what} should start with a lowercase letter`, `capitals are for tables and types: try \`${t.v[0].toLowerCase() + t.v.slice(1)}\``, t); return t; }
+  lower(what) { const t = this.name(what); if (upper(t.v)) this.fail(`${what} should start with a lowercase letter`, `capitals are for tables and types: try \`${t.v === t.v.toUpperCase() ? t.v.toLowerCase() : t.v[0].toLowerCase() + t.v.slice(1)}\``, t); return t; }
   cap(what) { const t = this.name(what); if (!upper(t.v)) this.fail(`${what} should start with a capital letter`, `try \`${t.v[0].toUpperCase() + t.v.slice(1)}\``, t); return t; }
   // ---- items
   program() {
