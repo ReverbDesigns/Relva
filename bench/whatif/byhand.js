@@ -31,13 +31,13 @@ function minutesLost(first) {
   }
   return sum;
 }
-function cancel(flights, f) {
+function cancel(f) {
   let lost = 0;
   const all = f.bookings;
   set(f, 'bookings', []);
   set(f, 'cancelled', true);
   for (const b of all) {
-    const g = flights.find(g => g.to === f.to && g.leaves > f.leaves && g.free > 0);
+    const g = f.to.flights.find(g => g.leaves > f.leaves && g.free > 0);
     if (g) {
       set(b, 'flight', g);
       set(g, 'free', g.free - 1);
@@ -58,7 +58,7 @@ export const byHand = {
     return fine;
   },
   cancel(flights, number, most) {
-    const fine = cancel(flights, flights[number]) <= most;
+    const fine = cancel(flights[number]) <= most;
     putBack();
     return fine;
   },

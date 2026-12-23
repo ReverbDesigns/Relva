@@ -381,6 +381,7 @@ Not caught: rows you no longer need but never delete. They stay, as in a databas
 * **An `attempt` costs what it changes.** Just before the first change to a cell, the program saves the 64 bytes around it, and `reject` puts them back. A list that changes is saved whole, except a list in a variable that the block only adds to. A loop that changes a whole table saves the whole column.
 * **Tables stay dense and in order.** Closing the gaps moves the rows after the first deleted one.
 * **Links are 32 bits**, and a table holds at most two billion rows.
+* **`for p in Player where p.team == red` looks at every player.** With `players: back Player.team` in the other table, `for p in red.players` only visits those that link there, in the order in which they were linked.
 * **`T[5]` is fastest when the numbers go up by one** from row to row, from any first number. Then the row is found without the index. Otherwise the index finds it, which takes longer in large tables.
 * **Lists and text are copied when changed while shared.** A list with one owner is changed in place.
 

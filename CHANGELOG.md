@@ -5,6 +5,8 @@
 * **An `attempt` can answer a question.** `let lost = attempt { delay(f, 80); reject minutes_lost(f) }` changes the real data, works the answer out, and takes everything back. Only the answer comes out: a number, a text, a list, or anything else you can keep in a variable. Before, not even a yes or no came out without two blocks inside each other. [The guide](docs/guide.md#what-if) has the rules.
 * **An `attempt` can stand in an arm of a `match`** without braces around it.
 * **Calls from JavaScript are three times as fast** if they pass plain values and rows.
+* **`T[5]` no longer needs the index when the numbers go up by one** from row to row. With a million rows, that takes about 20 ns in a native program. Before, it took 50 to 180.
+* **An `attempt` costs less.** Taking back a step of a whole table costs about half as much extra in WebAssembly, and a small change about a tenth less.
 * **A `reject` forgot some changes to a list.** If a block added to a list and also emptied it inside the value of `[value; n]`, the list stayed empty afterwards.
 * **Writing a file inside `attempt` is refused inside a text as well**, as in `print("{...}")`. The compiler didn't look there.
 * **`npm install --save-dev github:ReverbDesigns/verdigris-lang`** brings only what is needed, 0.6 MB in place of 5.2.

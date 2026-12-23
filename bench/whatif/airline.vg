@@ -1,7 +1,8 @@
 // One day of an airline. Every question changes the real timetable, looks at what came of it, and takes it all back.
+table City { flights: back Flight.to }
 table Flight {
   number: int key
-  to: int
+  to: City
   leaves: int
   lands: int
   free: int                    // empty seats
@@ -13,11 +14,12 @@ table Booking { flight: Flight, worth: int }
 
 // `planes` planes fly six flights each. Everything follows from the numbers, so that JavaScript can build the same day.
 pub fn open_day(planes: int) {
+  let cities = [new City() for i in 0..8]
   for p in 0..planes {
     var before: Flight? = none
     for leg in 0..6 {
       let leaves = 360 + p * 7 % 50 + leg * 125
-      let f = new Flight(p * 6 + leg, (p + leg) % 8, leaves, leaves + 95, free: (p * 5 + leg * 3) % 7)
+      let f = new Flight(p * 6 + leg, cities[(p + leg) % 8], leaves, leaves + 95, free: (p * 5 + leg * 3) % 7)
       if let b = before { b.next = f }
       before = f
       for k in 0..4 + (p + leg) % 5 { new Booking(f, 80 + (p * 31 + leg * 17 + k * 41) % 300) }
@@ -52,7 +54,7 @@ fn minutes_lost(first: Flight) -> int {
 fn cancel(f: Flight) -> int {
   var lost = 0
   for b in [b for b in f.bookings] {
-    if let g = first(g for g in Flight where g.to == f.to and g.leaves > f.leaves and g.free > 0) {
+    if let g = first(g for g in f.to.flights where g.leaves > f.leaves and g.free > 0) {
       b.flight = g
       g.free -= 1
     } else {

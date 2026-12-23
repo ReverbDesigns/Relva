@@ -2349,7 +2349,14 @@ class Lower {
   now() { return this.global('vg_now', 'i64'); } // the number of the attempt that is running
   since(T) { return this.global('u0$' + T.name, 'i32'); } // rows from here on are newer than the attempt: they just go
   blockOf(u, r) { return u.sh ? B('shr', 'i32', r, I(u.sh)) : r; }
-  cells(c, u, b, f) { const lo = this.tmp(u.sh ? B('shl', 'i32', b, I(u.sh)) : b), k = this.tmp(B('sub', 'i32', this.since(c.table), lo)), all = I(1 << u.sh), go = n => this.forN(n, j => f(this.tmp(B('add', 'i32', lo, j)), j), 'i32'); this.iff(cmp('ge', k, all), () => go(all), () => go(k)); }
+  // copies the cells of block b between column c and an entry of the log, a full block in a straight line, which is much faster than a loop. Only the last block can be shorter
+  cells(c, u, b, e, back) {
+    const lo = this.tmp(u.sh ? B('shl', 'i32', b, I(u.sh)) : b), k = this.tmp(B('sub', 'i32', this.since(c.table), lo)); this.iff(cmp('ge', k, I(1 << u.sh)), () => this.full(c, u, lo, e, back), () => this.forN(k, j => { const r = this.tmp(B('add', 'i32', lo, j)), x = EA(e, j, u.w); if (back) this.cst(c, r, LD(c.w, x, 24)); else this.st(c.w, x, 24, CO(c, r)); }, 'i32'));
+  }
+  full(c, u, lo, e, back) {
+    const n = 1 << u.sh, size = c.store.size, dense = size === u.w && n * u.w >= 8, w = dense ? 'i64' : c.w, step = dense ? 8 : size, sw = dense ? 8 : u.w, q = this.tmp(EA({ k: 'cptr', t: 'p', c }, lo, size)); // small cells side by side go over 8 bytes at a time
+    for (let j = 0; j < n * u.w / sw; j++) { const at = c.off + j * step, log = 24 + j * sw; if (back) this.st(w, q, at, LD(w, e, log)); else this.st(w, e, log, LD(w, q, at)); }
+  }
   touch(c, r) { // column c is about to change in row r
     if (!this.trail) return; const u = this.undoOf(c), i = this.tmp(U('r2w', 'i32', r));
     this.iff(cmp('lt', i, this.since(c.table)), () => this.iff(cmp('ne', LD('i64', EA(u.stamp, this.blockOf(u, i), 8), 8), this.now()), () => this.callv(this.saveFn(c), [this.blockOf(u, i)])));
@@ -2358,13 +2365,20 @@ class Lower {
     const u = this.undoOf(c); return this.later(`undo$${c.name}$save`, ['i32'], [], ([b]) => {
       const p = this.loc('p'); this.set(p, u.log); const n = this.tmp(LEN(p));
       this.iff({ k: 'full', t: 'i32', p, n }, () => { this.set(p, this.call('rt_list_grow', 'p', [p, J(u.size), B('add', 'i64', B('mul', 'i64', this.ext(n), J(2)), J(1))])); this.gset(u.log, p); });
-      const e = this.tmp(EA(p, n, u.size)), s = this.tmp(EA(u.stamp, b, 8)); this.st('i32', e, 8, b); this.st('i64', e, 16, LD('i64', s, 8)); this.st('i64', s, 8, this.now()); this.st('i32', p, 0, B('add', 'i32', n, I(1)));
+      const e = this.tmp(EA(p, n, u.size)), s = this.tmp(EA(u.stamp, b, 8)); this.head(e, b, s, this.now()); this.st('i32', p, 0, B('add', 'i32', n, I(1)));
       if (u.heap) { const x = this.tmp(CO(c, b)); this.st('p', e, 24, x); this.cst(c, b, this.copyLeaf(c.leaf, x)); } // the original waits in the log, and the program goes on with a copy
-      else this.cells(c, u, b, (r, j) => this.st(c.w, EA(e, j, u.w), 24, CO(c, r)));
+      else this.cells(c, u, b, e);
     });
   }
-  saveAll(c) { // before a loop that changes the whole column
-    const u = this.undoOf(c); return this.later(`undo$${c.name}$all`, [], [], () => { const n = this.tmp(this.since(c.table)); this.iff(n, () => this.forN(B('add', 'i32', this.blockOf(u, this.tmp(B('sub', 'i32', n, I(1)))), I(1)), b => this.iff(cmp('ne', LD('i64', EA(u.stamp, b, 8), 8), this.now()), () => this.callv(this.saveFn(c), [b])), 'i32')); });
+  head(e, b, s, now) { this.st('i32', e, 8, b); this.st('i64', e, 16, LD('i64', s, 8)); this.st('i64', s, 8, now); }
+  saveAll(c) { // before a loop that changes the whole column: make room for all blocks at once, and save the full ones right here
+    const u = this.undoOf(c); return this.later(`undo$${c.name}$all`, [], [], () => {
+      const n = this.tmp(this.since(c.table)), now = this.tmp(this.now()), stale = b => cmp('ne', LD('i64', EA(u.stamp, b, 8), 8), now), one = b => this.iff(stale(b), () => this.callv(this.saveFn(c), [b])); if (u.heap) { this.forN(n, one, 'i32'); return; }
+      const m = this.tmp(this.blockOf(u, n)), p = this.loc('p'), i = this.loc('i32'); this.set(p, u.log); this.set(i, LEN(p)); const need = this.tmp(B('add', 'i64', this.ext(i), J(1))), all = this.tmp(B('add', 'i64', need, this.ext(m)));
+      this.iff({ k: 'room', t: 'i32', p, need: all }, () => { this.set(p, this.call('rt_list_grow', 'p', [p, J(u.size), all])); this.gset(u.log, p); });
+      this.forN(m, b => this.iff(stale(b), () => { const e = this.tmp(EA(p, i, u.size)); this.head(e, b, this.tmp(EA(u.stamp, b, 8)), now); this.full(c, u, this.tmp(u.sh ? B('shl', 'i32', b, I(u.sh)) : b), e); this.set(i, B('add', 'i32', i, I(1))); }), 'i32');
+      this.iff(cmp('ne', p, NULL), () => this.st('i32', p, 0, i)); if (u.sh) this.iff(cmp('ne', B('and', 'i32', n, I((1 << u.sh) - 1)), I(0)), () => one(m));
+    });
   }
   roomFn(c) { // a stamp for every block that is in use, 0 at first
     const u = this.undoOf(c); return this.later(`undo$${c.name}$room`, [], [], () => {
@@ -2379,7 +2393,7 @@ class Lower {
   backFn(c) { // reject: put back what was saved since the log had m entries
     const u = this.undoOf(c); return this.later(`undo$${c.name}$back`, ['i32'], [], ([m]) => this.entries(u, m, (e, b) => {
       this.st('i64', EA(u.stamp, b, 8), 8, LD('i64', e, 16));
-      if (u.heap) { this.dropLeaf(c.leaf, this.tmp(CO(c, b))); this.cst(c, b, LD('p', e, 24)); } else this.cells(c, u, b, (r, j) => this.cst(c, r, LD(c.w, EA(e, j, u.w), 24)));
+      if (u.heap) { this.dropLeaf(c.leaf, this.tmp(CO(c, b))); this.cst(c, b, LD('p', e, 24)); } else this.cells(c, u, b, e, true);
     }));
   }
   doneFn(c) { const u = this.undoOf(c); return this.later(`undo$${c.name}$done`, [], [], () => this.entries(u, I(0), e => { if (u.heap) this.dropLeaf(c.leaf, this.tmp(LD('p', e, 24))); })); }
@@ -2890,7 +2904,12 @@ class Lower {
       const sz = this.tmp(B('mul', 'i64', this.ext(c), J(8))); this.gset(T.h, this.call('rt_alloc', 'p', [sz])); this.gset(T.hc, c); this.emit({ s: 'fill', p: T.h, v: 255, n: sz });
       this.forN(n, r => { const h = this.hash(T, this.keyCols(T).map(x => this.tmp(CO(x, r)))); this.blk(ok => this.probe(T, h, null, i => { this.st('i64', this.slotAt(T, i), 0, this.packed(h, r)); this.br(ok); })); });
     });
-    if (T.usedFind) this.func(`tb$${N}$find`, kl.map(l => l.mt), ['r'], ks => { this.iff(this.not(T.hc), () => this.ret([NIL])); const h = this.hash(T, ks); this.probe(T, h, q => this.iff(this.keyEq(T, q, ks), () => this.ret([q])), () => this.ret([NIL])); });
+    if (T.usedFind) this.func(`tb$${N}$find`, kl.map(l => l.mt), ['r'], ks => {
+      const wide = kl[0].mt === 'i64', n = this.tmp(T.n); if (kl.length === 1 && (wide || kl[0].mt === 'i32')) this.iff(n, () => { // whole numbers often go up by one from row to row. Then the first key tells the row, and one look shows whether it is the right one
+        const key = this.keyCols(T)[0], i = this.tmp(B('sub', kl[0].mt, ks[0], CO(key, C('r', 0)))); // it may wrap around: the look comes after it
+        this.iff(B('and', 'i32', cmp('ge', i, wide ? J(0) : I(0)), cmp('lt', i, wide ? this.ext(n) : n)), () => { const r = this.tmp(U(wide ? 'i2r' : 'w2r', 'r', i)); this.iff(cmp('eq', CO(key, r), ks[0]), () => this.ret([r])); });
+      });
+      this.iff(this.not(T.hc), () => this.ret([NIL])); const h = this.hash(T, ks); this.probe(T, h, q => this.iff(this.keyEq(T, q, ks), () => this.ret([q])), () => this.ret([NIL])); });
   }
   // the functions that keep back-links up to date, each with a version for use inside `attempt`
   linkFn(f, kind, body) { const u = this.trail; return this.later(`tb$${this.tmap.get(f.owner).name}$${f.name}$${kind}${u ? '$u' : ''}`, ['r', 'r'], [], ps => { this.trail = u; body(ps, (c, i, e) => { this.touch(c, i); this.cst(c, i, e); }); }); }
