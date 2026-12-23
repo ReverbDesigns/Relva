@@ -27,6 +27,16 @@ let t = clock()
 for i in 0..10_000 { attempt { let x = Account[i * 97]!; let y = Account[999_999 - i]!; x.cents -= 5; y.cents += 5; new Payment(x, y, 5); if i % 3 == 0 { reject } } }
 print((clock() - t) * 1000.0)
 assert(sum(a.cents for a in Account) == 100_000_000 and len(Payment) == 6666)`],
+  ['finding rows by numbers that go up by one, next to numbers in no order', 50, 0, `
+table Up { id: int key, n: int }
+table Mixed { id: int key, n: int }
+for i in 0..500_000 { new Up(i + 1, i % 10); new Mixed(i * 7919 % 1_000_003, i % 10) }
+fn up(m: int) -> int { var k = 1; var s = 0; for i in 0..m { k = (k * 1103515245 + 12345) % 2147483648; s += Up[k / 64 % 500_000 + 1]!.n }; return s }
+fn mixed(m: int) -> int { var k = 1; var s = 0; for i in 0..m { k = (k * 1103515245 + 12345) % 2147483648; s += Mixed[k / 64 % 500_000 * 7919 % 1_000_003]!.n }; return s }
+var a = 1e9
+var b = 1e9
+for r in 0..7 { var t = clock(); let x = up(200_000); a = min(a, clock() - t); t = clock(); let y = mixed(200_000); b = min(b, clock() - t); assert(x == y) }
+print(a / b * 100.0)`, '%'],
   ['2,000 rejected rows in a table of a million keys', 60, 0, `
 table Word { spelling: int key, n: int }
 for i in 0..1_000_000 { new Word(i, i) }

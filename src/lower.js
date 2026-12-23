@@ -908,7 +908,12 @@ export class Lower {
       const sz = this.tmp(B('mul', 'i64', this.ext(c), J(8))); this.gset(T.h, this.call('rt_alloc', 'p', [sz])); this.gset(T.hc, c); this.emit({ s: 'fill', p: T.h, v: 255, n: sz });
       this.forN(n, r => { const h = this.hash(T, this.keyCols(T).map(x => this.tmp(CO(x, r)))); this.blk(ok => this.probe(T, h, null, i => { this.st('i64', this.slotAt(T, i), 0, this.packed(h, r)); this.br(ok); })); });
     });
-    if (T.usedFind) this.func(`tb$${N}$find`, kl.map(l => l.mt), ['r'], ks => { this.iff(this.not(T.hc), () => this.ret([NIL])); const h = this.hash(T, ks); this.probe(T, h, q => this.iff(this.keyEq(T, q, ks), () => this.ret([q])), () => this.ret([NIL])); });
+    if (T.usedFind) this.func(`tb$${N}$find`, kl.map(l => l.mt), ['r'], ks => {
+      const wide = kl[0].mt === 'i64', n = this.tmp(T.n); if (kl.length === 1 && (wide || kl[0].mt === 'i32')) this.iff(n, () => { // whole numbers often go up by one from row to row. Then the first key tells the row, and one look shows whether it is the right one
+        const key = this.keyCols(T)[0], i = this.tmp(B('sub', kl[0].mt, ks[0], CO(key, C('r', 0)))); // it may wrap around: the look comes after it
+        this.iff(B('and', 'i32', cmp('ge', i, wide ? J(0) : I(0)), cmp('lt', i, wide ? this.ext(n) : n)), () => { const r = this.tmp(U(wide ? 'i2r' : 'w2r', 'r', i)); this.iff(cmp('eq', CO(key, r), ks[0]), () => this.ret([r])); });
+      });
+      this.iff(this.not(T.hc), () => this.ret([NIL])); const h = this.hash(T, ks); this.probe(T, h, q => this.iff(this.keyEq(T, q, ks), () => this.ret([q])), () => this.ret([NIL])); });
   }
   // the functions that keep back-links up to date, each with a version for use inside `attempt`
   linkFn(f, kind, body) { const u = this.trail; return this.later(`tb$${this.tmap.get(f.owner).name}$${f.name}$${kind}${u ? '$u' : ''}`, ['r', 'r'], [], ps => { this.trail = u; body(ps, (c, i, e) => { this.touch(c, i); this.cst(c, i, e); }); }); }
