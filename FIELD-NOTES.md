@@ -489,6 +489,20 @@ Now the guess is made anew whenever the index is: a look at up to 64 rows shows 
 
 **Open:** asking a thousand questions at once is what a planner would want, and what several processors are for. Each worker would need its own copy of the blocks that its trial changes.
 
+### 39. A few changes in large tables cost about twice as much as undo by hand
+
+**Status:** open. An outside evaluation of 0.5 found it.
+
+**Tried:** 100,000 bookings on 10,000 flights. Each question moves two bookings to another flight, looks whether they fit, and takes it back.
+
+**Happened:** 1.7 to 2.2 times as long as undo by hand in JavaScript. Here it was 70 to 80 ns against about 40.
+
+**Why:** five numbers change, and each sits in a block of its own. A block has 64 bytes, and all of it is saved and put back, which takes about 10 ns. Everything else in the `attempt` takes 4 ns together.
+
+**Tried since:** blocks of 8 bytes. This question took 15% less time, and a trial that changes a whole table took 2.3 times as long. So the blocks stay as they are.
+
+**Idea:** the compiler knows which columns are only ever changed in single rows. Those could have smaller blocks.
+
 ### 34. A search doesn't use the back-links that would answer it
 
 **Status:** open. This is only a proposal.

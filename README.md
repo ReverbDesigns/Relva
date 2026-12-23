@@ -358,7 +358,7 @@ print(minutes_lost(first_out, 80), [f.late for f in Flight])
 
 [`bench/whatif`](bench/whatif) asks such questions 50,000 times about a larger airline, in Verdigris and in three kinds of JavaScript, and checks that all of them give the same answers. In short, for one question:
 
-* **`attempt` takes about as long as careful undo by hand in JavaScript.** For a late flight, both take 34 ns in a browser. If bookings move too, both take 360. In Node, Verdigris is slightly ahead.
+* **`attempt` takes about as long as careful undo by hand in JavaScript.** For a late flight, both take 34 ns in a browser. If bookings move too, both take 360. In Node, Verdigris is slightly ahead. That isn't true of every program: an outside evaluation moved two bookings among 100,000, and `attempt` took about twice as long as undo by hand ([field note 39](FIELD-NOTES.md)).
 * **Copying everything first, the way that can't go wrong in JavaScript, costs about 500,000 ns.**
 * **A slip of one line spoiled the data without a word** in 13 of 59 cases in JavaScript with undo by hand, and in none of 36 in Verdigris.
 
