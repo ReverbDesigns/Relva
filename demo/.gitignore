@@ -1,0 +1,4 @@
+dist/
+film/shots/
+film/*.wav
+film/*.mp4

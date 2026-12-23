@@ -1,0 +1,32 @@
+// A copper plant. Each piece of wire needs its tip.
+struct V { x: float, y: float }
+table Tip {
+  at: V, way: float, curl: float, size: float, age: int = 0
+}
+table Wire { tip: Tip, a: V, b: V, size: float }
+
+new Tip(V(-0.25, -0.95), 1.2, 0.012, 0.07)
+
+for step in 0..70 {
+  for t in [t for t in Tip] {
+    let was = t.at
+    t.at += V(cos(t.way), sin(t.way)) * t.size
+    new Wire(t, was, t.at, t.size)
+    t.way += t.curl
+    t.curl *= 1.045
+    t.size *= 0.972
+    t.age += 1
+    if t.age % 8 == 5 and t.size > 0.02 {
+      new Tip(t.at, t.way + 0.3, -t.curl * 1.5, t.size * 0.9)
+    }
+  }
+}
+delete t for t in Tip where t.age < 12
+commit
+
+for w in Wire {
+  draw_line(w.a.x, w.a.y, w.b.x, w.b.y, int(w.size * 1000))
+}
+for t in Tip {
+  draw_dot(t.at.x, t.at.y, int(t.size * 1000))
+}

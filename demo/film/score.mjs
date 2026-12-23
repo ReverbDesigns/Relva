@@ -1,0 +1,7 @@
+// node score.mjs out.wav: writes the film's music
+import fs from 'node:fs'; import { Score, LENGTH } from './score.js';
+const D = new URL('..', import.meta.url).pathname, out = process.argv[2] || 'score.wav', s = new Score(await WebAssembly.compile(fs.readFileSync(D + '../runtime/rt.wasm')), fs.readFileSync(D + 'vg/box.vg', 'utf8').trimEnd()), L = [], R = []; s.until(LENGTH, (l, r) => { L.push(...l); R.push(...r); });
+let sum = 0, peak = 0; const N = L.length, ease = i => { const t = i / 48000, k = Math.min(1, Math.max(0, (LENGTH - .02 - t) / 1.1)); return k * k * (3 - 2 * k); }; for (let i = 0; i < N; i++) { L[i] *= ease(i); R[i] *= ease(i); sum += L[i] ** 2 + R[i] ** 2; peak = Math.max(peak, Math.abs(L[i]), Math.abs(R[i])); }
+const gain = +(process.argv[3] || 1); console.log(`${(N / 48000).toFixed(3)} s, loud ${(10 * Math.log10(sum / 2 / N * gain * gain)).toFixed(1)} dB, peak ${(peak * gain).toFixed(2)}`);
+const h = Buffer.alloc(44), d = Buffer.alloc(N * 4); for (let i = 0; i < N; i++) { d.writeInt16LE(Math.round(Math.max(-1, Math.min(1, L[i] * gain)) * 32767), i * 4); d.writeInt16LE(Math.round(Math.max(-1, Math.min(1, R[i] * gain)) * 32767), i * 4 + 2); }
+h.write('RIFF', 0); h.writeUInt32LE(36 + d.length, 4); h.write('WAVEfmt ', 8); h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(2, 22); h.writeUInt32LE(48000, 24); h.writeUInt32LE(192000, 28); h.writeUInt16LE(4, 32); h.writeUInt16LE(16, 34); h.write('data', 36); h.writeUInt32LE(d.length, 40); fs.writeFileSync(out, Buffer.concat([h, d]));

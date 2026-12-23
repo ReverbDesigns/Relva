@@ -1,0 +1,169 @@
+// A music box of copper bars. Every overtone that rings is a row.
+table Bar { id: int key, pitch: float }
+table Hole { bar: Bar, step: int }               // needs its bar
+table Ring { bar: Bar, tone: int                 // so does this
+  x: float, y: float, turn: float, fade: float }
+
+const tempo = 120.0                       // beats in a minute
+const tones = [1.0, 2.76, 5.4, 8.93]      // what rings in a bar
+const bright = 0.40                       // how strong the high ones are
+const long = 3.4                          // seconds until it is silent
+
+fn strike(b: Bar, force: float) {
+  var loud = force
+  var time = long * pow(300.0 / b.pitch, 0.4)
+  for i in 0..tones.len {
+    for twin in [0.0, 1.0] {              // no bar is perfectly even
+      let turn = b.pitch * tones[i] * (1.0 + twin * 0.0011) * per_sample()
+      let fade = pow(0.001, 1.0 / (time * rate()))
+      if turn < 3 { new Ring(b, i, 0, loud * (0.7 - twin * 0.4), turn, fade) }
+    }
+    loud *= bright
+    time *= 0.42
+  }
+}
+
+fn frame(t: float) {
+  let p = Player[0]!
+  p.beat = rate() * 30 / tempo
+  if p.play { p.wait -= 128 }
+  if p.wait <= 0 {
+    p.wait += p.beat
+    p.step = (p.step + 1) % 32
+    for h in Hole where h.step == p.step { strike(h.bar, accent(p.step)) }
+  }
+  hands(p)
+  for s in Sound { s.dry = 0; s.side = 0 }
+  for r in Ring { sing(r) }
+  delete r for r in Ring where abs(r.x) + abs(r.y) < 0.00002
+  commit
+  room()
+}
+
+// Adds one overtone to the next 128 samples, by turning a little pointer.
+fn sing(r: Ring) {
+  let c = cos(r.turn) * r.fade
+  let s = sin(r.turn) * r.fade
+  let lean = float(r.bar.id) / 11.0 - 0.5        // low bars left, high bars right
+  var x = r.x
+  var y = r.y
+  for o in Sound {
+    let was = x
+    x = x * c + y * s
+    y = y * c - was * s
+    o.dry += x
+    o.side += x * lean
+  }
+  r.x = x
+  r.y = y
+}
+
+// The first, fourth and seventh of every eight steps carry the tune.
+fn accent(step: int) -> float {
+  let k = step % 8
+  return if k == 0 or k == 3 or k == 6 { 0.20 } else { 0.085 } * (0.92 + 0.16 * rand())
+}
+
+// What the page asks for: punch or close a hole, strike a bar, saw one off or put it back.
+fn hands(p: Player) {
+  if p.ask == 1 {
+    if let b = Bar[p.bar] {
+      if let h = first(h for h in Hole where h.bar == b and h.step == p.at) { delete h } else { new Hole(b, p.at); if not p.play { strike(b, 0.16) } }
+    }
+  }
+  if p.ask == 2 { if let b = Bar[p.bar] { strike(b, 0.2) } }
+  if p.ask == 3 {
+    if let b = Bar[p.bar] {
+      p.holes = count(h for h in Hole where h.bar == b)
+      p.rings = count(r for r in Ring where r.bar == b)
+      p.click += sum(r.x for r in Ring where r.bar == b)      // eases out, so that sawing doesn't crack
+      delete b
+    } else { new Bar(p.bar, pitches[p.bar]) }
+  }
+  if p.ask == 4 { change(); tidy() }
+  p.ask = 0
+}
+
+// One line from the page, to change the tune while it plays.
+fn change() {
+}
+
+// Afterwards every hole lies on the strip, and no two lie in the same place.
+fn tidy() {
+  for h in Hole { h.step = (h.step % 32 + 32) % 32 }
+  for h in Hole {
+    if any(o.bar == h.bar and o.step == h.step for o in Hole where o != h and not doomed(o)) { delete h }
+  }
+}
+
+const pitches = [146.83, 196.00, 220.00, 246.94, 293.66, 329.63, 369.99, 440.00, 493.88, 587.33, 659.26, 739.99]
+
+// The room: eight echoes that feed each other, a little duller every time round.
+table Echo { line: [float], at: int = 0, low: float = 0.0, sign: float }
+
+const size = 1.0          // of the room
+const damp = 0.34         // how much its walls swallow of the high tones
+const stay = 0.83         // how much of the sound comes back each time
+
+fn room() {
+  let p = Player[0]!
+  for o in Sound { o.sum = 0; o.left = 0; o.right = 0 }
+  for e in Echo {
+    var i = e.at
+    for o in Sound {
+      let v = e.line[i]
+      o.sum += v
+      if e.sign > 0 { o.left += v } else { o.right += v }
+      i += 1
+      if i == e.line.len { i = 0 }
+    }
+  }
+  for e in Echo {
+    var i = e.at
+    var low = e.low
+    for o in Sound {
+      low += (e.line[i] - o.sum * 0.25 - low) * (1.0 - damp)
+      e.line[i] = o.dry * 0.35 + o.side * e.sign * 0.3 + low * stay
+      i += 1
+      if i == e.line.len { i = 0 }
+    }
+    e.low = low
+    e.at = i
+  }
+  for o in Sound {
+    p.click *= 0.985
+    let dry = o.dry + p.click
+    o.left = soft(dry - o.side * 0.9 + o.left * 0.30)
+    o.right = soft(dry + o.side * 0.9 + o.right * 0.30)
+  }
+}
+
+fn soft(x: float) -> float = x / sqrt(1.0 + x * x)
+
+table Sound { dry: float = 0.0, side: float = 0.0, sum: float = 0.0, left: float = 0.0, right: float = 0.0 }
+table Player { id: int key, rate: float = 48000.0, play: bool = true, step: int = -1, wait: float = 0.0, beat: float = 1.0, click: float = 0.0
+  ask: int = 0, bar: int = 0, at: int = 0, holes: int = 0, rings: int = 0 }
+fn rate() -> float = Player[0]!.rate
+fn per_sample() -> float = 6.283185307179586 / Player[0]!.rate
+
+// The tune, one line for each bar, the highest first.
+const strip = [
+  "...................x............",
+  "...........x..........x.........",
+  "...x..........x.x..........x....",
+  "x.......................x.....x.",
+  "......x.x.................x..x..",
+  "..x..x....x..x....x..x..........",
+  ".........................x..x..x",
+  ".x..x............x..x..x........",
+  ".......x........x...............",
+  ".........x..x...........x.......",
+  "x...............................",
+  "........x......................."
+]
+
+new Player(0)
+for i in 0..12 { new Bar(i, pitches[i]) }
+for i in 0..128 { new Sound() }
+for n in [1433, 1601, 1867, 2053, 2251, 2399, 2617, 2797] { new Echo([0.0; int(float(n) * size)], sign: if len(Echo) % 2 == 0 { 1.0 } else { -1.0 }) }
+for r in 0..12 { for i in 0..32 { if strip[r][i..i + 1] == "x" { new Hole(Bar[11 - r]!, i) } } }

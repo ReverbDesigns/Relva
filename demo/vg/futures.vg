@@ -1,0 +1,85 @@
+// A swallow among pennies. It looks ahead by flying ahead.
+struct V { x: float, y: float }
+
+table Swallow { at: V, way: V, home: V }
+table Penny { at: V, speed: V, r: float
+  age: int = 0, spin: float = 0.0 }
+
+const ahead = 5      // how many moves it looks ahead
+const stride = 15    // how many frames one move takes
+const pace = 3.1     // how fast it flies
+
+// Can it live if it turns like this now? It tries it.
+fn survives(s: Swallow, turn: float, depth: int) -> bool {
+  var safe = false
+  attempt {
+    attempt {
+      fly(s, turn, depth)
+      if lives(s, depth) { reject }    // yes: undo it
+    } else { safe = true }
+    if not safe { reject }             // no: undo it too
+  }
+  return safe
+}
+
+fn lives(s: Swallow, depth: int) -> bool {
+  var ways = if doomed(s) { 0 } else { 1 }
+  if depth > 0 and ways == 1 { ways = count(n for n in [-0.055, 0.0, 0.055] where survives(s, n, depth - 1)) }
+  draw_dot(s.at.x, s.at.y, if doomed(s) { -1 } else { ways })
+  return ways > 0
+}
+
+fn fly(s: Swallow, turn: float, depth: int) {
+  for i in 0..stride {
+    if doomed(s) { break }
+    let was = s.at - s.way * pace * 2.0
+    tick(s, turn)
+    if i % 3 == 2 { draw_line(was.x, was.y, s.at.x, s.at.y, depth) }
+  }
+}
+
+// One moment of the world. The futures and the real flight all use this.
+fn tick(s: Swallow, turn: float) {
+  let h = Hand[0]!
+  s.way += V(-s.way.y, s.way.x) * turn
+  s.way *= 1.0 / length(s.way)
+  s.at += s.way * pace
+  for p in Penny {
+    p.at += p.speed
+    if p.at.x < p.r and p.speed.x < 0.0 or p.at.x > h.wide - p.r and p.speed.x > 0.0 { p.speed.x *= -1.0 }
+    if p.at.y < p.r and p.speed.y < 0.0 or p.at.y > h.high - p.r and p.speed.y > 0.0 { p.speed.y *= -1.0 }
+    if length(p.at - s.at) < p.r + 11 { delete s }
+  }
+  if s.at.x < 24 or s.at.y < 24 or s.at.x > h.wide - 24 or s.at.y > h.high - 24 { delete s }
+}
+
+fn length(v: V) -> float = sqrt(dot(v, v))
+
+// The page fills this in: how large the sheet is, and where a penny was thrown.
+table Hand { id: int key, wide: float, high: float, thrown: bool = false, at: V = V(0, 0), speed: V = V(0, 0), hits: int = 0, rest: int = 0 }
+
+new Hand(0, 1200.0, 800.0)
+new Swallow(V(600, 400), V(1, 0), V(600, 400))
+
+fn frame(t: float) {
+  let h = Hand[0]!
+  if h.thrown { new Penny(h.at, h.speed, 19.0); h.thrown = false }
+  for s in Swallow {
+    let to = s.home + V(sin(t * 0.31), cos(t * 0.23)) * V(0.62, 0.55) * s.home - s.at
+    let want = clamp((s.way.x * to.y - s.way.y * to.x) / max(length(to), 1), -1, 1) * 0.05
+    // of all the turns it could make now, the safe one closest to where it wants to go
+    var best = 9.0
+    for turn in [-0.055, -0.0275, 0.0, 0.0275, 0.055] {
+      if survives(s, turn, ahead) and abs(turn - want) < abs(best - want) { best = turn }
+    }
+    tick(s, if best < 1 { best } else { want })
+    if doomed(s) { h.hits += 1; h.rest = 90 }
+  }
+  if len(Swallow) == 0 {
+    h.rest -= 1
+    for p in Penny { p.at += p.speed }
+    if h.rest < 0 { let mid = V(h.wide, h.high) * 0.5; new Swallow(mid, V(1, 0), mid); delete p for p in Penny where length(p.at - mid) < 260 }
+  }
+  for p in Penny { p.age += 1; p.spin += length(p.speed) / p.r; if p.age > 900 { delete p } }
+  commit
+}

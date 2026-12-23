@@ -1,0 +1,104 @@
+// Copper wire, drawn out of a row of dies and flowing across a plate.
+struct V { x: f32, y: f32 }
+
+table Bead { at: V, ahead: Bead?, shade: f32, curl: f32 = 0.0, led: bool }
+table Blade { from: V, to: V, down: bool }
+
+const gap = 6.0        // from one bead to the next
+const pace = 2.6       // how far a leader goes in one frame
+const reach = 11.0     // how wide the blade cuts
+
+fn frame(t: float) {
+  draw_new_wire()
+  for b in Bead {
+    if let a = b.ahead { follow(b, a) } else { lead(b, t) }
+  }
+  for k in Blade where k.down {
+    for b in Bead where away(b.at, k) < reach { delete b }
+    tally(k)
+  }
+  sweep()
+  commit    // deleted beads are gone, and every link to one is empty
+}
+
+fn follow(b: Bead, a: Bead) {
+  let d = b.at - a.at
+  b.at = a.at + d * (f32(gap) / max(sqrt(dot(d, d)), f32(0.01)))
+}
+
+fn lead(b: Bead, t: float) {
+  let s = Stage[0]!
+  let x = float(b.at.x)
+  let y = float(b.at.y)
+  if not b.led {                                             // cut loose a moment ago
+    b.led = true
+    if x < s.wide { b.curl = f32(rand() * 5.0 - 2.5) }
+  }
+  b.curl *= f32(0.985)
+  var way = current(x, y, t) + float(b.curl)
+  let room = y - s.low + max(0, x - s.side) * 1.2            // the words on the plate stay clear
+  if room < 90 { way = max(way, 0.7 - room / 130) }
+  b.at += V(f32(cos(way) * pace + 0.5), f32(sin(way) * pace))
+}
+
+// Which way the stream runs here.
+fn current(x: float, y: float, t: float) -> float {
+  let s = Stage[0]!
+  let bend = clamp((x / s.wide - 0.4) / 0.6, 0, 1)
+  let wave = 0.34 * sin(x * 0.0031 - t * 0.21 + y * 0.0012) + 0.26 * sin(y * 0.0058 + t * 0.13 + x * 0.0017) + 0.13 * sin(x * 0.0093 + t * 0.34)
+  return wave * (0.4 + 0.6 * bend) - s.rise * 4.0 * bend * (1.0 - bend)
+}
+
+// How far a point is from the blade's last stroke.
+fn away(p: V, k: Blade) -> float {
+  let way = k.to - k.from
+  let along = clamp(dot(p - k.from, way) / max(dot(way, way), f32(0.001)), f32(0), f32(1))
+  let off = p - k.from - way * along
+  return float(sqrt(dot(off, off)))
+}
+
+// The page fills in how large the picture is, and reads what a cut did.
+table Stage { id: int key, wide: float, high: float, dies: int, rise: float, side: float, low: float, thin: float = 0.0, cut: int = 0, emptied: int = 0 }
+table Die { last: Bead?, left: int = 0, y: float = 0.0, shade: float = 0.0 }
+table Filing { at: V, speed: V, age: f32 }
+
+new Stage(0, 1440.0, 900.0, 600, 0.55, 650.0, 370.0)
+new Blade(V(0, 0), V(0, 0), false)
+
+fn draw_new_wire() {
+  let s = Stage[0]!
+  if s.thin > 0 {                                            // too slow a machine for so many
+    delete b for b in Bead where float(b.shade) * 97 % 1 < s.thin
+    s.thin = 0
+  }
+  while len(Die) < s.dies { new Die(none) }
+  delete d for d in Die where len(Die) > s.dies + 20 and rand() < 0.1
+  for d in Die where not doomed(d) {
+    if d.left == 0 { d.last = none; d.left = 50 + rand_int(260); d.y = s.low + 40 + rand() * (s.high * 1.3 - s.low - 40); d.shade = rand() }
+    let mouth = V(f32(-60), f32(d.y))
+    if if let last = d.last { last.at.x > mouth.x + f32(gap) } else { rand() < 0.03 } {
+      d.last = new Bead(mouth, d.last, f32(d.shade), led: d.last == none)
+      d.left -= 1
+    }
+  }
+}
+
+fn tally(k: Blade) {
+  let s = Stage[0]!
+  s.cut = count(b for b in Bead where doomed(b) and away(b.at, k) < reach)
+  s.emptied = count(b for b in Bead where not doomed(b) and if let a = b.ahead { doomed(a) and away(a.at, k) < reach } else { false })
+  for b in Bead where doomed(b) and rand() < 0.3 {
+    new Filing(b.at, (k.to - k.from) * f32(rand() * 0.12) + V(f32(rand() - 0.5), f32(rand() - 0.5)) * f32(2.4), f32(rand() * 0.4))
+  }
+}
+
+fn sweep() {
+  let s = Stage[0]!
+  delete b for b in Bead where float(b.at.x) > s.wide + 80 or float(b.at.y) < -500 or float(b.at.y) > s.high + 500
+  for f in Filing {
+    f.at += f.speed
+    f.speed = f.speed * f32(0.965) + V(f32(0), f32(0.05))
+    f.age += f32(0.012)
+    if f.age > 1 { delete f }
+  }
+}

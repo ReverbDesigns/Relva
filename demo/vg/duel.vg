@@ -1,0 +1,155 @@
+// Two wires, two computers, one game. All they send is how they steer.
+struct V { x: float, y: float }
+struct When { turn: int, who: int }
+
+table Press { when: When key, steer: int }    // who steered how, and when
+table Wire { id: int key, at: V, way: V
+  steer: int = 0, due: int = 60, last: Joint? = none }
+table Joint { wire: Wire, ahead: Joint?, n: int, at: V }
+table Scrap { at: V }
+
+fn frame(t: float) {
+  hear()                          // what the other computer wrote
+  steer()                         // my own move
+  if not say() { fail("the line is gone") }
+
+  while known(Game[0]!.turn) {    // both moves are known: this is history
+    tick()
+    check()
+    commit
+  }
+
+  attempt {                       // the rest is a guess:
+    let g = Game[0]!
+    while g.turn < g.now { tick() }    // play it,
+    show()                             // show it,
+    reject                             // and take it back
+  }
+}
+
+// One turn of the game, the same on both computers down to the last bit.
+fn tick() {
+  let g = Game[0]!
+  for w in Wire {
+    w.steer = Press[When(g.turn, w.id)]?.steer ?? w.steer    // not heard yet? then as before
+    w.way += V(-w.way.y, w.way.x) * (float(w.steer) * nimble)
+    if w.at.x < 14 and w.way.x < 0 or w.at.x > wide - 14 and w.way.x > 0 { w.way.x *= -1.0 }
+    if w.at.y < 14 and w.way.y < 0 or w.at.y > high - 14 and w.way.y > 0 { w.way.y *= -1.0 }
+    w.way *= 1.0 / length(w.way)
+    w.at += w.way * pace
+    if w.due > 0 and g.turn % 3 == 0 { w.due -= 1; w.last = new Joint(w, w.last, if let a = w.last { a.n + 1 } else { 0 }, w.last?.at ?? w.at) }
+    for s in Scrap where not doomed(s) and length(s.at - w.at) < 17 { delete s; w.due += 5 }
+  }
+  for j in Joint where not doomed(j) {
+    let to = j.ahead?.at ?? j.wire.at
+    j.at = to + (j.at - to) * (gap / max(length(j.at - to), gap))
+  }
+  // cross the other wire and it is cut there; whatever hung on it falls off as scrap
+  for w in Wire {
+    for j in Joint where j.wire != w and j.n > 3 and not doomed(j) and length(j.at - w.at) < 8 { delete j; j.wire.last = j.ahead; j.wire.due = 0; break }
+  }
+  for j in Joint where not doomed(j) {
+    if let a = j.ahead { if doomed(a) { delete j; if j.n % 3 == 0 { new Scrap(j.at) } } }
+  }
+  if count(s for s in Scrap where not doomed(s)) < 12 { new Scrap(V(30.0 + dice() * (wide - 60), 30.0 + dice() * (high - 60))) }
+  g.turn += 1
+}
+
+const wide = 640.0
+const high = 480.0
+const pace = 2.3
+const nimble = 0.065      // how tightly a wire can turn
+const gap = 7.0
+const patience = 300      // how many turns it will guess before it waits
+
+table Game { id: int key, me: int, turn: int = 0, now: int = 0, heard: int = 0, acked: int = 0, seed: int = 4711, sum: int = 0 }
+table Hand { id: int key, aim: V = V(0, 0), keys: int = 0, auto: bool = true, guess: bool = true }    // filled in by the page
+
+fn start(me: int) {
+  new Game(0, me)
+  new Hand(0)
+  new Wire(0, V(120, 150), V(1, 0))
+  new Wire(1, V(520, 330), V(-1, 0))
+}
+
+fn length(v: V) -> float = sqrt(dot(v, v))
+fn dice() -> float { let g = Game[0]!; g.seed = g.seed * 16807 % 2147483647; return float(g.seed) / 2147483647.0 }
+fn known(turn: int) -> bool = Press[When(turn, 0)] != none and Press[When(turn, 1)] != none
+
+// A message says which of my turns the other computer needs next, and its own turns from there on.
+fn hear() {
+  let g = Game[0]!
+  for line in (read_file("line") ?? "").lines() {
+    let part = line.split(" ")
+    g.acked = max(g.acked, part[0].to_int() ?? 0)
+    var turn = part[1].to_int() ?? 0
+    for c in part[2].chars() {
+      if turn == g.heard { new Press(When(turn, 1 - g.me), (c.to_int() ?? 1) - 1); g.heard += 1 }
+      turn += 1
+    }
+  }
+}
+
+fn say() -> bool {
+  let g = Game[0]!
+  return append_file("line", "{g.heard} {g.acked} {["{Press[When(n, g.me)]!.steer + 1}" for n in g.acked..g.now].join("")}\n")
+}
+
+fn steer() {
+  let g = Game[0]!
+  let h = Hand[0]!
+  if g.now - g.turn < patience {
+    new Press(When(g.now, g.me), if h.keys != 0 { h.keys } else if leans(1) { 1 } else if leans(-1) { -1 } else { 0 })
+    g.now += 1
+  }
+}
+
+// Would I turn this way? Plays the guess to its end and looks from there. The answer is all that comes back.
+fn leans(way: int) -> bool {
+  var yes = false
+  attempt {
+    attempt {
+      let g = Game[0]!
+      while g.turn < g.now { tick() }
+      let w = Wire[g.me]!
+      let to = target(w) - w.at
+      let side = w.way.x * to.y - w.way.y * to.x
+      let bend = V(-w.way.y, w.way.x) * (pace / nimble * float(way))     // the middle of the tightest turn that way
+      if side * float(way) > 0.12 * length(to) and length(to - bend) > pace / nimble { reject }
+      if way == 1 and dot(w.way, to) < 0 and abs(side) <= 0.12 * length(to) { reject }
+    } else { yes = true }
+    if not yes { reject }
+  }
+  return yes
+}
+
+// Where the pointer is. With nobody at the pointer: the other wire if it is close, or else the nearest scrap.
+fn target(w: Wire) -> V {
+  let h = Hand[0]!
+  if not h.auto { return h.aim }
+  if let j = argmin(length(j.at - w.at) for j in Joint where j.wire != w and j.n > 9 and not doomed(j)) {
+    if length(j.at - w.at) < 130 { return j.at + j.wire.way * 20 }
+  }
+  if let s = argmin(length(s.at - w.at) for s in Scrap where not doomed(s)) { return s.at }
+  return V(wide, high) * 0.5
+}
+
+fn show() {
+  let g = Game[0]!
+  for s in Scrap where not doomed(s) { draw_dot(s.at.x, s.at.y, 0) }
+  let unsure = float(g.now - g.heard) * pace / gap         // this much of the other wire is only a guess
+  for j in Joint where not doomed(j) {
+    let to = j.ahead?.at ?? j.wire.at
+    draw_line(to.x, to.y, j.at.x, j.at.y, j.wire.id * 2 + if j.wire.id != g.me and float(j.n) < unsure { 1 } else { 0 })
+  }
+  for w in Wire { draw_circle(w.at.x, w.at.y, atan2(w.way.y, w.way.x), w.id) }
+}
+
+// A sum over every position. If the two computers ever differ in one bit, so will this.
+fn check() {
+  let g = Game[0]!
+  for w in Wire { g.sum = (g.sum * 31 + int(w.at.x * 65536) + int(w.at.y * 65536)) % 1000003 }
+  for j in Joint where not doomed(j) { g.sum = (g.sum * 31 + int(j.at.x * 65536) + int(j.at.y * 65536)) % 1000003 }
+  delete p for p in Press where p.when.turn < g.turn and (p.when.who != g.me or p.when.turn < g.acked)
+  if g.turn % 30 == 0 { print("{g.turn} {g.sum}") }
+}
