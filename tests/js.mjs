@@ -150,6 +150,23 @@ await test('the example for web pages', async load => {
   const { start } = await load(read('../examples/drones/drones.vg').toString()), w = await start({ seed: 3 }), a = w.arrive(100, 100), b = w.arrive(300, 200), lost = () => w.drones().filter(d => d.lost).length; assert.equal(lost(), 0); for (let i = 0; i < 20; i++) w.tick(640, 480);
   w.leave(a); assert.deepEqual([a.gone, b.gone, b.x, w.drones().length], [true, false, 300, 4000]); assert.ok(lost() > 1000 && lost() < 3000); assert.ok(w.drones().every(d => d.x >= 2 && d.x <= 638 && d.y >= 2 && d.y <= 478)); for (let i = 0; i < 2500; i++) w.tick(640, 480); assert.equal(lost(), 0); assert.equal(w.$end(), 0);
 });
+await test('the example with a rota: every offer is what really happens, and asking changes nothing', async load => {
+  const source = read('../examples/rota/rota.vg').toString(), page = read('../examples/rota/index.html').toString(), shown = page.match(/<pre>([^]*?)<\/pre>/)[1].replaceAll('&gt;', '>').split('\n\n'); assert.equal(shown.length, 2); for (const part of shown) assert.ok(source.includes(part), 'the page shows other code than the program has: ' + part);
+  const { start } = await load(source), w = await start(), people = w.people(), shifts = w.shifts(), name = n => people.find(p => p.name === n), all = () => { const { cost, open, problems } = w.week(); return JSON.stringify([cost, open, problems.map(p => p.who.name + ' ' + p.what), shifts.map(s => s.who?.name)]); };
+  const open = shifts.filter(s => !s.who); assert.equal(open.length, 1); assert.deepEqual(w.week().problems, []); const cost = w.week().cost; assert.deepEqual(w.offers(open[0]).filter(o => !o.problems.length).map(o => [o.who.name, o.cost - cost, o.hours]), [['Mina', 128, 24]]);
+  w.give(open[0], name('Ruth')); assert.deepEqual(w.offers(shifts.find(s => s.day === 1 && s.oven)).find(o => o.who.name === 'Ruth').problems, ['can’t work the oven on Tuesday']); w.give(open[0], null); // the same rule once more
+  let seed = 7, broken = 0; const random = n => (seed = seed * 48271 % 2147483647) % n, texts = p => w.week().problems.filter(x => x.who === p).map(x => x.what);
+  for (let round = 0; round < 25; round++) {
+    for (const s of shifts) {
+      const before = all(), offers = w.offers(s), was = s.who; assert.equal(all(), before); assert.equal(offers.length, people.length);
+      for (const o of offers) { const had = texts(o.who); w.give(s, o.who); const has = texts(o.who); assert.deepEqual([o.cost, o.hours, o.problems], [w.week().cost, w.hours(o.who), has.filter(x => !had.includes(x))]); assert.equal(new Set(has).size, has.length); broken += o.problems.length; w.give(s, was); }
+      assert.equal(w.week().cost, JSON.parse(before)[0]); // the shifts come back in another order, because each was really given away and back
+    }
+    if (round % 5 === 4) { const p = people[random(people.length)], day = random(7); w.call_in_ill(p, day); assert.ok(w.is_ill(p, day) && !shifts.some(s => s.who === p && s.day === day)); if (round % 2) { w.well_again(p, day); assert.ok(!w.is_ill(p, day)); } }
+    w.give(shifts[random(shifts.length)], random(9) ? people[random(people.length)] : null);
+  }
+  assert.ok(broken > 1000); assert.ok(people.every(p => !p.gone) && shifts.every(s => !s.gone)); assert.equal(w.$end(), 0);
+});
 await test('a function that has to stay out is told so in the words of whoever asks', async () => {
   const src = 'pub fn up(mut n: int) { n += 1 }\npub fn dots() { draw_clear(0) }\npub fn twice(x) = x + x\npub fn then() -> int = 3', why = js => new Map(check(src, { js }).ck.leftOut), out = why(true), inC = why('C');
   assert.deepEqual([...out.keys()], ['up', 'dots', 'twice', 'then']); assert.deepEqual([...inC.keys()], ['up', 'dots', 'twice']); // C has no promises, so `then` is a name like any other

@@ -1,0 +1,90 @@
+// The rota of a small bakery, for one week. All names and numbers are made up.
+// This program has all the rules and draws nothing. The page next to it asks what a change would cost, and shows it before anything changes.
+//   node ../../bin/vg.js build rota.vg --js
+//   python3 -m http.server          then open http://localhost:8000 (browsers don't load modules from a folder)
+
+pub table Person { name: text, agreed: int, rate: int, bakes: bool, shifts: back Shift.who }
+pub table Shift { day: int, from: int, to: int, oven: bool, who: Person? }
+table Ill { who: Person, day: int }
+
+struct Week { cost: int, open: int, problems: [Problem] }
+struct Problem { who: Person, what: text } // `what` goes on after the name: "can’t work the oven"
+struct Offer { who: Person, cost: int, hours: int, problems: [text] }
+
+const names = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+
+// ---- the rules
+pub fn hours(p: Person) -> int = sum(s.to - s.from for s in p.shifts)
+
+// Every hour above those agreed costs half as much again.
+fn pay(p: Person) -> int = p.rate * hours(p) + p.rate * max(0, hours(p) - p.agreed) / 2
+
+// Each text names the day, so that two broken rules never read the same.
+fn problems(p: Person) -> [Problem] {
+  var found: [Problem] = []
+  for s in p.shifts {
+    if s.oven and not p.bakes { found.push(Problem(p, "can’t work the oven on {names[s.day]}")) }
+    for t in p.shifts where t.day == s.day + 1 {
+      let rest = 24 - s.to + t.from
+      if rest < 11 { found.push(Problem(p, "gets only {rest} hours of rest before {names[t.day]}")) }
+    }
+  }
+  var days = 0
+  for d in 0..7 {
+    let n = count(s for s in p.shifts where s.day == d)
+    if n > 0 { days += 1 }
+    if n > 0 and is_ill(p, d) { found.push(Problem(p, "is ill on {names[d]}")) }
+    if n > 1 { found.push(Problem(p, "has {n} shifts on {names[d]}")) }
+  }
+  if days > 5 { found.push(Problem(p, "works {days} days")) }
+  return found
+}
+
+pub fn week() -> Week = Week(sum(pay(p) for p in Person), count(s for s in Shift where s.who == none), [x for p in Person for x in problems(p)])
+
+// ---- changes
+pub fn give(s: Shift, to: Person?) { s.who = to }
+
+// What would it cost to give this shift to that person? This really gives it, adds up the week, and takes it all back.
+fn offer(s: Shift, to: Person) -> Offer = attempt {
+  let before = [x.what for x in problems(to)]
+  give(s, to)
+  let added = [x.what for x in problems(to)
+    where not before.contains(x.what)]
+  reject Offer(to, week().cost, hours(to), added)
+}
+
+pub fn offers(s: Shift) -> [Offer] = [offer(s, p) for p in Person]
+
+pub fn call_in_ill(p: Person, day: int) {
+  new Ill(p, day)
+  for s in Shift where s.who == p and s.day == day { give(s, none) }
+}
+
+pub fn well_again(p: Person, day: int) {
+  delete i for i in Ill where i.who == p and i.day == day
+  commit
+}
+
+pub fn is_ill(p: Person, day: int) -> bool = any(i.who == p and i.day == day for i in Ill)
+pub fn people() -> [Person] = [p for p in Person]
+pub fn shifts() -> [Shift] = [s for s in Shift]
+
+// ---- this week
+let priya = new Person("Priya", 40, 18, true)
+let tom = new Person("Tom", 40, 16, true)
+let sofia = new Person("Sofia", 32, 14, false)
+let kofi = new Person("Kofi", 24, 14, false)
+let mina = new Person("Mina", 24, 16, true)
+let jonas = new Person("Jonas", 16, 12, false)
+let ruth = new Person("Ruth", 16, 12, false)
+
+let oven = [priya, tom, tom, tom, priya, priya, mina]
+let early = [sofia, sofia, kofi, sofia, sofia, jonas, ruth]
+let late = [kofi, mina, ruth, kofi, tom, tom, jonas]
+for d in 0..7 {
+  new Shift(d, 3, 11, true, oven[d])
+  new Shift(d, 7, 15, false, early[d])
+  new Shift(d, 11, 19, false, late[d])
+}
+call_in_ill(priya, 4)

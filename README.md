@@ -319,7 +319,11 @@ node bin/vg.js build examples/maze.vg
 node bin/vg.js run examples/library/main.vg -- lend "Dune" Ada
 node bin/vg.js effects examples/library/main.vg
 node bin/vg.js build examples/drones/drones.vg --js -o examples/drones/drones.js
+node bin/vg.js build examples/rota/rota.vg --js -o examples/rota/rota.js
+python3 -m http.server
 ```
+
+The last three lines are for the two web pages. Then open http://localhost:8000/examples/rota/ or http://localhost:8000/examples/drones/.
 
 `effects` shows what every function can touch, and what its deletions take along. You never write this down, and the compiler checks its promises against it:
 
@@ -355,6 +359,12 @@ print(minutes_lost(first_out, 80), [f.late for f in Flight])
 ```text prints
 150 [0, 0, 0]
 ```
+
+The question and the real change call the same function, so they can't come to disagree. [`examples/rota`](examples/rota) is a small page built on that. Lift a card, and everybody in an invented bakery shows what giving them the shift would cost and which rule it would break. Nothing has changed until you let go.
+
+<p align="center">
+  <img src="assets/rota.png" width="720" alt="A weekly rota as a rack of coloured cards. Priya is ill on Friday. A card is held over Mina, and the page shows what the week would cost then. Everybody else has a higher price and a reason in red.">
+</p>
 
 [`bench/whatif`](bench/whatif) asks such questions 50,000 times about a larger airline, in Verdigris and in three kinds of JavaScript, and checks that all of them give the same answers. In short, for one question:
 

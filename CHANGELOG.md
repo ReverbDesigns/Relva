@@ -7,6 +7,7 @@
 * **An `attempt` in a `par for` is refused with the true reason.** It said that the loop builds text or lists.
 * **The compiler knows who wants to call a program.** When C asks, the reasons for leaving a function out speak of C, and a function called `then` may stay.
 * **A constant in capitals gets better advice.** For `MAX_SPEED`, the compiler suggested `mAX_SPEED`. Now it suggests `max_speed`.
+* **A new example, [`examples/rota`](examples/rota):** the weekly rota of an invented bakery, as a web page. It shows what a change would cost, and which rule it would break, before anything changes.
 
 ## 0.5
 
