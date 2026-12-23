@@ -1,6 +1,6 @@
 # What changed
 
-## After 0.5
+## 0.6
 
 * **C and C++ can call a program.** `vg build game.vg --lib` writes a library and a header for everything marked `pub`. A row in C is a pointer that is never followed: every `commit` keeps it right, or it says that the row is gone, however old it is. A mistake or a stop comes back as a message and never ends the program around it, unless you leave it unheard. [The guide](docs/guide.md#from-c-and-c) shows how. Linux only so far.
 * **A loop up to the largest number runs.** `for i in top - 2..=top`, where `top` is the largest `int`, ran no round at all and said nothing. The end plus one had wrapped around to the smallest number.

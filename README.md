@@ -369,15 +369,16 @@ print(minutes_lost(first_out, 80), [f.late for f in Flight])
 
 ## How far to trust it
 
-This is version 0.5, a prototype. Please don't build anything important on it yet. If you have an older version, please update. All of them had [bugs](CHANGELOG.md) that could give wrong answers without any error.
+This is version 0.6, a prototype. Please don't build anything important on it yet. If you have an older version, please update. All of them had [bugs](CHANGELOG.md) that could give wrong answers without any error.
 
 What has been checked:
 
 <!-- checks -->
-* 165 test programs run four ways each, one of them as native code under memory detectors, and 115 more must be refused.
+* 166 test programs run four ways each, one of them as native code under memory detectors, and 115 more must be refused.
 * 4,000 random programs printed 120,772 lines, and all of them matched a separate model of the rules.
 * 2,434 random parallel loops gave the same answers on 1, 2, 3 and 4 threads, and row by row.
 * 1,500 random programs called from JavaScript gave 360,000 values back unchanged, and kept every row right.
+* 100 random programs called from C gave the same 28,793 answers and errors as from JavaScript, also under memory detectors.
 * `sin`, `exp`, `pow` and their relatives gave the same bits as native code and as WebAssembly, for 4,259,233 values.
 * Every code block on this page is run by the tests.
 <!-- /checks -->
