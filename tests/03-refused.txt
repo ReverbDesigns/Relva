@@ -117,6 +117,21 @@ par for p in P { hist[p.x] += 1 }
 table P { name: text, n: int }
 par for p in P { let s = p.name; p.n = len(s) }
 //! it builds text or lists
+=== race: a trial of each row
+table P { x: int }
+var s = 0
+par for p in P { s += attempt { p.x += 1; reject p.x } }
+//! this loop can't run in parallel: it has an `attempt` in it
+//! one `attempt` at a time can change the data and take it back: use a plain `for`
+//0 text or lists
+=== race: a trial of each row, inside two functions
+table P { x: int }
+fn ahead(p: P) -> int = attempt { p.x += 1; reject p.x }
+fn twice(p: P) -> int = ahead(p) * 2
+var s = 0
+par for p in P { s += twice(p) }
+//! it calls `twice`, which has an `attempt` in it
+//0 text or lists
 === race: printing
 table P { x: int }
 par for p in P { print(p.x) }

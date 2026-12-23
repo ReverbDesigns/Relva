@@ -322,7 +322,11 @@ node bin/vg.js build examples/maze.vg
 node bin/vg.js run examples/library/main.vg -- lend "Dune" Ada
 node bin/vg.js effects examples/library/main.vg
 node bin/vg.js build examples/drones/drones.vg --js -o examples/drones/drones.js
+node bin/vg.js build examples/rota/rota.vg --js -o examples/rota/rota.js
+python3 -m http.server
 ```
+
+The last three lines are for the two web pages. Then open http://localhost:8000/examples/rota/ or http://localhost:8000/examples/drones/.
 
 `effects` shows what every function can touch, and what its deletions take along. You never write this down, and the compiler checks its promises against it:
 
@@ -359,9 +363,15 @@ print(minutes_lost(first_out, 80), [f.late for f in Flight])
 150 [0, 0, 0]
 ```
 
+The question and the real change call the same function, so they can't come to disagree. [`examples/rota`](examples/rota) is a small page built on that. Lift a card, and everybody in an invented bakery shows what giving them the shift would cost and which rule it would break. Nothing has changed until you let go.
+
+<p align="center">
+  <img src="assets/rota.png" width="720" alt="A weekly rota as a rack of coloured cards. Priya is ill on Friday. A card is held over Mina, and the page shows what the week would cost then. Everybody else has a higher price and a reason in red.">
+</p>
+
 [`bench/whatif`](bench/whatif) asks such questions 50,000 times about a larger airline, in Verdigris and in three kinds of JavaScript, and checks that all of them give the same answers. In short, for one question:
 
-* **`attempt` takes about as long as careful undo by hand in JavaScript.** For a late flight, both take 34 ns in a browser. If bookings move too, both take 360. In Node, Verdigris is slightly ahead.
+* **`attempt` takes about as long as careful undo by hand in JavaScript.** For a late flight, both take 34 ns in a browser. If bookings move too, both take 360. In Node, Verdigris is slightly ahead. That isn't true of every program: an outside evaluation moved two bookings among 100,000, and `attempt` took about twice as long as undo by hand ([field note 39](FIELD-NOTES.md)).
 * **Copying everything first, the way that can't go wrong in JavaScript, costs about 500,000 ns.**
 * **A slip of one line spoiled the data without a word** in 13 of 59 cases in JavaScript with undo by hand, and in none of 36 in Verdigris.
 
@@ -374,7 +384,7 @@ This is version 0.6, a prototype. Please don't build anything important on it ye
 What has been checked:
 
 <!-- checks -->
-* 166 test programs run four ways each, one of them as native code under memory detectors, and 115 more must be refused.
+* 167 test programs run four ways each, one of them as native code under memory detectors, and 118 more must be refused.
 * 4,000 random programs printed 120,772 lines, and all of them matched a separate model of the rules.
 * 2,434 random parallel loops gave the same answers on 1, 2, 3 and 4 threads, and row by row.
 * 1,500 random programs called from JavaScript gave 360,000 values back unchanged, and kept every row right.

@@ -551,3 +551,99 @@ print(k)
 **Happened:** "it changes `n` for its caller, and JavaScript has no variable that Verdigris could change". C does have such variables. A pointer could do it one day.
 
 **Expected:** reasons that fit whoever asks. `check(src, { js: 'C' })` now writes them for C, and `then` may stay there, because C has no promises.
+
+## From an outside evaluation, and from an example with a rota
+
+### 37. One deletion made every later lookup by number slower
+
+**Status:** fixed. An outside evaluation of 0.5 found it.
+
+**Tried:** 100,000 rows with the numbers 0 to 99,999. Delete number 1, `commit`, then find each remaining row by its number.
+
+**Happened:** it took about 10% longer than in 0.4, and over four times as long as without the deletion. Since 0.5, the row is guessed: the number minus the first number (note 32). Behind the gap, every guess was off by one, so each lookup looked in the wrong place first and asked the index afterwards.
+
+**Expected:** a deletion that moves all rows by the same distance shouldn't matter.
+
+Now the guess is made anew whenever the index is: a look at up to 64 rows shows which distance between number and row is the most common. If fewer than one row in eight has it, no guess is made. Rows that an `attempt` adds don't change the guess, because they may go again.
+
+### 38. An `attempt` in a `par for` is refused for a reason that isn't true
+
+**Status:** the message is fixed. Trials that run at the same time are open.
+
+**Tried:** `par for t in Team { total += quote(t) }`, where `quote` is an `attempt` that gives back a whole number.
+
+**Happened:** "it builds text or lists". It builds neither.
+
+**Expected:** the true reason. All trials change the same data, so only one can run at a time. The message now says that, and names the function that has the `attempt` in it.
+
+**Open:** asking a thousand questions at once is what a planner would want, and what several processors are for. Each worker would need its own copy of the blocks that its trial changes.
+
+### 39. A few changes in large tables cost about twice as much as undo by hand
+
+**Status:** open. An outside evaluation of 0.5 found it.
+
+**Tried:** 100,000 bookings on 10,000 flights. Each question moves two bookings to another flight, looks whether they fit, and takes it back.
+
+**Happened:** 1.7 to 2.2 times as long as undo by hand in JavaScript. Here it was 70 to 80 ns against about 40.
+
+**Why:** five numbers change, and each sits in a block of its own. A block has 64 bytes, and all of it is saved and put back, which takes about 10 ns. Everything else in the `attempt` takes 4 ns together.
+
+**Tried since:** blocks of 8 bytes. This question took 15% less time, and a trial that changes a whole table took 2.3 times as long. So the blocks stay as they are.
+
+**Idea:** the compiler knows which columns are only ever changed in single rows. Those could have smaller blocks.
+
+### 40. A constant in capitals gets strange advice
+
+**Status:** fixed.
+
+**Tried:** `const DAYS = [...]`, as in many other languages.
+
+**Happened:** "try `dAYS`". Only the first letter had become small.
+
+**Expected:** `days`.
+
+### 41. An empty list doesn't learn its type from the other half of an `if`
+
+**Status:** open.
+
+**Tried:** `let before = if let p = to { [x.what for x in problems(p)] } else { [] }`.
+
+**Happened:** "I cannot tell what this empty list holds". The other half says it: a list of texts. A function that returns `[text]` has no such trouble, because the type is known before.
+
+**Expected:** if one half is only `[]`, it takes the type of the other half. The same goes for the arms of a `match`.
+
+**Way around it:** `var before: [text] = []`, and an `if` that fills it.
+
+## Several worlds in one C library
+
+### 42. A C library has one world at a time
+
+**Status:** open. This is only a proposal. An outside evaluation asked for it, because `start()` in JavaScript gives as many worlds as you like.
+
+**Today:** `game_world_start` ends the world before it. For a second one next to it, the program has to be built again under another name. That is no help to a server with a room for every match, or to an editor that shows a preview while the game runs.
+
+**Proposal, what C sees:** every call names its world, as `world.join("Ada")` does in JavaScript.
+
+```c
+game_world *w = game_world_start(NULL);
+game_Player *ada = game_join(w, "Ada");
+game_leave(w, ada);
+game_Player_gone(ada);        // a row knows its world
+game_world_end(w);
+```
+
+* **`game_world *` is a number, like a row,** and nobody follows it. So a world that has ended is recognized, and nothing can dangle here either. `game_world_start` gives `NULL` if the program stopped right away.
+* **A row knows its world.** A few bits of the pointer say which. So reading a field needs no world, and a row that ends up in the wrong world is an error with a message, not some other row.
+* **`print` and `error` get the world too,** and a pointer of your own from the options. Otherwise they couldn't tell the rooms apart.
+* **`game_world_tidy(w)`** lets go of the answers of one world.
+
+I looked at a call that chooses the current world, and leaves all others as they are. That would change nothing for programs with one world. But a forgotten `game_world_use` would send `game_tick` to the wrong room without a word, and that is the kind of mistake this language is there to prevent.
+
+**This has to be decided before the C part is published.** Afterwards it would break every program that uses it. What is inside can still change later.
+
+**Proposal, what is inside:** two ways, one after the other.
+
+1. **Swap.** Tables and counters keep their fixed addresses. When a call names another world than the last one, the state of the old one is put aside and that of the new one put in place. That is 800 to 1,100 bytes in four programs I looked at, and about 20 ns for a change. Programs with one world pay nothing. All worlds of a library take their calls from one thread at a time, as now.
+2. **Later, if somebody needs it: worlds on several threads at once.** Then all state has to hang on one pointer. I tried that with the seven speed programs. Five didn't change, ranking web pages took 7% longer, and the game world 8 to 12%. The calls in C stay the same.
+
+A stop still ends only its own world. The JavaScript side doesn't change.

@@ -515,3 +515,55 @@ print(full, sum(q.x for q in Q))
 //> 85715
 //> 0.0 819.3000000000493
 //> 819.3000000000493 409.7000000000037
+=== finding rows by number, compared with a search, after deletions, trials and fresh starts
+table Unit { id: int key, n: int }
+table Small { id: i32 key, n: int }
+table Edge { id: int key }
+let top = 9_223_372_036_854_775_807
+fn slow(k: int) -> int { for u in Unit { if u.id == k { return u.n } }; return -1 }
+fn quick(k: int) -> int = if let u = Unit[k] { u.n } else { -1 }
+fn slow32(k: i32) -> int { for u in Small { if u.id == k { return u.n } }; return -1 }
+fn quick32(k: i32) -> int = if let u = Small[k] { u.n } else { -1 }
+fn wrong(from: int, to: int) -> int { var w = 0; for k in from..to { if quick(k) != slow(k) { w += 1 }; if quick32(i32(k)) != slow32(i32(k)) { w += 1 } }; return w }
+fn fill(first: int, m: int) { for i in first..first + m { new Unit(i, i * 3); new Small(i32(i), i * 5) } }
+fn cut(from: int, to: int, by: int) { delete u for u in Unit where u.id >= from and u.id < to and (u.id - from) % by == 0; delete s for s in Small where int(s.id) >= from and int(s.id) < to and (int(s.id) - from) % by == 0; commit }
+fill(-20, 300)
+print(wrong(-30, 300))
+cut(-19, -18, 1)                       // the second row: everything behind it moves by one
+print(len(Unit), wrong(-30, 300))
+cut(100, 160, 1); cut(200, 260, 7)     // a hole in the middle, and scattered ones
+print(len(Unit), wrong(-30, 300))
+fill(1000, 200)                        // numbers that go on somewhere else
+print(len(Unit), wrong(-30, 300), wrong(990, 1210))
+print(attempt { fill(5000, 900); reject [len(Unit), wrong(4990, 5100), wrong(-30, 100)] })
+print(len(Unit), wrong(4990, 5010), wrong(-30, 300))
+cut(-1000, 100_000, 1)                 // nothing left, and a new start
+print(len(Unit), wrong(-5, 5))
+print(attempt { fill(70, 80); reject wrong(60, 160) })
+fill(7, 60)
+print(len(Unit), wrong(0, 80), wrong(60, 160))
+cut(7, 60, 2)
+print(len(Unit), wrong(0, 80))
+// the ends of the number line, where key minus row wraps around
+for k in [-top - 1, -top, top, top - 1, 0, 1] { new Edge(k) }
+print([Edge[k] != none for k in [-top - 1, -top, -top + 1, top - 2, top - 1, top, -1, 0, 1, 2]])
+delete Edge[-top]!
+commit
+print([Edge[k] != none for k in [-top - 1, -top, -top + 1, top - 2, top - 1, top, -1, 0, 1, 2]])
+for i in 0..200 { new Edge(top - 1000 - i * i) }
+delete e for e in Edge where e.id % 5 == 0
+commit
+print(count(e for e in Edge where Edge[e.id] != e), Edge[top - 1000 - 7], Edge[-top - 1] != none)
+//> 0
+//> 299 0
+//> 230 0
+//> 430 0 0
+//> [1330, 0, 0]
+//> 430 0 0
+//> 0 0
+//> 0
+//> 60 0 0
+//> 33 0
+//> [true, true, false, false, true, true, false, true, true, false]
+//> [true, false, false, false, true, true, false, true, true, false]
+//> 0 none true

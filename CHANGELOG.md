@@ -4,6 +4,10 @@
 
 * **C and C++ can call a program.** `vg build game.vg --lib` writes a library and a header for everything marked `pub`. A row in C is a pointer that is never followed: every `commit` keeps it right, or it says that the row is gone, however old it is. A mistake or a stop comes back as a message and never ends the program around it, unless you leave it unheard. [The guide](docs/guide.md#from-c-and-c) shows how. Linux only so far.
 * **A loop up to the largest number runs.** `for i in top - 2..=top`, where `top` is the largest `int`, ran no round at all and said nothing. The end plus one had wrapped around to the smallest number.
+* **One early deletion no longer makes `T[5]` slower.** Every row behind the gap moves by one, and 0.5 then looked in the wrong place first, each time. Finding rows took about 10% longer than in 0.4. Now it takes about a third of that. With many scattered gaps, the index is asked straight away.
+* **An `attempt` in a `par for` is refused with the true reason.** It said that the loop builds text or lists.
+* **A constant in capitals gets better advice.** For `MAX_SPEED`, the compiler suggested `mAX_SPEED`. Now it suggests `max_speed`.
+* **A new example, [`examples/rota`](examples/rota):** the weekly rota of an invented bakery, as a web page. It shows what a change would cost, and which rule it would break, before anything changes.
 
 ## 0.5
 

@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bakery rota</title>
+<meta name="claude:search" content="A weekly staff rota for an invented bakery, drawn as a rack of coloured shift cards on pink. Pick up or drag a card, and every person shows what giving them the shift would cost and which rule it would break, before anything changes. Also: shift planner, staff schedule, what-if scheduling demo for the Verdigris language.">
+<style>
+  :root { color-scheme: light dark; --wall: light-dark(#f7b4c4, #54202f); --ink: light-dark(#26110f, #fff1ec); --rack: light-dark(#fffafa, #2c1219); --line: light-dark(#e3bfc7, #6d3a48); --lip: light-dark(#f1dfe3, #3d1c26); --bad: light-dark(#b3131b, #ff9d94); --base: light-dark(#3a1220, #1d0a10) }
+  :root[data-theme=light] { color-scheme: light } :root[data-theme=dark] { color-scheme: dark }
+  * { box-sizing: border-box; min-width: 0 }
+  body { margin: 0; background: var(--wall); color: var(--ink); font: 17px/1.45 system-ui, sans-serif; overflow-x: clip; -webkit-text-size-adjust: 100% }
+  header, main, footer > div { max-width: 1240px; margin: auto; padding: 0 max(3vw, 16px) }
+  header { display: grid; grid-template-columns: 1fr auto; gap: 8px 40px; align-items: end; padding-top: clamp(20px, 3vw, 40px) }
+  h1 { margin: 0; font-size: clamp(27px, 3.6vw, 46px); line-height: 1.08; letter-spacing: -.02em; text-wrap: balance; min-height: 2.16em; display: flex; align-items: end }
+  header p { margin: 0; font-size: 19px; min-height: 1.45em }
+  #cost { text-align: right; font-size: 17px } #cost b { display: block; font-size: clamp(30px, 3.6vw, 46px); line-height: 1.08; letter-spacing: -.02em; font-variant-numeric: tabular-nums }
+  nav { display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0; align-items: center }
+  nav button { font: 600 16px system-ui, sans-serif; color: var(--ink); background: none; border: 2px solid; border-radius: 6px; padding: 0 16px; min-height: 44px; cursor: pointer } nav button:disabled { opacity: .4; cursor: default }
+  nav > span { margin-left: auto }
+
+  #rack { background: var(--rack); border-radius: 10px; padding: 4px 18px 10px; user-select: none; -webkit-user-select: none }
+  .row { display: grid; grid-template-columns: 150px repeat(7, minmax(0, 1fr)) 210px; align-items: center; column-gap: 8px; border-top: 1px solid var(--line); min-height: 74px }
+  .row.days { border: 0; min-height: 40px; font-weight: 600; text-align: center }
+  .row.days .on { text-decoration: underline 3px; text-underline-offset: 5px }
+  .who b { display: block; font-size: 19px; line-height: 1.2 } .who span, .say { font-size: 15px; line-height: 1.25 }
+  .say { padding-left: 8px } .bad { color: var(--bad) } .best .say { font-weight: 700 }
+  .over { position: relative; z-index: 1; margin-inline: -8px; padding-inline: 8px; background: var(--lip); box-shadow: 0 0 0 3px var(--ink); border-radius: 6px; border-color: transparent }
+
+  /* a slot of the rack: the lip in front hides the foot of the card */
+  .slot { position: relative; height: 62px; display: flex; gap: 2px; justify-content: center; align-items: start; overflow: hidden }
+  .slot::after { content: ''; position: absolute; inset: auto 0 0; height: 9px; background: var(--lip); border-top: 2px solid var(--line); pointer-events: none }
+  .picking .slot:not(.on) .card, .card.up { background: color-mix(in srgb, var(--c) 30%, var(--rack)); color: var(--ink) }
+  .card { display: flex; flex-direction: column; align-items: center; flex: 0 1 104px; height: 64px; padding: 0; border: 0; background: var(--c); color: #26110f; font: 700 16px/27px system-ui, sans-serif; text-align: center; cursor: grab; touch-action: none; clip-path: polygon(0 0, 100% 0, 100% 27px, 90% 27px, 90% 100%, 10% 100%, 10% 27px, 0 27px) }
+  .card small { display: block; font: 500 14px/18px system-ui, sans-serif }
+  .oven { --c: #f08a3c } .early { --c: #ffd94f } .late { --c: #8fd0f2 }
+  .ghost { position: fixed; z-index: 9; left: 0; top: 0; pointer-events: none; width: 104px; height: 64px; filter: drop-shadow(0 10px 8px #0005) } .ghost .card { width: 100% }
+
+  /* a price ticket, as in the shop window */
+  .price { align-self: center; margin-bottom: 9px; min-height: 40px; min-width: min(84px, 100%); padding: 0 6px; font: 700 17px system-ui, sans-serif; font-variant-numeric: tabular-nums; border: 2px solid var(--ink); border-radius: 4px; background: var(--ink); color: var(--rack); cursor: pointer }
+  .price.no { background: none; border-color: currentColor; color: var(--bad) }
+  .best .price { font-size: 20px }
+  :focus-visible { outline: 3px solid var(--ink); outline-offset: 2px } .card:focus-visible { outline: 0; box-shadow: inset 0 0 0 3px #26110f }
+
+  footer { background: var(--base); color: #fff1ec; margin-top: 36px; padding: 40px 0 52px }
+  footer > div { display: grid; grid-template-columns: 5fr 7fr; gap: 20px 48px; align-items: start }
+  h2 { margin: 0 0 12px; font-size: clamp(24px, 2.6vw, 34px); line-height: 1.12; letter-spacing: -.01em; text-wrap: balance } footer p { margin: 0 0 12px }
+  pre { margin: 0; overflow-x: auto; font: 15px/1.6 ui-monospace, Menlo, Consolas, monospace; background: #0004; padding: 18px 20px; border-radius: 8px } a { color: inherit }
+
+  @media (max-width: 900px) {
+    .row { grid-template-columns: repeat(7, minmax(0, 1fr)); column-gap: 4px; padding: 7px 0 0 } .row.days { padding: 0 } .row.days > :first-child, .row.days > :last-child { display: none }
+    .who { grid-column: 1 / 5; display: flex; gap: 8px; align-items: baseline; white-space: nowrap } .say { grid-column: 5 / 8; grid-row: 1; text-align: right; padding: 0 } .who, .say { padding-bottom: 5px }
+    footer > div { grid-template-columns: 1fr } nav > span { margin: 0; flex-basis: 100% }
+  }
+  @media (max-width: 560px) {
+    body { font-size: 16px } header { grid-template-columns: 1fr } #cost { text-align: left } #cost b { display: inline; margin-right: 8px } header p { font-size: 17px; min-height: 2.9em }
+    #rack { margin: 0 -10px; padding: 2px 8px 8px } .card { font-size: 14px } .card small { font-size: 13px } .who, .say { grid-column: 1 / -1; text-align: left } .say { grid-row: 2 } .row:not(.days) .slot { grid-row: 3 } .price { font-size: 13px; padding: 0; border-width: 1.5px; letter-spacing: -.03em; white-space: nowrap; min-width: 100%; min-height: 44px } .best .price { font-size: 14px } .who b { font-size: 17px } pre { font-size: 13px; padding: 14px }
+  }
+  /* a finger scrolls the page over the cards, and drags only the card that was picked up */
+  .touch { display: none } @media (pointer: coarse) { .card:not(.up) { touch-action: auto } .touch { display: inline } .mouse { display: none } }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="ask">The bakery’s week</h1>
+  <div id="cost"></div>
+  <p id="tell" role="status">The rota is loading.</p>
+</header>
+<main>
+  <nav><button id="ill" hidden></button><button id="undo" disabled>Undo</button><button id="again">Start again</button><span>An invented bakery. <span class="mouse">Drag a card to someone, or click a price.</span><span class="touch">Tap a card, then a price.</span></span></nav>
+  <div id="rack"></div>
+</main>
+<footer><div>
+  <section>
+    <h2>The price and the real change use the same code</h2>
+    <p>To price a move, the program really makes it. <code>give</code> hands over the card, <code>week</code> adds everything up, and <code>reject</code> takes it all back, except for the answer.</p>
+    <p>When you let go of a card, the page calls the same <code>give</code>, and this time it stays.</p>
+    <p id="count"></p>
+  </section>
+  <pre>pub fn give(s: Shift, to: Person?) { s.who = to }
+
+fn offer(s: Shift, to: Person) -&gt; Offer = attempt {
+  let before = [x.what for x in problems(to)]
+  give(s, to)
+  let added = [x.what for x in problems(to)
+    where not before.contains(x.what)]
+  reject Offer(to, week().cost, hours(to), added)
+}</pre>
+</div></footer>
+<script type="module">
+  import { start } from './rota.js'
+
+  const $ = id => document.getElementById(id), rack = $('rack')
+  const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+  const kind = s => s.oven ? 'oven' : s.from < 11 ? 'early' : 'late'
+  const pounds = n => '£' + Math.abs(n).toLocaleString('en-GB'), change = n => (n < 0 ? '−' : '+') + pounds(n)
+  const more = n => n ? `for ${pounds(n)} ${n < 0 ? 'less' : 'more'}` : 'at no extra cost'
+
+  let game, people, shifts, week, past, tried = 0, kept = 0
+  let picked = null, offers = null // the card in the hand, and what the program says about giving it to each person
+
+  async function begin() {
+    game = await start(); people = game.people(); shifts = game.shifts(); past = []
+    pick(shifts.find(s => !s.who))
+  }
+
+  function pick(s) {
+    picked = s ?? null
+    offers = s ? new Map(game.offers(s).map(o => [o.who, o])) : null
+    if (s) tried += offers.size
+    draw()
+  }
+
+  function put(who) {
+    if (who === picked.who) return pick(null)
+    const s = picked, was = s.who
+    past.push(() => game.give(s, was))
+    game.give(s, who); kept++
+    pick(null); $('card' + shifts.indexOf(s)).focus({ preventScroll: true })
+  }
+
+  const undo = () => { past.pop()(); pick(null) }
+
+  function callInIll() {
+    const s = picked, who = s.who, day = s.day, theirs = shifts.filter(x => x.who === who && x.day === day)
+    past.push(() => { game.well_again(who, day); for (const x of theirs) game.give(x, who) })
+    game.call_in_ill(who, day); kept++
+    pick(s)
+  }
+
+  // ---- drawing
+  function el(tag, cls, text, more) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return Object.assign(e, more) }
+
+  function cardOf(s) {
+    const c = el('button', `card ${kind(s)}${s === picked ? ' up' : ''}`, `${s.from}–${s.to}`, { id: 'card' + shifts.indexOf(s) })
+    c.append(el('small', '', kind(s)))
+    c.ariaLabel = `${days[s.day]}, ${kind(s)}, ${s.from} to ${s.to}, ${s.who?.name ?? 'nobody yet'}`; c.ariaPressed = s === picked
+    return c
+  }
+
+  function rowOf(who, best) {
+    const o = offers?.get(who), here = picked && picked.who === who, row = el('div', 'row' + (o && o === best ? ' best' : '')), name = el('div', 'who'), say = el('div', 'say')
+    name.append(el('b', '', who?.name ?? 'Nobody yet'))
+    if (who) name.append(el('span', '', `${game.hours(who)}${o && !here ? ' → ' + o.hours : ''} of ${who.agreed} h`))
+    if (!picked) { const mine = week.problems.filter(p => p.who === who); say.textContent = mine.map(p => p.what).join(', '); say.classList.add('bad') }
+    else if (here) say.textContent = who ? 'has it now' : ''
+    else if (!who) say.textContent = 'leaves it open'
+    else if (o.problems.length) { say.textContent = o.problems.join(', '); say.classList.add('bad') }
+    else say.textContent = (o.hours > who.agreed ? `${o.hours - Math.max(who.agreed, game.hours(who))} h of overtime` : 'no problem') + (o === best ? ', cheapest' : '')
+    row.append(name)
+    for (let d = 0; d < 7; d++) {
+      const slot = el('div', 'slot' + (picked?.day === d ? ' on' : '')); row.append(slot)
+      const cards = shifts.filter(s => s.who === who && s.day === d); if (!picked || d !== picked.day || here || !who) slot.append(...cards.map(cardOf))
+      if (picked?.day === d && !here && who) { const p = el('button', 'price' + (o.problems.length ? ' no' : ''), change(o.cost - week.cost)); p.ariaLabel = `Give it to ${who.name}: ${more(o.cost - week.cost)}. ${say.textContent}`; p.onclick = () => put(who); slot.append(p) }
+    }
+    row.append(say); row.who = who
+    return row
+  }
+
+  function draw() {
+    const focus = document.activeElement?.id; week = game.week()
+    const fine = offers ? [...offers.values()].filter(o => !o.problems.length && o.who !== picked.who).sort((a, b) => a.cost - b.cost) : [], best = fine[0]
+    const head = el('div', 'row days'); head.append(el('div'), ...days.map((d, i) => el('div', picked?.day === i ? 'on' : '', innerWidth > 1200 ? d : d.slice(0, 3))), el('div'))
+    rack.className = picked ? 'picking' : ''; rack.replaceChildren(head, rowOf(null, best), ...people.map(p => rowOf(p, best)))
+    if (focus) $(focus)?.focus({ preventScroll: true })
+
+    const day = picked && days[picked.day], ill = picked && !picked.who && people.find(p => game.is_ill(p, picked.day)), does = picked && { oven: 'works the oven', early: 'works early', late: 'works late' }[kind(picked)], n = week.problems.length
+    $('ask').textContent = picked ? picked.who ? `Who could take ${picked.who.name}’s ${kind(picked)} shift on ${day}?` : ill ? `${ill.name} is ill on ${day}. Who ${does}?` : `Who ${does} on ${day}?`
+      : week.open ? `${week.open} shift${week.open > 1 ? 's' : ''} still need${week.open > 1 ? '' : 's'} someone` : n ? `Every shift has someone, but ${n === 1 ? 'one rule is' : n + ' rules are'} broken` : 'Every shift has someone, and no rule is broken'
+    $('tell').textContent = picked ? best ? `Cheapest without a problem: ${best.who.name}, ${more(best.cost - week.cost)}.` : 'Nobody can take it without a problem.' : n ? week.problems.map(p => `${p.who.name} ${p.what}.`).join(' ') : 'Pick up any card to see what moving it would cost.'
+    $('ill').hidden = !picked?.who; if (picked?.who) $('ill').textContent = `${picked.who.name} is ill on ${day}`
+    $('undo').disabled = !past.length; $('count').textContent = `Since you opened this page, it has tried ${tried} changes and kept ${kept}.`; cost()
+  }
+
+  function cost(who) { // `who` has the card above them
+    const o = offers?.get(who); $('cost').replaceChildren(el('b', '', pounds(o ? o.cost : week.cost)), o && who !== picked.who ? `if ${who.name} takes it` : 'for the week')
+  }
+
+  // ---- picking up, dragging and letting go
+  rack.addEventListener('click', e => { const c = e.target.closest('.card'); if (c) { const s = shifts[c.id.slice(4)]; pick(s === picked ? null : s); if (picked && !e.detail) (rack.querySelector('.best .price') ?? rack.querySelector('.price')).focus() } })
+  rack.addEventListener('pointerover', e => { if (!drag && picked) cost(e.target.closest('.price')?.closest('.row').who) })
+  rack.addEventListener('pointerleave', () => { if (!drag && picked) cost() })
+  addEventListener('keydown', e => { // Enter picks a card up and goes to the best price, the arrows go from price to price, Escape puts the card back
+    if (e.key === 'Escape' && picked) { const s = picked; stop(); pick(null); $('card' + shifts.indexOf(s)).focus({ preventScroll: true }) }
+    const prices = [...rack.querySelectorAll('.price')], at = prices.indexOf(document.activeElement), to = prices[at + (e.key === 'ArrowDown') - (e.key === 'ArrowUp')]
+    if (at >= 0 && to && to !== prices[at]) { to.focus(); e.preventDefault() }
+  })
+  rack.addEventListener('focusin', e => { if (!drag && picked && e.target.matches('.price')) cost(e.target.closest('.row').who) })
+
+  let down = null, drag = null
+  rack.addEventListener('pointerdown', e => { const c = e.target.closest('.card'); const s = c && shifts[c.id.slice(4)]
+    if (c && e.button === 0 && (e.pointerType !== 'touch' || s === picked)) down = { s, x: e.clientX, y: e.clientY, id: e.pointerId } })
+  rack.addEventListener('pointermove', e => {
+    if (!down || e.pointerId !== down.id) return
+    if (!drag) {
+      if (Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6) return
+      rack.setPointerCapture(e.pointerId); pick(down.s) // the board keeps the pointer, because the card itself is about to be drawn again
+      drag = el('div', 'ghost'); const c = cardOf(down.s); c.id = ''; c.classList.remove('up'); drag.append(c); document.body.append(drag)
+    }
+    drag.style.transform = `translate(${e.clientX - 52}px, ${e.clientY - 30}px) rotate(-3deg)`
+    if (e.clientY < 50) scrollBy(0, -12); else if (e.clientY > innerHeight - 50) scrollBy(0, 12)
+    const row = under(e); for (const r of rack.children) r.classList.toggle('over', r === row); cost(row?.who)
+  })
+  const under = e => [...rack.children].slice(1).find(r => { const b = r.getBoundingClientRect(); return e.clientY >= b.top && e.clientY < b.bottom && e.clientX > b.left - 40 && e.clientX < b.right + 40 })
+  const stop = () => { drag?.remove(); drag = down = null }
+  rack.addEventListener('pointerup', e => { if (drag) { const row = under(e); stop(); if (row && row.who !== picked.who) put(row.who); else draw() } else down = null })
+  rack.addEventListener('pointercancel', () => { const was = drag; stop(); if (was) draw() })
+
+  $('undo').onclick = undo; $('again').onclick = begin; $('ill').onclick = callInIll
+  await begin()
+  addEventListener('resize', () => { if (!drag) draw() })
+</script>
+</body>
+</html>
