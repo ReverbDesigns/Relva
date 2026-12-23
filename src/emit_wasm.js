@@ -48,7 +48,7 @@ function enterAgain(prog) {
       const call = { s: 'call', f: g.name, args: g.params.map(mine), rets: [...outs, why.id] }, jumps = ways.map((lb, i) => when(B('i32', 'eq', why, C('i32', i + 2)), lb === 'ret' ? ret(result) : br(lb)));
       const grow = [set(size, sel(B('i32', 'lt', size, C(t, 2 ** 28)), B(t, 'add', size, size), size)), br(go)], start = set(size, C(t, s.step || 1));
       return { s: 'blk', lb: over, body: ranged
-        ? [set(at, s.lo), start, { s: 'loop', lb: go, body: [when(B('i32', 'ge', at, s.hi), br(over)), set(to, sel(B('i32', 'lt', size, B(t, 'sub', s.hi, at)), B(t, 'add', at, size), s.hi)), call, set(at, to), ...jumps, ...grow] }]
+        ? [set(at, s.lo), start, { s: 'loop', lb: go, body: s.last ? [when(B('i32', 'gt', at, s.hi), br(over)), set(to, sel(B('i32', 'lt', B(t, 'sub', size, C(t, 1n)), B(t, 'sub', s.hi, at)), B(t, 'add', at, B(t, 'sub', size, C(t, 1n))), s.hi)), call, ...jumps, when(B('i32', 'eq', to, s.hi), br(over)), set(at, B(t, 'add', to, C(t, 1n))), ...grow] : [when(B('i32', 'ge', at, s.hi), br(over)), set(to, sel(B('i32', 'lt', size, B(t, 'sub', s.hi, at)), B(t, 'add', at, size), s.hi)), call, set(at, to), ...jumps, ...grow] }]
         : [start, { s: 'loop', lb: go, body: [call, when(none(why), br(over)), ...jumps, ...grow] }] };
     };
     f.body = walk(f.body); prog.funcs.push(...made); const left = count(f.body); f.locals = f.locals.map((t, i) => left.has(i) || f.params.includes(i) ? t : null);
@@ -149,7 +149,8 @@ export function emitWasm(prog) {
         case 'blk': a.push(0x02, 0x40); labels.push(s.lb); stmts(s.body); a.push(0x0b); labels.pop(); return;
         case 'loop': return withCols(s.body, () => { a.push(0x03, 0x40); labels.push(s.lb); stmts(s.body); a.push(0x0b); labels.pop(); });
         case 'br': return br(0x0c, s.lb); case 'brif': x(s.c); return br(0x0d, s.lb);
-        case 'for': return withCols(s.body, () => { const w = s.t === 'i64', lt = () => { lget(s.id); x(s.hi); a.push(w ? 0x53 : 0x48); }; x(s.lo); lset(s.id); lt(); a.push(0x04, 0x40, 0x03, 0x40); labels.push(null, null); stmts(s.body); lget(s.id); if (w) a.push(0x42, 1, 0x7c); else { i32(s.step || 1); a.push(0x6a); } lset(s.id); lt(); a.push(0x0d, 0, 0x0b, 0x0b); labels.pop(); labels.pop(); });
+        case 'for': return withCols(s.body, () => { const w = s.t === 'i64', lt = () => { lget(s.id); x(s.hi); a.push(w ? 0x53 : 0x48); }, on = () => { lget(s.id); if (w) a.push(0x42, 1, 0x7c); else { i32(s.step || 1); a.push(0x6a); } lset(s.id); }; x(s.lo); lset(s.id); if (s.last) { lget(s.id); x(s.hi); a.push(0x57); } else lt(); a.push(0x04, 0x40, 0x03, 0x40); labels.push(null, null); stmts(s.body);
+          if (s.last) { lget(s.id); on(); x(s.hi); a.push(0x53); } else { on(); lt(); } a.push(0x0d, 0, 0x0b, 0x0b); labels.pop(); labels.pop(); });
         case 'lane': lget(s.of); i32(s.k); a.push(0x6a); return lset(s.id);
         case 'ret': s.es.forEach(x); a.push(0x0f); return;
         case 'chk': x(s.i); x(s.n); a.push(s.n.t === 'i64' ? 0 : 0xad, 0x5a, 0x04, 0x40); i32(1); i32(s.line); x(s.i); x(s.n); a.push(0xad); call('rt_trap'); a.push(0x00, 0x0b); return;

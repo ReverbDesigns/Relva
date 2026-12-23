@@ -229,7 +229,7 @@ print(total)</pre><pre>175000.0</pre><button class="quiet" type="button" data-n=
     <tr><td>A whole number too large for its type</td><td class="stop">Wraps, or stops with <code>--checked</code>, like Rust’s two build modes</td></tr>
     <tr><td>Rows you no longer need but never delete</td><td class="free">Not caught, they stay</td></tr>
   </tbody></table>
-  <p>How this was checked: 149 test programs, each run four ways, one of them as native code under memory detectors, and 105 more that the compiler has to refuse. Then 4,000 random programs, whose 144,675 lines of output all matched a separate model of the rules, and 2,434 random parallel loops, which gave the same answers on one to four threads. That is good evidence and not a proof.</p>
+  <p>How this was checked: 165 test programs, each run four ways, one of them as native code under memory detectors, and 115 more that the compiler has to refuse. Then 4,000 random programs, whose 120,772 lines of output all matched a separate model of the rules, and 2,434 random parallel loops, which gave the same answers on one to four threads. That is good evidence and not a proof.</p>
 </section>
 
 <section class="band deep" id="limits">
@@ -237,7 +237,7 @@ print(total)</pre><pre>175000.0</pre><button class="quiet" type="button" data-n=
     <div>
       <h2>What it is not yet</h2>
       <ul>
-        <li>It is a prototype, version 0.4. Nothing in it has been proven mathematically, while Rust’s rules have been studied for years.</li>
+        <li>It is a prototype, version 0.5. Nothing in it has been proven mathematically, while Rust’s rules have been studied for years.</li>
         <li>There are no packages or libraries yet, and no network of its own. A web page or Node can call a Verdigris program, and bring what it lacks. On a computer a program can span several files and read and write real ones. Here it runs one file at a time, and files it writes vanish when it ends.</li>
         <li>Functions cannot be stored in variables or passed around.</li>
         <li>A <code>commit</code> looks at every link that could point at a deleted row. Deleting many rows at once is cheap. Deleting one row at a time from a very large table is not.</li>
@@ -247,8 +247,8 @@ print(total)</pre><pre>175000.0</pre><button class="quiet" type="button" data-n=
     </div>
     <div>
       <h2>Where the ideas come from</h2>
-      <p>The parts have ancestors. Databases have kept references valid for decades. The closest relative is <a href="https://github.com/google/rune">Rune</a>, an unfinished Google experiment that declares relations between classes like database columns, deletes children along with their parent, and stores each field in an array of its own. The Flecs game library cleans up links when things are deleted. Hylo builds on plain values, Vale checks old references as a program runs, and Dex keeps parallel loops safe through its types.</p>
-      <p>A search turned up no language that adds the rest: one sweep that repairs every link wherever it is kept, even in lists and variables, a compiler that makes you look again afterwards, undo for a whole block, and a memory layout chosen from how the program uses its data.</p>
+      <p>Most of the parts aren’t new. Databases have cleaned up after a delete for decades. In Loglan ’82, <code>kill</code> empties every reference to an object, and in NetLogo a dead agent becomes <code>nobody</code> in every variable. Verse, from Epic Games, takes back what a failed expression changed. SETL picked data structures from the way a program used them, in 1979. The Flecs game library cleans up links on delete, Hylo builds on plain values, Vale checks old references as a program runs, and Dex keeps parallel loops safe through its types.</p>
+      <p>The closest relative is <a href="https://github.com/waywardgeek/lyric">Lyric</a> by Bill Cox, one of the people behind Google’s Rune. It is older than Verdigris. It declares which objects own which, keeps both ends of a link right, and refuses a variable whose object may be gone. Verdigris repairs that variable instead, and adds undo, parallel loops that are proven safe, and a module for JavaScript. We haven’t found another language that puts all of this together.</p>
       <p>The name is the green layer that forms on copper and protects it. Rust, by contrast, eats the iron.</p>
       <p>Created by <a href="https://github.com/ReverbDesigns">Reverb Designs</a>, with assistance from Claude Opus (Anthropic) and Astra (OpenAI). Free to use under the MIT license.</p>
     </div>
@@ -965,11 +965,11 @@ class Checker {
     return this;
   }
 
-  // what JavaScript may call: the main file's functions marked `pub`, except those that need something JavaScript doesn't have
+  // what JavaScript or C may call: the main file's functions marked `pub`, except those that need something the caller doesn't have. `forJs` is 'C' when C asks
   doors() {
-    const all = this.ast.items.filter(d => d.k === 'Fn' && d.pub); if (!all.length) this.err('nothing in this file is marked `pub`, so JavaScript would have nothing to call', undefined, 'write `pub fn` instead of `fn` for every function that JavaScript may call');
+    const inC = this.forJs === 'C', who = inC ? 'C' : 'JavaScript', all = this.ast.items.filter(d => d.k === 'Fn' && d.pub); if (!all.length) this.err(`nothing in this file is marked \`pub\`, so ${who} would have nothing to call`, undefined, `write \`pub fn\` instead of \`fn\` for every function that ${who} may call`);
     for (const d of all) {
-      const inst = [...this.insts.values()].find(i => i.decl === d), mut = d.params.find(p => p.mut), why = d.params.some(p => !p.type) ? 'its parameters have no types' : mut ? `it changes \`${mut.name}\` for its caller, and JavaScript has no variable that Verdigris could change` : inst?.eff.draws ? 'it draws, and JavaScript has no screen that belongs to Verdigris. Let it return what should be drawn' : d.name === 'then' ? 'JavaScript would take the whole program for a promise. Give it another name' : null;
+      const inst = [...this.insts.values()].find(i => i.decl === d), mut = d.params.find(p => p.mut), why = d.params.some(p => !p.type) ? 'its parameters have no types' : mut ? `it changes \`${mut.name}\` for its caller, and ${inC ? 'that ends at the border. Let it return the new value' : 'JavaScript has no variable that Verdigris could change'}` : inst?.eff.draws ? `it draws, and ${who} has no screen that belongs to Verdigris. Let it return what should be drawn` : d.name === 'then' && !inC ? 'JavaScript would take the whole program for a promise. Give it another name' : null;
       if (why) this.leftOut.push([d.name, why]); else if (inst) this.exports.push(inst);
     }
   }
@@ -2469,11 +2469,11 @@ class Lower {
   gen(g, eff, body, s) {
     const run = f => { this.blk(cont => { this.push(); this.where(g, cont); f(cont, this.frames.length - 1); this.pop(); }); };
     if (g.kind === 'range') {
-      const [a, b] = this.withMuts([g.lo, g.hi], () => this.evs([g.lo, g.hi]).map(v => this.tmp(v.l[0]))), hi = g.incl ? this.tmp(B('add', 'i64', b, J(1))) : b;
+      const [a, b] = this.withMuts([g.lo, g.hi], () => this.evs([g.lo, g.hi]).map(v => this.tmp(v.l[0]))), last = g.incl && !(b.k === 'c' && b.v < 2n ** 63n - 1n), hi = g.incl && !last ? J(b.v + 1n) : b; // `last`: the loop runs up to and with `hi`, because the largest number has no number after it
       const lo = a.k === 'l' ? this.tmp({ ...a }) : a, h2 = hi.k === 'l' ? this.tmp({ ...hi }) : hi, pv = this.proven; this.proven = this.provenIn(g, eff);
-      const go = () => { const v = this.loc('i64'), x = this.into(() => { this.vmap.set(g.v, { l: [v], own: false }); run(body); }); this.emit({ s: 'for', id: v.id, t: 'i64', lo, hi: h2, body: x.r }); }, hs = s && !this.checked ? this.hoistable(g, [s.b, g.where], eff) : null;
+      const go = () => { const v = this.loc('i64'), x = this.into(() => { this.vmap.set(g.v, { l: [v], own: false }); run(body); }); this.emit({ s: 'for', id: v.id, t: 'i64', lo, hi: h2, last, body: x.r }); }, hs = s && !this.checked ? this.hoistable(g, [s.b, g.where], eff) : null;
       if (hs) { // check the whole range once, then run a version of the loop without checks
-        let ok = null; for (const [xs, [mn, mx]] of hs) { const n = this.lens?.get(xs) || this.tmp(LEN(this.vmap.get(xs).l[0])), c = B('and', 'i32', cmp('ge', lo, J(-mn)), cmp('le', h2, B('sub', 'i64', this.ext(n), J(mx)))); ok = ok ? this.tmp(B('and', 'i32', ok, c)) : this.tmp(c); }
+        let ok = null; for (const [xs, [mn, mx]] of hs) { const n = this.lens?.get(xs) || this.tmp(LEN(this.vmap.get(xs).l[0])), c = B('and', 'i32', cmp('ge', lo, J(-mn)), cmp(last ? 'lt' : 'le', h2, B('sub', 'i64', this.ext(n), J(mx)))); ok = ok ? this.tmp(B('and', 'i32', ok, c)) : this.tmp(c); }
         this.iff(ok, () => { const r = this.ranges; this.ranges = new Map([...(r || []), [g.v, hs]]); go(); this.ranges = r; }, go);
       } else go();
       this.proven = pv; return;
@@ -3120,6 +3120,7 @@ static inline i64 vg_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__builtin
           const v = `ix${s.id}`, step = s.step || 1;
           if (s.par && !lib) { const red = new Set([...s.red.map(r => r.id), ...(s.turns || [])]), pr = [...setsIn(s.body, new Set([s.id]))].filter(i => !red.has(i)); p(`#pragma omp parallel for ${s.turns ? 'schedule(static, 1) ordered' : 'schedule(static)'} if (${x(s.hi)} > ${s.turns ? 2 : 8192})${pr.length ? ` private(${pr.map(i => 'l' + i).join(',')})` : ''}${s.red.map(r => ` reduction(+:l${r.id})`).join('')}`); }
           else if (s.indep) p('#pragma GCC ivdep');
+          if (s.last) { p(`if (${x(s.lo)} <= ${x(s.hi)}) { i64 ${v} = ${x(s.lo)}; do {`); const i = ind; ind += '  '; p(`l${s.id} = ${v};`); stmts(s.body); ind = i; return p(`} while (${v}++ < ${x(s.hi)}); }`); } // the largest number has no number after it, so this asks first and counts then
           p(`for (i64 ${v} = ${x(s.lo)}; ${v} < ${s.hi.t === 'i64' ? x(s.hi) : '(i64)' + x(s.hi)}; ${step === 1 ? v + '++' : `${v} += ${step}`}) {`); const i = ind; ind += '  ';
           if (s.t === 'r') alias.set(s.id, v); else p(`l${s.id} = (${CT[s.t]})${v};`); const uses = s.t === 'i32'; if (uses) alias.set(s.id, v);
           if (uses) { const o = alias.get(s.id); alias.set(s.id, o); } stmts(s.body); ind = i; alias.delete(s.id); return p('}');
@@ -3213,7 +3214,7 @@ function enterAgain(prog) {
       const call = { s: 'call', f: g.name, args: g.params.map(mine), rets: [...outs, why.id] }, jumps = ways.map((lb, i) => when(B('i32', 'eq', why, C('i32', i + 2)), lb === 'ret' ? ret(result) : br(lb)));
       const grow = [set(size, sel(B('i32', 'lt', size, C(t, 2 ** 28)), B(t, 'add', size, size), size)), br(go)], start = set(size, C(t, s.step || 1));
       return { s: 'blk', lb: over, body: ranged
-        ? [set(at, s.lo), start, { s: 'loop', lb: go, body: [when(B('i32', 'ge', at, s.hi), br(over)), set(to, sel(B('i32', 'lt', size, B(t, 'sub', s.hi, at)), B(t, 'add', at, size), s.hi)), call, set(at, to), ...jumps, ...grow] }]
+        ? [set(at, s.lo), start, { s: 'loop', lb: go, body: s.last ? [when(B('i32', 'gt', at, s.hi), br(over)), set(to, sel(B('i32', 'lt', B(t, 'sub', size, C(t, 1n)), B(t, 'sub', s.hi, at)), B(t, 'add', at, B(t, 'sub', size, C(t, 1n))), s.hi)), call, ...jumps, when(B('i32', 'eq', to, s.hi), br(over)), set(at, B(t, 'add', to, C(t, 1n))), ...grow] : [when(B('i32', 'ge', at, s.hi), br(over)), set(to, sel(B('i32', 'lt', size, B(t, 'sub', s.hi, at)), B(t, 'add', at, size), s.hi)), call, set(at, to), ...jumps, ...grow] }]
         : [start, { s: 'loop', lb: go, body: [call, when(none(why), br(over)), ...jumps, ...grow] }] };
     };
     f.body = walk(f.body); prog.funcs.push(...made); const left = count(f.body); f.locals = f.locals.map((t, i) => left.has(i) || f.params.includes(i) ? t : null);
@@ -3314,7 +3315,8 @@ function emitWasm(prog) {
         case 'blk': a.push(0x02, 0x40); labels.push(s.lb); stmts(s.body); a.push(0x0b); labels.pop(); return;
         case 'loop': return withCols(s.body, () => { a.push(0x03, 0x40); labels.push(s.lb); stmts(s.body); a.push(0x0b); labels.pop(); });
         case 'br': return br(0x0c, s.lb); case 'brif': x(s.c); return br(0x0d, s.lb);
-        case 'for': return withCols(s.body, () => { const w = s.t === 'i64', lt = () => { lget(s.id); x(s.hi); a.push(w ? 0x53 : 0x48); }; x(s.lo); lset(s.id); lt(); a.push(0x04, 0x40, 0x03, 0x40); labels.push(null, null); stmts(s.body); lget(s.id); if (w) a.push(0x42, 1, 0x7c); else { i32(s.step || 1); a.push(0x6a); } lset(s.id); lt(); a.push(0x0d, 0, 0x0b, 0x0b); labels.pop(); labels.pop(); });
+        case 'for': return withCols(s.body, () => { const w = s.t === 'i64', lt = () => { lget(s.id); x(s.hi); a.push(w ? 0x53 : 0x48); }, on = () => { lget(s.id); if (w) a.push(0x42, 1, 0x7c); else { i32(s.step || 1); a.push(0x6a); } lset(s.id); }; x(s.lo); lset(s.id); if (s.last) { lget(s.id); x(s.hi); a.push(0x57); } else lt(); a.push(0x04, 0x40, 0x03, 0x40); labels.push(null, null); stmts(s.body);
+          if (s.last) { lget(s.id); on(); x(s.hi); a.push(0x53); } else { on(); lt(); } a.push(0x0d, 0, 0x0b, 0x0b); labels.pop(); labels.pop(); });
         case 'lane': lget(s.of); i32(s.k); a.push(0x6a); return lset(s.id);
         case 'ret': s.es.forEach(x); a.push(0x0f); return;
         case 'chk': x(s.i); x(s.n); a.push(s.n.t === 'i64' ? 0 : 0xad, 0x5a, 0x04, 0x40); i32(1); i32(s.line); x(s.i); x(s.n); a.push(0xad); call('rt_trap'); a.push(0x00, 0x0b); return;
@@ -3383,9 +3385,9 @@ function check(src, { name = 'main.vg', load = null, js = false } = {}) {
     const last = files[files.length - 1], x = { name: home + path, path, text, base: last.base + last.text.length + 1 }; files.push(x); return x;
   }
 }
-// `js` keeps the functions that JavaScript may call, and describes them in `prog.js` for emit_js.js. `lib` does the same for C. It comes from `asLib` in emit_lib.js, so that the page doesn't have to carry it
+// `js` keeps the functions that JavaScript (true) or C ('C') may call, and describes them in `prog.js` for emit_js.js. `lib` does the same for C. It comes from `asLib` in emit_lib.js, so that the page doesn't have to carry it
 function compile(src, { target = 'wasm', checked = false, leaks = false, runtime, name, load, sweeps, js, lib } = {}) {
-  if (lib) { js = true; target = 'c'; } const r = check(src, { name, load, js }); if (!r.ok) return r;
+  if (lib) { js = 'C'; target = 'c'; } const r = check(src, { name, load, js }); if (!r.ok) return r;
   const prog = lower(r.ck, r.files, { ptr: target === 'c' ? 8 : 4, checked, leaks, sweeps });
   if (lib) {
     if (!prog.js) return { ...r, prog, lib: null }; const files = r.files.map(f => f.name.split(/[\\/]/).pop()), x = lib(prog.js, files[0]);

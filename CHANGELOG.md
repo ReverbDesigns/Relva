@@ -1,16 +1,28 @@
 # What changed
 
-## After 0.4
+## After 0.5
 
 * **C and C++ can call a program.** `vg build game.vg --lib` writes a library and a header for everything marked `pub`. A row in C is a pointer that is never followed: every `commit` keeps it right, or it says that the row is gone, however old it is. A mistake or a stop comes back as a message and never ends the program around it, unless you leave it unheard. [The guide](docs/guide.md#from-c-and-c) shows how. Linux only so far.
+* **A loop up to the largest number runs.** `for i in top - 2..=top`, where `top` is the largest `int`, ran no round at all and said nothing. The end plus one had wrapped around to the smallest number.
+
+## 0.5
+
+**Please update.** Two bugs in earlier versions broke the promise that a `reject` takes everything back, without any error:
+
+* **A list could stay changed** (0.3 and 0.4). If a block added to a list and also emptied it inside the value of `[value; n]`, the list stayed empty afterwards.
+* **A file could be written inside an `attempt`** (0.2 to 0.4), if that happened inside a text, as in `print("{...}")`. The compiler didn't look there. It refuses that now.
+
+What is new:
+
 * **An `attempt` can answer a question.** `let lost = attempt { delay(f, 80); reject minutes_lost(f) }` changes the real data, works the answer out, and takes everything back. Only the answer comes out: a number, a text, a list, or anything else you can keep in a variable. Before, not even a yes or no came out without two blocks inside each other. [The guide](docs/guide.md#what-if) has the rules.
 * **An `attempt` can stand in an arm of a `match`** without braces around it.
-* **Calls from JavaScript are three times as fast** if they pass plain values and rows.
+* **Calls from JavaScript with plain values cost much less.** An empty call took about 90 ns and takes about 15 now, and a short question is answered about three times as fast. Build your module again to get this.
 * **`T[5]` no longer needs the index when the numbers go up by one** from row to row. With a million rows, that takes about 20 ns in a native program. Before, it took 50 to 180.
 * **An `attempt` costs less.** Taking back a step of a whole table costs about half as much extra in WebAssembly, and a small change about a tenth less.
-* **A `reject` forgot some changes to a list.** If a block added to a list and also emptied it inside the value of `[value; n]`, the list stayed empty afterwards.
-* **Writing a file inside `attempt` is refused inside a text as well**, as in `print("{...}")`. The compiler didn't look there.
-* **`npm install --save-dev github:ReverbDesigns/verdigris-lang`** brings only what is needed, 0.6 MB in place of 5.2.
+* **Install it with one line:** `npm install --save-dev github:ReverbDesigns/verdigris-lang`. It brings 0.6 MB, no longer 5.2.
+* **A benchmark that anyone can repeat:** [`bench/whatif`](bench/whatif) asks 50,000 times what would happen if, in Verdigris and in three kinds of JavaScript.
+
+One correction: the README and the page said that no other language repairs every link, makes you look again afterwards, or undoes a whole block. Loglan '82 and NetLogo, Lyric, and Verse do. The closest relative is Lyric, not Rune.
 
 ## 0.4
 

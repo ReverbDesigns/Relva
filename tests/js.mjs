@@ -1,6 +1,6 @@
 // Calling programs from JavaScript.   node tests/js.mjs [first seed] [how many random programs]
 import fs from 'node:fs'; import path from 'node:path'; import assert from 'node:assert/strict'; import { fileURLToPath } from 'node:url'; import v8 from 'node:v8'; import vm from 'node:vm';
-import { compile, formatError } from '../src/verdigris.js'; import { emitJs } from '../src/emit_js.js'; import { dice } from './random/common.mjs';
+import { check, compile, formatError } from '../src/verdigris.js'; import { emitJs } from '../src/emit_js.js'; import { dice } from './random/common.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url)), read = f => fs.readFileSync(path.join(here, f)), glue = read('../src/glue.js').toString(), b64 = b => Buffer.from(b).toString('base64'), RUNTIMES = { normal: read('../runtime/rt.wasm'), checking: read('rt-check.wasm') };
 v8.setFlagsFromString('--expose-gc'); const gc = vm.runInNewContext('gc'), collect = async () => { for (let i = 0; i < 3; i++) { await new Promise(setImmediate); gc(); } await new Promise(setImmediate); }; // really throws away the rows that nothing refers to
 // `$end` gives the number of memory blocks that are still in use after the program let go of everything, `$places` how many places for rows JavaScript has taken so far
@@ -149,6 +149,13 @@ pub fn spots() -> [Spot] = [s for s in Spot]`); const w = await start();
 await test('the example for web pages', async load => {
   const { start } = await load(read('../examples/drones/drones.vg').toString()), w = await start({ seed: 3 }), a = w.arrive(100, 100), b = w.arrive(300, 200), lost = () => w.drones().filter(d => d.lost).length; assert.equal(lost(), 0); for (let i = 0; i < 20; i++) w.tick(640, 480);
   w.leave(a); assert.deepEqual([a.gone, b.gone, b.x, w.drones().length], [true, false, 300, 4000]); assert.ok(lost() > 1000 && lost() < 3000); assert.ok(w.drones().every(d => d.x >= 2 && d.x <= 638 && d.y >= 2 && d.y <= 478)); for (let i = 0; i < 2500; i++) w.tick(640, 480); assert.equal(lost(), 0); assert.equal(w.$end(), 0);
+});
+await test('a function that has to stay out is told so in the words of whoever asks', async () => {
+  const src = 'pub fn up(mut n: int) { n += 1 }\npub fn dots() { draw_clear(0) }\npub fn twice(x) = x + x\npub fn then() -> int = 3', why = js => new Map(check(src, { js }).ck.leftOut), out = why(true), inC = why('C');
+  assert.deepEqual([...out.keys()], ['up', 'dots', 'twice', 'then']); assert.deepEqual([...inC.keys()], ['up', 'dots', 'twice']); // C has no promises, so `then` is a name like any other
+  assert.equal(out.get('up'), 'it changes `n` for its caller, and JavaScript has no variable that Verdigris could change'); assert.equal(inC.get('up'), 'it changes `n` for its caller, and that ends at the border. Let it return the new value'); assert.match(inC.get('dots'), /^it draws, and C has no screen/);
+  for (const [js, who] of [[true, 'JavaScript'], ['C', 'C']]) { const { ok, errors: [e] } = check('print(1)', { js }); assert.equal(ok, false); assert.equal(e.message + e.hint, `nothing in this file is marked \`pub\`, so ${who} would have nothing to callwrite \`pub fn\` instead of \`fn\` for every function that ${who} may call`); }
+  assert.doesNotMatch([...inC.values()].join(), /JavaScript/);
 });
 await test('what cannot be done is refused when it is built', async load => {
   await assert.rejects(load('print(1)'), /nothing in this file is marked `pub`/); await assert.rejects(load('enum E { A(kind: int) }\npub fn f(e: E) { }'), /`E.A` has a field called `kind`/); await assert.rejects(load('pub table T { gone: bool }\npub fn f() -> T = new T(true)'), /`T` has a field called `gone`/);

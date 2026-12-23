@@ -6,7 +6,7 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), rtc 
 let args = process.argv.slice(2); const dd = args.indexOf('--'), given = dd < 0 ? [] : args.splice(dd).slice(1), at = args.indexOf('-o'), out0 = at < 0 ? null : args.splice(at, 2)[1];
 const flags = args.filter(a => a.startsWith('--')), [cmd, file, ...more] = args.filter(a => !a.startsWith('--')), flag = f => flags.includes(f);
 const odd = flags.find(f => !['--wasm', '--checked', '--paranoid', '--js', '--lib'].includes(f)); if (odd) { console.error(`I don't know the option ${odd}`); process.exit(2); }
-const HELP = `Verdigris 0.4
+const HELP = `Verdigris 0.5
 
   vg run file.vg            compile to native code and run it
   vg run file.vg -- a b     give the program some words: \`args()\` is ["a", "b"]
@@ -53,8 +53,8 @@ function buildJs() {
 function buildLib() { // the name of the file says what kind of library it is and what all its names begin with
   const stop = (m, h) => { console.error(`error: ${m}${h ? `\n   = try: ${h}` : ''}`); process.exit(1); }, own = path.basename(file, '.vg'), out = path.resolve(out0 || `lib${libName(own)}.a`), [, base, kind] = path.basename(out).match(/^(?:lib)?(.+?)(\.a|\.so)$/) ?? stop('a library has to end in `.a`, which becomes a part of the program, or in `.so`, which stays a file of its own'), name = libName(base);
   if (!fs.existsSync(path.dirname(out))) stop(`there is no folder \`${path.dirname(out0)}\``);
-  const inC = s => s.replace(/(changes `\w+` for its caller), and .*/, '$1, and that ends at the border. Let it return the new value').replace(/^JavaScript would take .* promise/, 'JavaScript has another use for the name').replaceAll(/JavaScript(?! has another)/g, 'C'), r = compile(src, { ...from, lib: asLib(name), checked: flag('--checked'), leaks: flag('--paranoid'), runtime: rtc }); if (!r.ok) bail(r.errors.map(e => Object.assign(e, { message: inC(e.message), hint: e.hint && inC(e.hint) })));
-  const without = r.ck.leftOut.map(([n, why]) => `\nleft out: \`${n}\`, because ${inC(why)}`).join(''); if (!r.lib) stop('C can call none of the functions marked `pub`' + without); if (r.lib.error) stop(r.lib.error, r.lib.hint);
+  const r = compile(src, { ...from, lib: asLib(name), checked: flag('--checked'), leaks: flag('--paranoid'), runtime: rtc }); if (!r.ok) bail(r.errors);
+  const without = r.ck.leftOut.map(([n, why]) => `\nleft out: \`${n}\`, because ${why}`).join(''); if (!r.lib) stop('C can call none of the functions marked `pub`' + without); if (r.lib.error) stop(r.lib.error, r.lib.hint);
   const o = kind === '.a' ? path.join(os.tmpdir(), `vg-${process.pid}.o`) : out; if (!build(r.c, o, flag('--paranoid'), kind)) stop(noGcc.replace('native program', 'library'));
   if (kind === '.a') { fs.rmSync(out, { force: true }); const x = spawnSync('ar', ['rcsD', out, o], { encoding: 'utf8' }); fs.unlinkSync(o); if (x.error || x.status) stop('`ar`, which comes with gcc, could not put the library together', x.stderr); }
   const h = path.join(path.dirname(out), name + '.h'); fs.writeFileSync(h, r.header); const near = f => path.relative('.', f), so = near(out);

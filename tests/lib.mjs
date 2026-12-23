@@ -308,6 +308,15 @@ int main(void) { big_world_options o = { line, oops, 0 }; big_world_start(&o); s
 100000 0
 6000000`, { ways: ['C', 'C++'] }); // under the detectors every new row moves its table
 
+// ---- the command itself: names, and what it says when something can't be done
+if (!process.env.ONLY) {
+  const dir = path.join(root, 'cli'), at = f => path.join(dir, f); fs.mkdirSync(dir); for (const [f, src] of Object.entries({ 'my-game.vg': GAME, 'b.vg': 'pub fn set(n: int) -> int = n', 'world.vg': 'pub fn world_start() {}', 'none.vg': 'fn f() {}', 'out.vg': 'pub fn up(mut n: int) { n += 1 }\npub fn dots() { draw_clear(0) }\npub fn then() -> int = 1', 'up.vg': 'pub fn up(mut n: int) { n += 1 }' })) fs.writeFileSync(at(f), src + '\n');
+  const says = async (args, want, ...files) => { n++; const r = await sh('node', [path.join(here, '../bin/vg.js'), ...args.split(' ')], { cwd: dir }), missing = files.filter(f => !fs.existsSync(at(f))); if (want.test(r.out + r.err) && !missing.length && !/JavaScript/.test(r.out + r.err)) return; bad++; console.log(`FAIL vg ${args}\n  wanted ${want} ${missing}\n  got    ${r.out + r.err}`); };
+  await says('build my-game.vg --lib', /^libmy_game\.a, \d+ KB, and my_game\.h\. C and C\+\+ can call arrive, leave, .*\nfor example: gcc main\.c libmy_game\.a -lm\n$/, 'libmy_game.a', 'my_game.h'); await says('build b.vg --lib', /can't be called `b`.*\n.*-o libgame\.a/); await says('build b.vg --lib -o libgame.so', /^libgame\.so, .* game\.h\..* call set\n/, 'libgame.so', 'game.h');
+  await says('build b.vg --lib -o game', /has to end in `\.a`/); await says('build b.vg --lib -o no/libgame.a', /there is no folder `no`/); await says('build world.vg --lib', /`world_start` and a name that every library has would both be called `world_world_start`/); await says('build none.vg --lib', /so C would have nothing to call/);
+  await says('build out.vg --lib', /can call then\nleft out: `up`, because it changes `n` for its caller, and that ends at the border.*\nleft out: `dots`, because it draws, and C has no screen/, 'libout.a'); await says('build up.vg --lib', /C can call none of the functions marked `pub`\nleft out: `up`/); await says('run up.vg --lib', /`--lib` goes with `build`/);
+}
+
 // ---- the same calls from JavaScript and from C. `call` makes each one in JavaScript straight away and writes it down for C
 const hex = x => { if (x !== x) return 'nan'; const b = new DataView(new ArrayBuffer(8)); b.setFloat64(0, x); return b.getBigUint64(0).toString(16); };
 async function twin(src, script, more = {}) {

@@ -341,7 +341,7 @@ The guide should also say what it does not do: `arm.boss` still shows a boss who
    for i in 0..6 where ok[i] order by i desc { print(i); if i > 0 { ok[i - 1] = false } }
    ```
 
-2. **`by`: yes,** as proposed. Count the rounds without a sign: from the smallest number to the largest there are more rounds than an `int` can hold. See note 35, where the end of a range already goes wrong.
+2. **`by`: yes,** as proposed. Count the rounds without a sign: from the smallest number to the largest there are more rounds than an `int` can hold. Note 35 shows how easily the end of a range goes wrong.
 3. **Refusing an empty range: yes, for two numbers written in place, where the first is larger.** `0..0` is an honest empty range, and `0..rows` should stay possible while someone sets `let rows = 0` to try something. The advice after `step`, `downto`, `reversed` and `range` is good in any case.
 
 ### 23. `break` is refused in a loop inside a `par for`
@@ -527,7 +527,7 @@ print(first(p for p in red.players)!.name)                  // Bob
 
 ### 35. A loop up to the largest number never runs
 
-**Status:** open. It is in `src/lower.js`, where the end of a range with `..=` becomes the end plus one.
+**Status:** fixed.
 
 **Tried:**
 
@@ -538,18 +538,16 @@ for i in top - 2..=top { k += 1 }
 print(k)
 ```
 
-**Happened:** `0`, without a word, natively and as WebAssembly, and with `--checked` too. The end plus one wraps around to the smallest number.
+**Happened:** `0`, without a word, natively and as WebAssembly, and with `--checked` too. The end of a range with `..=` became the end plus one, and that wrapped around to the smallest number.
 
-**Expected:** `3`.
-
-**Idea:** the rounds counted without a sign, as `by` will need them (note 22).
+**Expected:** `3`. Such a loop now runs up to and with its end, and asks whether it is there before it counts on. As WebAssembly it also became about a third faster.
 
 ### 36. The reasons for leaving a function out all speak of JavaScript
 
-**Status:** open. It is in `doors` in `src/check.js`. For now `bin/vg.js` rewrites the sentences for C, which breaks as soon as one of them changes.
+**Status:** fixed.
 
 **Tried:** `vg build` with `--lib` for a program with `pub fn f(mut n: int)`.
 
 **Happened:** "it changes `n` for its caller, and JavaScript has no variable that Verdigris could change". C does have such variables. A pointer could do it one day.
 
-**Proposal:** let `leftOut` carry a short word for the cause as well, such as `mut`, `draws`, `types` or `then`, next to the sentence for JavaScript. `then` is no trouble in C, so that one could be allowed there.
+**Expected:** reasons that fit whoever asks. `check(src, { js: 'C' })` now writes them for C, and `then` may stay there, because C has no promises.

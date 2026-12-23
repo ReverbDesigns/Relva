@@ -361,21 +361,21 @@ print(minutes_lost(first_out, 80), [f.late for f in Flight])
 
 [`bench/whatif`](bench/whatif) asks such questions 50,000 times about a larger airline, in Verdigris and in three kinds of JavaScript, and checks that all of them give the same answers. In short, for one question:
 
-* **`attempt` takes 36 ns in a browser**, where undo by hand in JavaScript takes 38. In Node it is 47 against 48. When bookings move too, it takes about half as long as undo by hand.
-* **Copying everything first, the way that can't go wrong in JavaScript, costs 560,000 ns.**
-* **A slip of one line spoiled the data without a word** in 11 of 56 cases in JavaScript with undo by hand, and in none of 36 in Verdigris.
+* **`attempt` takes about as long as careful undo by hand in JavaScript.** For a late flight, both take 34 ns in a browser. If bookings move too, both take 360. In Node, Verdigris is slightly ahead.
+* **Copying everything first, the way that can't go wrong in JavaScript, costs about 500,000 ns.**
+* **A slip of one line spoiled the data without a word** in 13 of 59 cases in JavaScript with undo by hand, and in none of 36 in Verdigris.
 
 `node bench/whatif/run.mjs` repeats the speed test in a few seconds.
 
 ## How far to trust it
 
-This is version 0.4, a prototype. Please don't build anything important on it yet. If you have an older version, please update. All of them had [bugs](CHANGELOG.md) that could give wrong answers without any error.
+This is version 0.5, a prototype. Please don't build anything important on it yet. If you have an older version, please update. All of them had [bugs](CHANGELOG.md) that could give wrong answers without any error.
 
 What has been checked:
 
 <!-- checks -->
-* 149 test programs run four ways each, one of them as native code under memory detectors, and 105 more must be refused.
-* 4,000 random programs printed 144,675 lines, and all of them matched a separate model of the rules.
+* 165 test programs run four ways each, one of them as native code under memory detectors, and 115 more must be refused.
+* 4,000 random programs printed 120,772 lines, and all of them matched a separate model of the rules.
 * 2,434 random parallel loops gave the same answers on 1, 2, 3 and 4 threads, and row by row.
 * 1,500 random programs called from JavaScript gave 360,000 values back unchanged, and kept every row right.
 * `sin`, `exp`, `pow` and their relatives gave the same bits as native code and as WebAssembly, for 4,259,233 values.
@@ -395,11 +395,13 @@ If you find a program that compiles and then crashes, that is a bug worth report
 
 ## Where the ideas come from
 
-Databases have kept references valid for decades. The closest relative is [Rune](https://github.com/google/rune), an unfinished experiment from Google that declares relations between classes the way a database declares foreign keys, destroys children along with their parent, and stores each field in an array of its own. The [Flecs](https://github.com/SanderMertens/flecs) game library cleans up links on delete. [Hylo](https://github.com/hylo-lang/hylo) builds on plain values, [Vale](https://vale.dev) checks old references as a program runs, and [Dex](https://github.com/google-research/dex-lang) keeps parallel loops safe through its types.
+Most of the parts aren't new. Databases have cleaned up after a delete for decades. In [Loglan '82](https://github.com/loglan/loglan), `kill` empties every reference to an object, and in [NetLogo](https://docs.netlogo.org/dictionary.html#die) a dead agent becomes `nobody` in every variable. In [Verse](https://dev.epicgames.com/documentation/fortnite/speculative-execution), the language of Epic Games for Fortnite, an expression that fails takes back what it changed, and Haskell has [transactions over memory](https://hackage.haskell.org/package/stm). [SETL](https://doi.org/10.1145/567752.567771) picked data structures from the way a program used them, in 1979.
 
-Undo for a whole block isn't new either. In [Verse](https://dev.epicgames.com/documentation/fortnite/speculative-execution), the language of Epic Games for Fortnite, an expression that fails takes back what it changed, and Haskell has [transactions over memory](https://hackage.haskell.org/package/stm).
+The closest relative is [Lyric](https://github.com/waywardgeek/lyric) by Bill Cox, one of the people behind Google's [Rune](https://github.com/google/rune). It is older than Verdigris, and its compiler is written in Lyric. It declares which objects own which, keeps both ends of a link right, and refuses a variable whose object may be gone. Verdigris repairs that variable instead, and adds undo, parallel loops that are proven safe, and a module for JavaScript.
 
-A search turned up no language that puts these together with the rest: one sweep that repairs every link wherever it is kept, a compiler that makes you look again afterwards, and a memory layout chosen from how the program uses its data. If you know of one, please open an issue.
+The [Flecs](https://github.com/SanderMertens/flecs) game library cleans up links on delete. [Hylo](https://github.com/hylo-lang/hylo) builds on plain values, [Vale](https://vale.dev) checks old references as a program runs, and [Dex](https://github.com/google-research/dex-lang) keeps parallel loops safe through its types.
+
+We haven't found another language that puts all of this together. If you know of one, please open an issue.
 
 ## Who made it
 
