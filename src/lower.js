@@ -829,7 +829,7 @@ export class Lower {
       case 'clamp': { const x = this.atom(a[0]), lo = this.atom(a[1]), hi = this.atom(a[2]), m = this.tmp({ k: 'sel', t: mt, c: cmp('lt', x, lo), a: lo, b: x }); return one({ k: 'sel', t: mt, c: cmp('gt', m, hi), a: hi, b: m }); }
       case 'dot': return one(vs[0].l.map((x, i) => B('mul', mt, x, vs[1].l[i])).reduce((x, y) => B('add', mt, x, y)));
       case 'sin': case 'cos': case 'tan': case 'exp': case 'ln': case 'pow': case 'atan2': { const n = 'm_' + (f === 'ln' ? 'log' : f); this.imports.add(n); return { l: [this.call(n, 'f64', a)] }; }
-      case 'rand': return { l: [this.call('rt_rand', 'f64', [])] }; case 'rand_int': return { l: [this.call('rt_rand_int', 'i64', [a[0], ln])] }; case 'seed': this.callv('rt_seed', a); return { l: [] };
+      case 'rand': return { l: [this.call('rt_rand', 'f64', [])] }; case 'rand_int': return { l: [this.call('rt_rand_int', 'i64', [a[0], ln])] }; case 'seed': this.callv('rt_seed', a); return { l: [] }; case 'seed_now': return { l: [this.call('rt_seed_now', 'i64', [])] };
       case 'clock': return { l: [this.call('rt_clock', 'f64', [])] }; case 'input': return txt('rt_input'); case 'args': return txt('rt_args');
       case 'read_file': { const r = this.call('rt_file_read', 'p', a); return { l: [this.call('rt_ok', 'i32', []), r], own: true }; }
       case 'write_file': case 'append_file': return { l: [this.call('rt_file_write', 'i32', [...a, I(f === 'append_file' ? 1 : 0)])] };

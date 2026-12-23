@@ -107,3 +107,64 @@ fn draw() { print("not really") }
 draw_clear(0)
 //> in 0
 //> not really
+=== a block that can only end in reject may draw what it sees
+table P { x: float, seen: int }
+let p = new P(1.0, 0)
+var tries = 0
+fn step() { for q in P { q.x += 1.0; q.seen += 1 } }
+fn show() { draw_clear(0); for q in P { draw_dot(q.x, 1.0, 0xffffff) } }
+attempt { for i in 0..3 { step() }; tries = 5; print("nobody hears this"); show(); reject } else { print(p.x, p.seen, tries) }
+fn ahead(n: int) { attempt { for i in 0..n { step() }; if p_count() > 0 { show(); reject } else { draw_clear(1); reject } } }
+fn p_count() -> int = len(P)
+for i in 0..3 { ahead(i); step() }
+print(p.x, p.seen, tries)
+//> 1.0 0 0
+//> 4.0 3 0
+=== a block that may succeed can't draw, however likely its reject is
+table P { x: float }
+fn show() { for q in P { draw_dot(q.x, 1.0, 0xffffff) } }
+new P(1.0)
+attempt { show(); if any(q.x > 0.5 for q in P) { reject } }
+//! `show` draws, so it can't run inside `attempt`
+//! or let the block always end in `reject`, if it only looks ahead
+=== an attempt around a look ahead that draws
+table P { x: float }
+fn show() { for q in P { draw_dot(q.x, 1.0, 0xffffff) } }
+attempt { new P(1.0); attempt { show(); reject }; if len(P) > 5 { reject } }
+//! `show` draws, so it can't run inside `attempt`
+=== a look ahead still can't write files or read the input
+attempt { print(input()); reject }
+//! `input` can't run inside `attempt`
+=== back to the same random numbers after a look ahead
+table P { x: int }
+let p = new P(0)
+fn step() { for q in P { q.x += rand_int(1000) } }
+seed(42)
+let here = seed()
+attempt { step(); step(); print(p.x); reject }
+let after = rand_int(1000000)
+seed(here)
+let same = [rand_int(1000), rand_int(1000)]
+seed(here)
+step(); step()
+print(p.x == same[0] + same[1], here == 42, seed() == here, after == p.x)
+let a = seed()
+seed(seed())
+print(a == seed())
+fn turn() -> int { let was = seed(); let n = rand_int(6); seed(was); return n }
+print(turn() == turn(), turn() == rand_int(6))
+//> true true false false
+//> true
+//> true true
+=== seed without a number is a question
+seed()
+//! `seed()` without a number says where the random numbers are now, and nothing here keeps that
+//! `let here = seed()`
+=== a pure function can't ask for the random numbers either
+pure fn f() -> int = seed()
+print(f())
+//! `f` is marked `pure`, but it uses random numbers or input
+=== and neither can parallel workers
+table P { x: int }
+par for p in P { p.x = seed() }
+//! it uses the shared random-number generator

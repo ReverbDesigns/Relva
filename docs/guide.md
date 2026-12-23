@@ -104,7 +104,8 @@ Not enough, still 100
 
 * **A `reject` takes back everything the block changed:** rows, links, your variables, and the text it printed. Printed text waits until the outermost `attempt` has succeeded. If the program stops with an error halfway, you see that text after all.
 * **What can't be taken back isn't allowed inside:** writing files, drawing and `input()`. The compiler looks through every function you call.
-* **Random numbers move on**, even after a `reject`. Otherwise another try would always meet the same bad luck.
+* **A look ahead may draw.** That is a block that always ends in `reject`: `attempt { step(); step(); show(); reject }` shows the world two steps from now, and the world itself stays where it is.
+* **Random numbers move on**, even after a `reject`. Otherwise another try would always meet the same bad luck. For a look ahead that has to come true, `let here = seed()` notes where the numbers are, and `seed(here)` goes back there.
 * **To say why something was rejected, use the `else` block**, because the text from the rejected block is gone.
 
 ## The language

@@ -14,7 +14,8 @@ const LISTMUT = { push: 1, pop: 0, insert: 2, remove: 1, clear: 0, extend: 1, re
 const DRAW = { draw_clear: [INT], draw_fade: [FLOAT], draw_dot: [FLOAT, FLOAT, INT], draw_circle: [FLOAT, FLOAT, FLOAT, INT], draw_glow: [FLOAT, FLOAT, FLOAT, INT, FLOAT], draw_ring: [FLOAT, FLOAT, FLOAT, INT, FLOAT], draw_line: [FLOAT, FLOAT, FLOAT, FLOAT, INT],
   screen_w: [], screen_h: [], touch_x: [], touch_y: [], touching: [] };
 // what can't be undone, so an `attempt` refuses it. (Printed text is held back instead, and random numbers move on, so that another try gets new luck.)
-const LASTING = [['saves', /^(write|append)_file$/, 'writes a file', "a file on disk can't be rolled back: write it after the block"], ['draws', /^draw_/, 'draws', "what is on the screen can't be taken back: draw it after the block"], ['asks', /^input$/, 'reads the input', "what was read can't be given back: read it before the block"]];
+// A block that can never succeed only looks ahead. It may draw, because showing the guess is the only reason to draw there.
+const LASTING = [['saves', /^(write|append)_file$/, 'writes a file', "a file on disk can't be rolled back: write it after the block"], ['draws', /^draw_/, 'draws', "what is on the screen can't be taken back: draw it after the block, or let the block always end in `reject`, if it only looks ahead"], ['asks', /^input$/, 'reads the input', "what was read can't be given back: read it before the block"]];
 // built-in functions of text and lists that are written after a dot. Your own function may have the same name: `join("Ada")` is yours, `names.join(", ")` is built in
 const METHODS = new Set(['join', 'last', ...Object.keys(TEXTFN), ...Object.keys(LISTMUT)]), reserved = n => BUILTINS.has(n) && !METHODS.has(n);
 export const BUILTINS = new Set(['print', 'len', 'clamp', 'pow', 'atan2', 'dot', 'rand', 'rand_int', 'seed', 'fail', 'assert', 'clock', 'input', 'args', 'read_file', 'write_file', 'append_file', 'join', 'last', 'doomed',
@@ -291,6 +292,7 @@ export class Checker {
     const e = this.ex(s.e);
     if (!['Call', 'New', 'B', 'If', 'Print', 'Fail', 'Assert'].includes(e.h)) this.err('this value is computed and then thrown away', s.e.pos, s.e.k === 'Bin' && s.e.op === '==' ? 'did you mean `=`?' : 'store it with `let`, or remove it');
     if (e.h === 'B' && (e.f === 'write_file' || e.f === 'append_file')) this.err(`\`${e.f}\` can fail, and nothing here notices`, s.e.pos, `\`if not ${e.f}(...) { fail("...") }\``);
+    if (e.h === 'B' && e.f === 'seed_now') this.err('`seed()` without a number says where the random numbers are now, and nothing here keeps that', s.e.pos, 'keep it with `let here = seed()`, and go back there with `seed(here)`. `seed(5)` starts them at 5');
     if (e.t === NEVER) this.fx.dead = true;
     return { s: 'Expr', e };
   }
@@ -845,7 +847,7 @@ export class Checker {
     if (n === 'write_file' || n === 'append_file') { need(2, `\`${n}("name.txt", text)\` says whether it worked`); return B(n, [arg(0, TEXT), arg(1, TEXT)], BOOL); }
     if (n === 'rand') { need(0); return B('rand', [], FLOAT); }
     if (n === 'rand_int') { need(1, '`rand_int(6)` gives 0 to 5'); return B('rand_int', [arg(0, INT)], INT); }
-    if (n === 'seed') { need(1); return B('seed', [arg(0, INT)], UNIT); }
+    if (n === 'seed' && !A.length) return B('seed_now', [], INT); if (n === 'seed') { need(1); return B('seed', [arg(0, INT)], UNIT); }
     if (DRAW[n]) { const sig = DRAW[n]; need(sig.length); return B(n, sig.map((t, i) => arg(i, t)), n === 'touching' ? BOOL : sig.length ? UNIT : FLOAT); }
     if (n === 'dot') { need(2); const a = this.ex(A[0]), v = this.ty.vecOf(a.t); if (!v) this.err('`dot` needs two structs made of numbers', pos); return B('dot', [a, arg(1, a.t)], v); }
     const small = as => ({ h: 'Cast', e: B(n, as.map(e => ({ h: 'Cast', e, t: FLOAT })), FLOAT), t: F32 }); // computed as `float`, and rounded back
@@ -951,7 +953,7 @@ export class Checker {
       if (h.h === 'Find') h.table.keys.forEach(k => x.reads.add(k));
       if (h.h === 'New') { x.news.add(h.table); }
       if (h.h === 'Print') x.prints = true;
-      if (h.h === 'B' && ['rand', 'rand_int', 'seed', 'input', 'args'].includes(h.f)) x.rand = true;
+      if (h.h === 'B' && ['rand', 'rand_int', 'seed', 'seed_now', 'input', 'args'].includes(h.f)) x.rand = true;
       if (h.h === 'B' && h.f === 'read_file') x.loads = true; if (h.h === 'B' && (h.f === 'write_file' || h.f === 'append_file')) x.saves = true;
       if (h.h === 'B' && /^draw_/.test(h.f)) x.prints = x.draws = true; if (h.h === 'B' && h.f === 'input') x.asks = true;
       if (['Interp', 'Cat', 'ListCat', 'List', 'Comp', 'Fill'].includes(h.h) || (h.h === 'B' && (h.place || /^text_|^slice$|^join$|^input$|^args$|^read_file$/.test(h.f)))) x.heap = true;
@@ -994,7 +996,7 @@ export class Checker {
       const visit = h => {
         if (Array.isArray(h)) return h.forEach(visit); if (!h || typeof h !== 'object' || !(h.s || h.h || h.blk || h.gen || h.cond || h.arg || h.arm)) return;
         if (h.s === 'For') this.guard(() => this.loopRules(h, i));
-        if (h.s === 'Attempt') for (const [flag, test, does, why] of LASTING) this.guard(() => { const c = this.culprit(h.a, flag, test); if (c) this.err(`${c.h === 'Call' ? `\`${c.fn.name}\` ${does}, so it` : `\`${c.f}\``} can't run inside \`attempt\``, c.pos, why); });
+        if (h.s === 'Attempt') for (const [flag, test, does, why] of LASTING) if (flag !== 'draws' || !h.a.dead) this.guard(() => { const c = this.culprit(h.a, flag, test); if (c) this.err(`${c.h === 'Call' ? `\`${c.fn.name}\` ${does}, so it` : `\`${c.f}\``} can't run inside \`attempt\``, c.pos, why); });
         if (h.h === 'Call') for (const a of h.args) if (a.mut) { const r = this.root(a.e); if (r.h === 'Col' && (h.fn.eff.reads.has(r.f) || h.fn.eff.writes.has(r.f))) this.guard(() => this.err(`\`${h.fn.name}\` also uses \`${r.f.owner.name}.${r.f.name}\` directly, while changing it through \`mut\``, h.pos, 'copy the value to a `var`, call, and store it back')); }
         for (const k in h) if (!LINKS.has(k)) visit(h[k]);
       };

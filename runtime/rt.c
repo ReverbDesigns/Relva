@@ -443,6 +443,7 @@ RT(rt_sort) void rt_sort(P l, i32 kind) {
 // ---------------------------------------------------------------- numbers, time, input
 static u64 rt_rng = 0x2545F4914F6CDD1Dull;
 RT(rt_seed) void rt_seed(i64 s) { rt_rng = (u64)s; }
+RT(rt_seed_now) i64 rt_seed_now(void) { return (i64)rt_rng; }
 RT(rt_next) i64 rt_next(void) { u64 z = (rt_rng += 0x9E3779B97F4A7C15ull); z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull; z = (z ^ (z >> 27)) * 0x94D049BB133111EBull; return (i64)(z ^ (z >> 31)); }
 RT(rt_rand) f64 rt_rand(void) { return (f64)((u64)rt_next() >> 11) * 0x1p-53; }
 RT(rt_rand_int) i64 rt_rand_int(i64 n, i32 line) { if (n <= 0) rt_trap_(T_RANGE, line, n, 0); u64 m = (u64)n, x = (u64)rt_next(); if (m <= 0xffffffffull) return (i64)(((x >> 32) * m) >> 32); return (i64)(x % m); }
