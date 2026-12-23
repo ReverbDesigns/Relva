@@ -436,3 +436,18 @@ print([s.n for s in Step])
 //> odd
 //> even
 //> [3, 2, 1, 0]
+=== arithmetic gives the same numbers natively and in WebAssembly
+struct V { x: f32, y: f32 }
+table P { at: V, way: V }
+var x = 0.4
+for i in 1..=200 { x = 3.9 * x - 3.9 * x * x; if i % 50 == 0 { print(x) } }
+for i in 0..300 { new P(V(f32(i % 17), 0.7), V(0.31, f32(i % 5) * 0.1)) }
+for step in 0..400 { for p in P { p.at += p.way * 0.03; p.way = p.way * 0.9997 - p.at * 0.0013 } }
+print(sum(p.at.x * p.way.y - p.at.y * p.way.x for p in P), sum(dot(p.at, p.way) for p in P))
+print(sum(float(p.at.x) * 1.1 + float(p.at.y) * float(p.way.x) for p in P))
+//> 0.27817863412507693
+//> 0.48151370109429553
+//> 0.5883427325735862
+//> 0.8380124872246022
+//> 362.568 2349.3247
+//> -1652.3985027743283

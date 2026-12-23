@@ -216,3 +216,45 @@ par for p in P { break }
 === float key
 table T { k: float key }
 //! can't be a key
+=== a back field whose other end has an unknown type
+table Team { players: back Player.team }
+table Player { team: Taem }
+//! there is no type called `Taem`
+//! did you mean `Team`?
+=== advice about numbers names the type that fits
+table T { x: f32, n: i32 }
+fn a(t: T, by: float) { t.x += by }
+fn b(t: T, by: int) { t.n += by }
+fn c(t: T) { t.n *= rand() }
+fn d(t: T, by: int) { t.x = t.x * by }
+fn e(n: int) -> float = n * rand()
+var n = 3
+n *= 0.5
+//! between `f32` and `float`
+//! write `f32(...)`
+//! write `i32(...)`
+//! write `t.n = i32(float(t.n) * ...)`
+//! write `float(...)`
+//! write `n = int(float(n) * ...)`
+=== a plain number is not to blame for a missing conversion
+table T { x: f32 }
+fn a(t: T) { t.x = rand() * 0.5 }
+fn b(t: T) { t.x = max(rand(), 0.01) }
+//! expected `f32`, found `float`
+//!  2 | fn a(t: T) { t.x = rand() * 0.5 }
+//!  3 | fn b(t: T) { t.x = max(rand(), 0.01) }
+//! convert it: `f32(...)`
+=== a struct or max with the wrong kind of number gets advice too
+struct Fine { x: float, y: float }
+struct Small { x: f32, y: f32 }
+struct Whole { x: int, y: int }
+fn a(v: Fine, n: int) -> Fine = v * n
+fn b(v: Small) -> Small = rand() * v
+fn c(v: Whole) -> Whole = v * rand()
+fn d(x: f32, n: int) -> f32 = max(x, n)
+//! between `Fine` and `int`
+//! write `float(...)`
+//! between `float` and `Small`
+//! write `f32(...)`
+//! write `int(...)`
+//! `max` needs two numbers of the same type, not `f32` and `int`
