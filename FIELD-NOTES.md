@@ -230,7 +230,7 @@ A number, such as how good a move is, can't come out at all. Looking ahead is wh
 
 ### 20. `where` can't open something that may be `none`
 
-**Status:** open.
+**Status:** open. It would add to the language, so this is only a proposal.
 
 **Tried:** `for j in Joint where let a = j.ahead and a.n > 3 { ... }`
 
@@ -238,9 +238,18 @@ A number, such as how good a move is, can't come out at all. Looking ahead is wh
 
 **Expected:** the same conditions as in an `if`.
 
+**Proposal:** after `where`, allow what `if` allows: conditions joined by `and`, where each is a question or a `let name = something that may be none`. The name is known in `order by`, in the body, and in what a list or a sum collects.
+
+```
+for j in Joint where let a = j.ahead and a.n > 3 order by a.n { print(a.n) }
+let owners = [o.name for p in Pet where let o = p.owner]
+```
+
+Today `let` after `where` is always an error, so no program would change its meaning. `for x in xs where C { B }` means the same as `for x in xs { if C { B } }`, and the checker already knows everything about the second form, also inside a `par for`. As in an `if`, `let` would not be allowed under `or` and `not`.
+
 ### 21. What a deletion takes along can't be seen before the `commit`
 
-**Status:** open.
+**Status:** open. It would add to the language, so this is only a proposal. One step can be asked today: `doomed(arm.body)`.
 
 **Tried:** `delete body`, and then `doomed(arm)` for a row that needs that body.
 
@@ -248,15 +257,36 @@ A number, such as how good a move is, can't come out at all. Looking ahead is wh
 
 **Expected:** a way to ask, or a way to mark everything that will go.
 
+**Proposal:** `doomed()` without a row. It works out everything the next `commit` would remove, marks it, and gives the number of marked rows. From then on `doomed(arm)` is true.
+
+```
+attempt {
+  delete body
+  let n = doomed()
+  // look only at what is left
+  reject
+}
+```
+
+A `commit` starts with this work anyway, so only its first step has to become a function of its own. No row moves and none is removed, so it can be allowed inside an `attempt`, where `reject` takes the marks back, and inside loops over tables. In a `par for` it has to be refused.
+
+`doomed(arm)` should not find out by itself. It would have to search all tables again after each `delete`, and a loop that asks and deletes would pay for a `commit` in every round.
+
 ### 22. Counting in steps
 
-**Status:** open.
+**Status:** open. It would add to the language, so this is only a proposal. Both can be done today: `for i in 0..10 where i % 2 == 0`, and `for i in 1..=5 order by i desc` for 5, 4, 3, 2, 1.
 
 **Tried:** `for i in 0..10 step 2`, and counting down from 5 to 1.
 
 **Happened:** "expected `{` here, found `step`". `5..1` is empty, without a word.
 
 **Expected:** some way to do both, or a hint to use `while`.
+
+**Proposal**, in three parts that don't need each other:
+
+1. **Counting down needs no new word**, only a faster way to do it. `order by i desc` collects the numbers in a list and sorts them: 298 ms for three million rounds, where a `while` takes 20. If a loop over a range is ordered by its own variable and by nothing else, the compiler can simply count down.
+2. **Steps:** `for i in 3..100 by 7`. `by` is a word of the language already, and right after a range it is always an error today, so no program would change its meaning. A step has to be at least 1: a smaller constant is refused, and a smaller number that comes up while the program runs stops it. `order by i desc` gives the same numbers backwards. If the compiler counts the rounds and works out `i` from that, nothing can overflow at the end of the range, and `par for` works as it does now.
+3. **A range of two constants that is always empty**, like `5..1`, is surely a mistake. Refuse it, and say "to count down, write `for i in 1..=5 order by i desc`". The same advice helps after `step`, `downto`, `reversed` and `range(5, 0, -1)`, which people will bring from other languages.
 
 ### 23. `break` is refused in a loop inside a `par for`
 
