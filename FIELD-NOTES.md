@@ -228,6 +228,8 @@ A number, such as how good a move is, can't come out at all. Looking ahead is wh
 
 **Expected:** a way to take everything back except one value, for example `let safe = attempt { fly(s, turn); reject not doomed(s) }`.
 
+**Seen again with note 26 fixed:** the game for two compiles in `version-0.4`, but this search still doesn't, because it also draws each future it tries. A block may draw only if it always ends in `reject`, and to get its answer out this one has to be able to succeed. A form that always takes everything back and hands out one value would fall under the rule of note 26 as it stands, so the search could draw as well.
+
 ### 20. `where` can't open something that may be `none`
 
 **Status:** open. It would add to the language, so this is only a proposal.
