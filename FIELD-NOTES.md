@@ -138,7 +138,7 @@ A game that runs on two computers and only sends moves needs both to get the sam
 
 ### 13. `doomed` refuses a link that can be empty
 
-**Status:** open.
+**Status:** fixed here.
 
 **Tried:** `count(b for b in Bead where doomed(b.ahead))`, to see how many beads just lost the one ahead.
 

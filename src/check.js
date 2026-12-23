@@ -804,7 +804,13 @@ export class Checker {
     if (n === 'fail') { need(1); return { h: 'Fail', e: arg(0, TEXT), t: NEVER, pos }; }
     if (n === 'assert') { if (args.length < 1 || args.length > 2) need(1); return { h: 'Assert', c: arg(0, BOOL), e: args[1] ? arg(1, TEXT) : null, t: UNIT, pos }; }
     if (n === 'len') { need(1); const x = this.ex(A[0]); if (!(x.t.k === 'list' || x.t === TEXT || x.t.k === 'back' || x.t.k === 'tableref')) this.err(`\`${tstr(x.t)}\` has no length`, pos); return this.len(x); }
-    if (n === 'doomed') { need(1, '`doomed(row)` is true once the row was deleted but not yet committed'); const x = this.ex(A[0]); if (x.t.k !== 'link') this.err('`doomed` needs a row', pos); return { h: 'Doomed', e: x, t: BOOL }; }
+    if (n === 'doomed') { need(1, '`doomed(row)` is true once the row was deleted but not yet committed'); const x = this.ex(A[0]);
+      if (x.weak) this.fit(x, x.t.of, A[0].pos); // the row may be gone already, and this says so
+      if (x.t.k === 'opt' && x.t.of.k === 'link') { // an empty link is not doomed
+        const v = this.scoped(() => this.declare('_opt', x.t.of, pos)), is = val => ({ blk: 1, ss: [], val, t: BOOL });
+        return { h: 'If', conds: [{ cond: 1, v, e: x }], then: is({ h: 'Doomed', e: { h: 'Var', v, t: v.t }, t: BOOL }), els: is({ h: 'Const', v: 0, t: BOOL }), t: BOOL };
+      }
+      if (x.t.k !== 'link') this.err('`doomed` needs a row', pos); return { h: 'Doomed', e: x, t: BOOL }; }
     if (n === 'clock') { need(0); return B('clock', [], FLOAT); }
     if (n === 'input') { need(0); return B('input', [], TEXT); }
     if (n === 'args') { need(0); return B('args', [], this.ty.list(TEXT)); }

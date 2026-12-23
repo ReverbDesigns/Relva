@@ -385,3 +385,24 @@ print(first(Game) == none, len(Game))
 //> true
 //> go y
 //> true 0
+=== doomed takes a link that can be empty
+struct Tie { to: Bead? }
+table Bead { n: int, ahead: Bead?, tie: Tie = Tie(none) }
+table Pin { id: int key, bead: Bead? }
+fn cut(b: Bead?) -> bool = doomed(b)
+var last: Bead? = none
+for n in 0..6 { last = new Bead(n, last) }
+for b in Bead where b.n > 0 { b.tie = Tie(b.ahead) }
+new Pin(1, last)
+delete b for b in Bead where b.n % 3 == 1
+print([b.n for b in Bead where doomed(b.ahead)], count(b for b in Bead where doomed(b.tie.to) and not doomed(b)))
+print(doomed(last), cut(none), doomed(Pin[1]?.bead), doomed(Pin[2]?.bead), doomed(Pin[1]), doomed(first(b for b in Bead where b.n == 1)))
+attempt { delete last!; print(doomed(last), doomed(Pin[1]?.bead)); reject }
+print(doomed(last))
+commit
+print([b.n for b in Bead], [b.n for b in Bead where doomed(b.ahead)], doomed(Pin[1]?.bead))
+//> [2, 5] 2
+//> false false false false false true
+//> true true
+//> false
+//> [0, 2, 3, 5] [] false
