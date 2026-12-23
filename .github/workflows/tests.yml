@@ -20,6 +20,8 @@ jobs:
         run: node tests/cost.mjs
       - name: Code blocks in the documents
         run: node tests/docs.mjs
+      - name: Three ways to ask what if, with the same answers
+        run: node bench/whatif/run.mjs 1
       - name: sin, cos, tan, exp, ln, pow and atan2, the same bits everywhere
         run: node tests/maths.mjs $GITHUB_RUN_NUMBER 100000
       - name: Programs called from JavaScript, and 300 random ones

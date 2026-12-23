@@ -1,0 +1,57 @@
+# What does "what if" cost?
+
+Planning tools and games ask the same kind of question all day: what would happen if? Change something, look at what follows, and take it back. Here an airline asks it about flights that leave late, and about flights that are cancelled.
+
+```sh
+node bench/whatif/run.mjs          # speed, in Node
+node bench/whatif/mistakes.mjs     # what a slip of one line does
+```
+
+For your browser, run the first line once, then `python3 -m http.server` in the folder of the repository, and open `http://localhost:8000/bench/whatif/`.
+
+Five versions get the same questions, in turns. The run stops if one of them gives another answer, or if the day isn't as it was afterwards.
+
+* **Only calculates** ([plain.js](plain.js)): works the answer out without changing anything. That is the fastest way, and a second copy of the rules, which somebody has to keep right.
+* **Undo by hand** ([byhand.js](byhand.js)): changes the real day, notes every change, and puts it back.
+* **Copies everything** ([plain.js](plain.js)): changes a `structuredClone` of the day and throws it away.
+* **Verdigris** ([airline.vg](airline.vg)): changes the real day inside an `attempt`. All the questions in one call, and one call for each.
+
+## Speed
+
+The middle of 21 rounds for one question, with version 0.4:
+
+| | Late, Node 22 | Late, Chromium 159 | Cancelled, Node 22 | Cancelled, Chromium 159 |
+|---|---|---|---|---|
+| JavaScript, only calculates | 25 ns | 26 ns | 854 ns | 820 ns |
+| JavaScript, undo by hand | 49 ns | 52 ns | 1,229 ns | 1,020 ns |
+| JavaScript, copies everything | 614 µs | 576 µs | 627 µs | 576 µs |
+| Verdigris, one call for all | 110 ns | 56 ns | 1,242 ns | 1,180 ns |
+| Verdigris, one call for each | 226 ns | 192 ns | 1,387 ns | 1,340 ns |
+
+Measured on a shared cloud server with an Intel Xeon at 2.1 GHz. The times vary by a third from run to run, so small differences mean nothing.
+
+* **Working the answer out directly is always fastest.** If a question is as simple as the first one, do that.
+* **Undo is not what costs time.** Inside the program, a question about a late flight takes about 46 ns with `attempt` and 32 ns with undo by hand. Most of the rest is the border between JavaScript and the program: a call costs about 90 ns, even if it does nothing. So hand many small questions over in one list.
+* **Copying is what `attempt` replaces**, because it is the way that can't go wrong. It pays for everything that stays the same: here 240 flights and 1,440 bookings, for every question.
+
+## Mistakes
+
+`mistakes.mjs` makes every slip of one line, one after the other, and asks 144 questions each time. A slip leaves out a line. In `byhand.js` there is one more kind: writing `f.late = late`, as everywhere else in JavaScript, where it has to be `set(f, 'late', late)`.
+
+| | Undo by hand | Verdigris |
+|---|---|---|
+| Slips | 56 | 48 |
+| Refused before it runs | 13 | 26 |
+| Stops with an error, or never ends | 13 | 2 |
+| Wrong answers, but the day is as before | 11 | 10 |
+| **The day is spoiled, and nothing says so** | **11** | **4** |
+| No difference here | 8 | 6 |
+
+In JavaScript, 7 of the 11 are in the rules themselves, so every new rule brings new ones. In Verdigris none is. All 4 are in the double block that brings the answer out of a rejected `attempt` ([field note 19](../../FIELD-NOTES.md)).
+
+## What this doesn't show
+
+* The JavaScript was written by the makers of Verdigris too. If you can make it better, please open an issue or a pull request.
+* Leaving out lines is not how people really make mistakes. It is only a way to try all of one kind without choosing.
+* Types would catch some of the JavaScript slips, but not the 11: each of those is correct TypeScript as well.
+* It is one small problem, not proof that a large program gets easier.

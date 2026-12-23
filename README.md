@@ -321,6 +321,17 @@ leave(text)
   commits
 ```
 
+## What if?
+
+Planning tools and games keep asking what would happen if. [`bench/whatif`](bench/whatif) asks it 50,000 times about the flights of an airline, in Verdigris and in three kinds of JavaScript, and checks that all of them give the same answers. In short, for one question:
+
+* **All questions in one call:** 56 ns in a browser, where undo by hand in JavaScript takes 52. In Node it is 110 against 49.
+* **One call for each question** is about four times as slow as undo by hand. Most of that is the way between JavaScript and the program, not the undo.
+* **Copying everything first, the way that can't go wrong in JavaScript, costs 576,000 ns.**
+* **A slip of one line spoiled the data without a word** in 11 of 56 cases in JavaScript with undo by hand, and in 4 of 48 in Verdigris.
+
+`node bench/whatif/run.mjs` repeats the speed test in a few seconds.
+
 ## How far to trust it
 
 This is version 0.4, a prototype. Please don't build anything important on it yet. If you have an older version, please update. All of them had [bugs](CHANGELOG.md) that could give wrong answers without any error.

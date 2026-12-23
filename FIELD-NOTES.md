@@ -228,6 +228,8 @@ A number, such as how good a move is, can't come out at all. Looking ahead is wh
 
 **Seen again with note 26 fixed:** the game for two compiles in 0.4, but this search still doesn't, because it also draws each future it tries. A block may draw only if it always ends in `reject`, and to get its answer out this one has to be able to succeed. A form that always takes everything back and hands out one value would fall under the rule of note 26 as it stands, so the search could draw as well. Until then it can look ahead twice: once to draw, and once for the answer.
 
+**Seen again in 0.4:** [`bench/whatif`](bench/whatif) asks an airline what would happen if a flight left late. The answer people want is a number, the minutes lost, and it can't come out. So the program can only ask whether they are more than 200, with one block inside another. Its test leaves out one line at a time, and 4 of 48 slips spoil the data without a word. All 4 are in that double block. With the form proposed below there would be no such block, and no way to forget its last `reject`.
+
 **Proposal:** `reject` may carry a value, and then the `attempt` is an expression with that value.
 
 ```
@@ -369,3 +371,22 @@ o...o...
 **Happened:** "this text is missing its closing quote", although the quote is there, eight lines further down. Nothing said that a text has to end on the line where it starts.
 
 **Expected:** the message says so, and shows `\n`. For a picture like this one, a list of texts reads better than one long text, and a list may run over several lines.
+
+## Calling a program from JavaScript, 0.4
+
+### 28. Small questions cost more at the border than in the program
+
+**Status:** open. There is a finished change that has not been handed in, see below.
+
+**Tried:** 50,000 what-if questions from JavaScript, one call for each, as in [`bench/whatif`](bench/whatif). Somebody else measured such a program too and found it 4.6 times as slow as undo by hand in JavaScript.
+
+**Happened:** 193 ns for one question, against 55 ns by hand in JavaScript. Only about 46 ns of that is the program, `attempt` included. An empty call costs about 90 ns. All 50,000 in one list cost 97 ns each, because every whole number in the list becomes a `BigInt` on its way.
+
+**Expected:** a call with ordinary values costs little more than what it does.
+
+**Proposal:** four things, and none changes what a program means. Together they brought 193 ns down to 57, and an empty call from 88 to 15. The tests of the border pass with them, with 1,500 random programs.
+
+1. Rows move only when a function commits. So JavaScript can remember the number of a row until the next commit, instead of asking the runtime at every use.
+2. What a row knows about itself can stand in private fields of its class instead of a `WeakMap`.
+3. For a function that takes and gives only plain values and rows, the compiler writes a second door that takes whole numbers as floats, and JavaScript code for this one function that checks each value on the spot. Whatever doesn't fit goes the way of today, which knows what to say.
+4. Whole numbers go into a list as two halves of 32 bits.

@@ -4,3 +4,5 @@ node_modules/
 bench/rust/target/
 /examples/drones/drones.js
 /examples/drones/drones.d.ts
+/bench/whatif/airline.js
+/bench/whatif/airline.d.ts
