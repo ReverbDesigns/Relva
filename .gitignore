@@ -2,3 +2,5 @@ node_modules/
 *.o
 /maze
 bench/rust/target/
+/examples/drones/drones.js
+/examples/drones/drones.d.ts

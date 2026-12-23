@@ -1,10 +1,33 @@
 # What changed
 
-## 0.4 (not finished)
+## 0.4
 
+**Please update if you have an older version and use `par for`.** The compiler accepted three kinds of parallel loops that it should have refused, in 0.1, 0.2 and 0.3. As native programs they gave wrong answers without any error:
+
+* **A loop that hands a shared variable to a function**, as in `par for p in P { add(mut total, p.x) }`. What the function added was lost.
+* **A loop whose `where` reads the sum it is adding to**, as in `par for p in P where total < 1000 { total += p.x }`. The answer depended on the number of processors.
+* **A loop that deletes rows and also asks whether other rows are `doomed`.** That was a matter of luck.
+
+They are refused now, with a message that says why.
+
+What is new:
+
+* **JavaScript can call a program.** `vg build game.vg --js` makes a module for web pages and Node, with a description for TypeScript. A row that JavaScript holds stays right after every `commit`, or says that it is gone. [The guide](docs/guide.md#from-javascript) shows how, and `examples/drones` is a page to start from.
 * **An `attempt` takes back what it printed.** The text now waits until the block has succeeded. Before, it stayed on the screen even after a `reject`, although the documents promised all or nothing. If your program prints inside an `attempt` to say why it was rejected, move that to the `else` block.
-* **Drawing and `input()` are refused inside an `attempt`**, as writing files already was, because they can't be taken back either.
+* **An `attempt` can't read the input, and draws only when it looks ahead.** `input()` can't be taken back, so it is refused, as writing files already was. Drawing is refused too, except in a block that always ends in `reject`.
+* **The same digits everywhere.** A program prints the same numbers as a native program, in a browser and in Node, on any number of processors. `sin`, `cos`, `tan`, `exp`, `ln`, `pow` and `atan2` are our own now, and `a * b + c` is rounded twice on every computer. Some results differ from 0.3 in the last digit.
+* **`seed()` without a number** gives the place where the random numbers are, and `seed(here)` goes back to it.
 * **Your own functions may be called `join`, `find`, `swap`, `clear`** or like any other built-in function that is written after a dot. `join("Ada")` is yours, and `names.join(", ")` is still the built-in one.
+* **Smaller additions:** `first` works on tables and back links, `doomed` takes a link that may be empty, a `match` can stand on one line, `sin` and its relatives take an `f32`, and a loop inside a `par for` may use `break`.
+
+What is better:
+
+* **All mistakes in a function are shown**, not only the first. Many messages say more clearly what to write instead, also for words from other languages.
+* **Busy loops outside functions are two to four times faster as WebAssembly**, so in the playground too.
+* **`vg run --wasm` has room for hundreds of thousands of calls inside each other**, as native programs do.
+* **More tests:** random parallel loops on 1 to 4 threads, random programs called from JavaScript, random code whose loops the compiler moves, and hundreds of thousands of values of `sin` and the others, compared bit for bit.
+
+Most of this comes from [field notes](FIELD-NOTES.md): what went wrong while real programs were written with 0.3.
 
 ## 0.3
 

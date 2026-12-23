@@ -82,6 +82,37 @@ Dune is on the shelf
 
 `readers.vg` has never heard of books, and the book still comes back.
 
+## In a web page
+
+`vg build game.vg --js` makes a module that a page, or Node, can load. JavaScript calls the functions marked `pub`, and the rows it holds stay right as well.
+
+```rust verdigris
+pub table Player { name: text }
+table Drone { target: Player? }
+
+pub fn join(name: text) -> Player = new Player(name)
+pub fn send_drone(p: Player) { new Drone(p) }
+pub fn leave(p: Player) { delete p; commit }
+pub fn idle_drones() -> int = count(d for d in Drone where d.target == none)
+```
+
+```js
+import { start } from './game.js'
+
+const game = await start()
+const ada = game.join('Ada')
+game.send_drone(ada)
+
+game.leave(ada)
+console.log(ada.gone, game.idle_drones())
+```
+
+```text prints
+true 1
+```
+
+`leave` never mentions the drones, and nothing told JavaScript. One `commit` took care of both.
+
 ## Mistakes that do not compile
 
 After a `commit`, a link you held in a variable may be empty. The compiler makes you look before you use it.
@@ -275,6 +306,7 @@ node bin/vg.js build examples/maze.vg
 ./maze
 node bin/vg.js run examples/library/main.vg -- lend "Dune" Ada
 node bin/vg.js effects examples/library/main.vg
+node bin/vg.js build examples/drones/drones.vg --js -o examples/drones/drones.js
 ```
 
 `effects` shows what every function can touch, and what its deletions take along. You never write this down, and the compiler checks its promises against it:
@@ -289,7 +321,7 @@ leave(text)
 
 ## How far to trust it
 
-This is version 0.3, a prototype. Please don't build anything important on it yet. If you have 0.1 or 0.2, please update. Their compiler had [three bugs](CHANGELOG.md) that could change values in rows you kept, or read memory that was already freed, without any error.
+This is version 0.4, a prototype. Please don't build anything important on it yet. If you have an older version, please update. All of them had [bugs](CHANGELOG.md) that could give wrong answers without any error.
 
 What has been checked:
 
@@ -303,7 +335,7 @@ That is good evidence, not a proof. Rust's rules have been studied for years, an
 
 What it can't do yet:
 
-* It has no packages or network, and functions can't be stored in variables.
+* It has no packages, and functions can't be stored in variables. It has no network of its own either, but JavaScript can bring one.
 * File access is basic: whole text files, with no way to ask why one could not be opened.
 * Deleting one row at a time from a very large table is slow, because each `commit` looks at every link that could point at it. Deleting many together is cheap.
 * Native programs have been tried only on 64-bit Linux.

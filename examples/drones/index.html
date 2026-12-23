@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Drones</title>
+<style>
+  body { margin: 0; background: #0f4a43; color: #e4f2ee; font: 16px/1.4 system-ui, sans-serif; overflow: hidden }
+  p { position: fixed; margin: 12px 16px; pointer-events: none }
+  canvas { display: block; touch-action: manipulation }
+</style>
+<p>Tap to add a player. Tap a player to remove it.</p>
+<canvas aria-label="Drones swarm around players"></canvas>
+<script type="module">
+  import { start } from './drones.js'
+
+  const canvas = document.querySelector('canvas'), ctx = canvas.getContext('2d')
+  const world = await start({ seed: Date.now() })
+
+  // the page keeps rows of the program, as it would keep any other object
+  let players = [world.arrive(innerWidth * 0.3, innerHeight * 0.4), world.arrive(innerWidth * 0.7, innerHeight * 0.6)]
+
+  canvas.onclick = e => {
+    const hit = players.find(p => Math.hypot(p.x - e.clientX, p.y - e.clientY) < 30)
+    if (hit) world.leave(hit)
+    else players.push(world.arrive(e.clientX, e.clientY))
+    players = players.filter(p => !p.gone)
+  }
+
+  function frame() {
+    if (canvas.width !== innerWidth || canvas.height !== innerHeight) { canvas.width = innerWidth; canvas.height = innerHeight }
+    world.tick(canvas.width, canvas.height)
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
+    for (const d of world.drones()) { ctx.fillStyle = d.lost ? '#f0935f' : '#8fd3c4'; ctx.fillRect(d.x, d.y, 2, 2) }
+    ctx.fillStyle = '#fff'
+    for (const p of players) { ctx.beginPath(); ctx.arc(p.x, p.y, 9, 0, 7); ctx.fill() }
+    requestAnimationFrame(frame)
+  }
+  frame()
+</script>
+</html>

@@ -119,6 +119,10 @@ pub fn spots() -> [Spot] = [s for s in Spot]`); const w = await start();
   for (let n = 0; n < 40; n++) { const v = Array.from({ length: n }, (_, i) => i * 7 % 256); assert.deepEqual(w.f64(Float64Array.from(v, x => x / 3)), v.map(x => x / 3)); assert.deepEqual(w.f32s(Float32Array.from(v)), v); assert.deepEqual(w.i64(BigInt64Array.from(v, BigInt)), v); assert.deepEqual(w.i32s(Int32Array.from(v)), v); assert.deepEqual(w.u8(Uint8Array.from(v)), v); assert.deepEqual(w.f64(Uint8Array.from(v)), v); assert.deepEqual(w.i64(Int16Array.from(v)), v); }
   says(() => w.u8(Float32Array.of(1, 300)), 'TypeError', 'u8: `xs`[1] needs a whole number from 0 to 255, but got 300'); says(() => w.f64(new DataView(new ArrayBuffer(8))), 'TypeError', 'needs a list'); w.spot(1.5, 2); w.spot(-1, 3); assert.equal(JSON.stringify(w.spots()), '[{"x":1.5,"y":2,"on":[true]},{"x":-1,"y":3,"on":[true]}]'); assert.equal(w.$end(), 0);
 });
+await test('the example for web pages', async load => {
+  const { start } = await load(read('../examples/drones/drones.vg').toString()), w = await start({ seed: 3 }), a = w.arrive(100, 100), b = w.arrive(300, 200), lost = () => w.drones().filter(d => d.lost).length; assert.equal(lost(), 0); for (let i = 0; i < 20; i++) w.tick(640, 480);
+  w.leave(a); assert.deepEqual([a.gone, b.gone, b.x, w.drones().length], [true, false, 300, 4000]); assert.ok(lost() > 1000 && lost() < 3000); assert.ok(w.drones().every(d => d.x >= 2 && d.x <= 638 && d.y >= 2 && d.y <= 478)); for (let i = 0; i < 2500; i++) w.tick(640, 480); assert.equal(lost(), 0); assert.equal(w.$end(), 0);
+});
 await test('what cannot be done is refused when it is built', async load => {
   await assert.rejects(load('print(1)'), /nothing in this file is marked `pub`/); await assert.rejects(load('enum E { A(kind: int) }\npub fn f(e: E) { }'), /`E.A` has a field called `kind`/); await assert.rejects(load('pub table T { gone: bool }\npub fn f() -> T = new T(true)'), /`T` has a field called `gone`/);
 });
