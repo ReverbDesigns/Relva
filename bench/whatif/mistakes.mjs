@@ -1,5 +1,5 @@
 // Every slip of one line, in both programs: what happens?   node bench/whatif/mistakes.mjs [--list]
-// A slip leaves out one line. In byhand.js there is one more kind: `f.late = late` in place of `set(f, 'late', late)`, as everybody writes it everywhere else.
+// A slip leaves out one line. In byhand.js there is one more kind: `f.late = late` in place of `set(f, 'late', late)`, and `xs.push(b)` in place of `add(xs, b)`, as everybody writes it everywhere else.
 import fs from 'node:fs'; import os from 'node:os'; import { Worker, isMainThread, parentPort } from 'node:worker_threads'; import { compile } from '../../src/verdigris.js'; import { emitJs } from '../../src/emit_js.js'; import { openDay, theDay, calculate } from './plain.js';
 const read = f => fs.readFileSync(new URL(f, import.meta.url), 'utf8'), b64 = b => Buffer.from(b).toString('base64'), load = text => import('data:text/javascript;base64,' + b64(text));
 const PLANES = 6, REFUSED = 0, STOPS = 1, WRONG = 2, SPOILED = 3, SAME = 4, HOW = ['refused before it runs', 'stops with an error, or never ends', 'wrong answers, but the day is as before', 'the day is spoiled, and nothing says so', 'no difference here'];
@@ -25,6 +25,7 @@ else {
     const L = src.split('\n'), a = L.findIndex(l => from.test(l)), b = to ? L.findIndex(l => to.test(l)) : L.length, out = []; for (let i = a; i < b; i++) {
       const t = L[i].trim(); if (!t || t.startsWith('//') || /^[}\])\s;,]+$/.test(t)) continue; out.push([`without  ${t}`, L.toSpliced(i, 1).join('\n')]);
       const m = /^(\s*)set\((\w+), '(\w+)', (.*)\);$/.exec(L[i]); if (m) out.push([`${m[2]}.${m[3]} = ${m[4]}  in place of set(...)`, L.with(i, `${m[1]}${m[2]}.${m[3]} = ${m[4]};`).join('\n')]);
+      const p = /^(\s*)add\(([\w.]+), (.*)\);$/.exec(L[i]); if (p) out.push([`${p[2]}.push(${p[3]})  in place of add(...)`, L.with(i, `${p[1]}${p[2]}.push(${p[3]});`).join('\n')]);
     } return out;
   };
   const one = async jobs => { let w; for (let j; (j = jobs.shift());) { w ??= new Worker(new URL(import.meta.url)); j.seen = await new Promise(go => { const late = setTimeout(() => { w.terminate(); w = null; go(STOPS); }, 5000); w.once('message', v => { clearTimeout(late); go(v); }); w.postMessage(j.job); }); } w?.terminate(); };

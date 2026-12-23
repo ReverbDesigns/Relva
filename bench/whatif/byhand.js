@@ -4,10 +4,14 @@ function set(object, field, value) {
   notes.push(object, field, object[field]);
   object[field] = value;
 }
+function add(list, item) { // only the end of the list changes, so there is no need to copy it
+  notes.push(list, null, null);
+  list.push(item);
+}
 function putBack() {
   while (notes.length) {
     const was = notes.pop(), field = notes.pop(), object = notes.pop();
-    object[field] = was;
+    if (field === null) object.pop(); else object[field] = was;
   }
 }
 
@@ -31,17 +35,17 @@ function minutesLost(first) {
   }
   return sum;
 }
-function cancel(flights, f) {
+function cancel(f) {
   let lost = 0;
   const all = f.bookings;
   set(f, 'bookings', []);
   set(f, 'cancelled', true);
   for (const b of all) {
-    const g = flights.find(g => g.to === f.to && g.leaves > f.leaves && g.free > 0);
+    const g = f.to.flights.find(g => g.leaves > f.leaves && g.free > 0);
     if (g) {
       set(b, 'flight', g);
       set(g, 'free', g.free - 1);
-      set(g, 'bookings', [...g.bookings, b]);
+      add(g.bookings, b);
     } else {
       set(b, 'flight', null);
       lost += b.worth;
@@ -58,7 +62,7 @@ export const byHand = {
     return fine;
   },
   cancel(flights, number, most) {
-    const fine = cancel(flights, flights[number]) <= most;
+    const fine = cancel(flights[number]) <= most;
     putBack();
     return fine;
   },
