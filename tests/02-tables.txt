@@ -424,3 +424,34 @@ print(steps)
 //> 246656
 //> 3046656
 //> 39980
+
+=== a par for adds floats the same way on any number of processors
+table P { x: float, y: f32 = 0, gone: bool = false }
+for i in 0..100000 { new P(1.0 / float(i + 1), f32(i % 7) * 0.1) }
+fn add_up() -> float { var a = 0.5; par for p in P { a += p.x }; return a }
+print(add_up())
+var a = 100.0; var b: f32 = 1; var n = 0
+par for p in P where p.x < 0.9 { if p.y > 0.55 { continue }; a += p.x; b += p.y; a += 0.25 * p.x; n += 1 }
+print(a, b)
+par for p in P { if p.y > 0.55 { delete p }; a += p.x }
+print(a, count(p for p in P where doomed(p)))
+commit
+print(len(P))
+table Q { x: float }
+var none_at_all = 0.0
+par for q in Q { none_at_all += q.x }
+for i in 0..4096 { new Q(0.1) }
+var full = 0.0
+par for q in Q { full += q.x }
+new Q(0.1)
+par for q in Q { full += q.x }
+print(none_at_all, full)
+attempt { par for q in Q { full += q.x; q.x = 0.0 }; print(full, sum(q.x for q in Q)); reject }
+print(full, sum(q.x for q in Q))
+//> 12.590146129863395
+//> 112.05121552288144 21429.498
+//> 124.14136165274482 14285
+//> 85715
+//> 0.0 819.3000000000493
+//> 1229.000000000074 0.0
+//> 819.3000000000493 409.7000000000037

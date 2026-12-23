@@ -435,7 +435,17 @@ export class Lower {
       const T = this.tmap.get(g.table); this.usesTable(T); const n = this.loc('i32'); this.set(n, T.n); const par = s?.par, red = [], pd = new Map(), save = this.parDel;
       if (par) { for (const v of s.red) { const m = this.vmap.get(v); red.push({ id: m.l[0].id, op: '+' }); } for (const t of eff.dels.keys()) { const l = this.loc('i32'); this.set(l, I(0)); red.push({ id: l.id, op: '+' }); pd.set(this.tmap.get(t), l); } this.parDel = pd; }
       const trail = this.trail; if (trail && s && (par || (s.indep && !g.where && this.busy(s.b)))) { for (const f of eff.writes.keys()) for (const c of this.tmap.get(f.owner).f.get(f)) this.callv(this.saveAll(c), []); for (const t of eff.dels.keys()) this.callv(this.saveAll(this.tmap.get(t).dead), []); this.trail = false; }
-      this.forN(n, r => { this.vmap.set(g.v, { l: [r], own: false }); this.weakFlag(g.v); run(body); }, 'r', { indep: !!s?.indep && !this.trail, par, red }); this.parDel = save; this.trail = trail;
+      const each = r => { this.vmap.set(g.v, { l: [r], own: false }); this.weakFlag(g.v); run(body); }, sums = par ? s.red.filter(v => isFloat(v.t)).map(v => [v, this.vmap.get(v)]) : [];
+      if (sums.length) { // a sum of floats depends on the order: add up blocks of 4096 rows, and then the blocks from first to last, whoever computed them
+        const last = B('ne', 'i32', B('and', 'i32', n, I(4095)), I(0)), ids = new Set(sums.map(([, m]) => m.l[0].id));
+        this.forN(this.tmp(B('add', 'i32', B('shr', 'i32', n, I(12)), last)), b => {
+          const lo = this.tmp(B('shl', 'i32', b, I(12))), k = this.tmp(B('sub', 'i32', n, lo)), hi = this.tmp(B('add', 'i32', lo, { k: 'sel', t: 'i32', c: cmp('lt', k, I(4096)), a: k, b: I(4096) }));
+          const parts = sums.map(([v, m]) => { const t = m.l[0].t, l = this.loc(t); this.set(l, C(t, 0)); this.vmap.set(v, { ...m, l: [l] }); return l; });
+          const r = this.loc('r'), x = this.into(() => each(r)); this.emit({ s: 'for', id: r.id, t: 'r', lo, hi, body: x.r });
+          const y = this.into(() => sums.forEach(([v, m], i) => { this.set(m.l[0], B('add', m.l[0].t, m.l[0], parts[i])); this.vmap.set(v, m); })); this.emit({ s: 'blk', lb: ++this.lb, body: y.r, turn: true });
+        }, 'i32', { par, red: red.filter(r => !ids.has(r.id)), turns: [...ids] });
+      } else this.forN(n, each, 'r', { indep: !!s?.indep && !this.trail, par, red });
+      this.parDel = save; this.trail = trail;
       for (const [T2, l] of pd) { const d = G('i32', 'vg_dead'); this.gset(T2.nd, B('add', 'i32', T2.nd, l)); this.gset(d, B('add', 'i32', d, l)); }
       return;
     }
