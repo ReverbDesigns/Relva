@@ -399,7 +399,7 @@ export class Checker {
   adapt(h, t, pos) {
     if (!h.lit || h.t === t) return h;
     if (isInt(h.t) && isFloat(t)) return { ...h, v: Number(h.v), t };
-    if (h.t === FLOAT && t === F32) return { ...h, t };
+    if (isFloat(h.t) && isFloat(t)) return { ...h, t }; // written without a type, so it can still be either
     if (isInt(h.t) && isInt(t)) {
       const [lo, hi] = t === BYTE ? [0n, 255n] : t === I32 ? [-(2n ** 31n), 2n ** 31n - 1n] : [-(2n ** 63n), 2n ** 63n - 1n];
       if (h.v < lo || h.v > hi) this.err(`${h.v} does not fit in \`${tstr(t)}\``, pos);

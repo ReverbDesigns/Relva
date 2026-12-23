@@ -236,3 +236,11 @@ n *= 0.5
 //! write `t.n = i32(float(t.n) * ...)`
 //! write `float(...)`
 //! write `n = int(float(n) * ...)`
+=== a plain number is not to blame for a missing conversion
+table T { x: f32 }
+fn a(t: T) { t.x = rand() * 0.5 }
+fn b(t: T) { t.x = max(rand(), 0.01) }
+//! expected `f32`, found `float`
+//!  2 | fn a(t: T) { t.x = rand() * 0.5 }
+//!  3 | fn b(t: T) { t.x = max(rand(), 0.01) }
+//! convert it: `f32(...)`

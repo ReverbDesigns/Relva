@@ -76,7 +76,7 @@ A game that runs on two computers and only sends moves needs both to get the sam
 
 ### 7. A plain number is blamed for a missing conversion
 
-**Status:** open.
+**Status:** fixed here.
 
 **Tried:** `b.x = rand() * 0.5`, where `x` is an `f32`.
 
