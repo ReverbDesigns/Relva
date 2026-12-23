@@ -268,6 +268,16 @@ let owners = [o.name for p in Pet where let o = p.owner]
 
 Today `let` after `where` is always an error, so no program would change its meaning. `for x in xs where C { B }` means the same as `for x in xs { if C { B } }`, and the checker already knows everything about the second form, also inside a `par for`. As in an `if`, `let` would not be allowed under `or` and `not`.
 
+**Answer: yes, with one addition.** With `order by`, all rows are asked first, and only then does the first round run. So the name has to keep what was found when its row was asked, even if an earlier round changes `j.ahead` in the meantime. The same is true of `where` today: in the program below, the second round still runs, although its row has no `ahead` any more. A test should hold on to both.
+
+```
+table J { n: int, ahead: J? }
+let a = new J(1, none)
+let b = new J(2, a)
+new J(3, b)
+for j in J where j.ahead != none order by j.n desc { print(j.n, j.ahead?.n); for k in J { k.ahead = none } }   // 3 2, then 2 none
+```
+
 ### 21. What a deletion takes along can't be seen before the `commit`
 
 **Status:** open. It would add to the language, so this is only a proposal. One step can be asked today: `doomed(arm.body)`.
@@ -293,6 +303,19 @@ A `commit` starts with this work anyway, so only its first step has to become a 
 
 `doomed(arm)` should not find out by itself. It would have to search all tables again after each `delete`, and a loop that asks and deletes would pay for a `commit` in every round.
 
+**Answer: change it. The work is right, but it isn't a question.** `doomed()` would mark rows for good, so asking would change what happens later:
+
+```
+delete body
+doomed()              // the arm is marked now
+arm.body = other      // without the line above, this saves the arm. With it, the arm goes anyway
+commit
+```
+
+I ran both by hand, with a loop that deletes every arm whose body is doomed in place of `doomed()`: the arm stays without that loop and goes with it. So give it the name of something that is done. My choice is `cascade()`, which is what SQL calls it. It gives the number of rows that it marked, everything else stays as proposed, and `vg effects` should name what it can delete. A program that has a function called `cascade` would have to rename it, so the change log should say so.
+
+The guide should also say what it does not do: `arm.boss` still shows a boss who is marked, because links are only emptied at the `commit`. A look at "only what is left" has to ask `doomed(...)` for optional links too.
+
 ### 22. Counting in steps
 
 **Status:** open. It would add to the language, so this is only a proposal. Both can be done today: `for i in 0..10 where i % 2 == 0`, and `for i in 1..=5 order by i desc` for 5, 4, 3, 2, 1.
@@ -308,6 +331,18 @@ A `commit` starts with this work anyway, so only its first step has to become a 
 1. **Counting down needs no new word**, only a faster way to do it. `order by i desc` collects the numbers in a list and sorts them: 298 ms for three million rounds, where a `while` takes 20. If a loop over a range is ordered by its own variable and by nothing else, the compiler can simply count down.
 2. **Steps:** `for i in 3..100 by 7`. `by` is a word of the language already, and right after a range it is always an error today, so no program would change its meaning. A step has to be at least 1: a smaller constant is refused, and a smaller number that comes up while the program runs stops it. `order by i desc` gives the same numbers backwards. If the compiler counts the rounds and works out `i` from that, nothing can overflow at the end of the range, and `par for` works as it does now.
 3. **A range of two constants that is always empty**, like `5..1`, is surely a mistake. Refuse it, and say "to count down, write `for i in 1..=5 order by i desc`". The same advice helps after `step`, `downto`, `reversed` and `range(5, 0, -1)`, which people will bring from other languages.
+
+**Answers:**
+
+1. **Counting down without the list: yes, but only if there is no `where`,** or if nothing in the loop can change what the `where` reads. Today all numbers are asked before the first round. This prints `5 4 3 2 1 0`, and a plain count from the top would print `5 3 1`:
+
+   ```
+   var ok = [true; 6]
+   for i in 0..6 where ok[i] order by i desc { print(i); if i > 0 { ok[i - 1] = false } }
+   ```
+
+2. **`by`: yes,** as proposed. Count the rounds without a sign: from the smallest number to the largest there are more rounds than an `int` can hold. See note 35, where the end of a range already goes wrong.
+3. **Refusing an empty range: yes, for two numbers written in place, where the first is larger.** `0..0` is an honest empty range, and `0..rows` should stay possible while someone sets `let rows = 0` to try something. The advice after `step`, `downto`, `reversed` and `range` is good in any case.
 
 ### 23. `break` is refused in a loop inside a `par for`
 
@@ -485,3 +520,36 @@ print(first(p for p in red.players)!.name)                  // Bob
 ```
 
 **Proposal:** switch only where the order can't be seen: `count`, `any`, `all`, and sums of whole numbers. Everywhere else, `vg check` could point to the back-link and say that the order may differ. The guide now says which of the two looks at every row, and the airline in [`bench/whatif`](bench/whatif) uses the back-link.
+
+## Calling a program from C and C++
+
+`vg build game.vg --lib` writes a library and a header. It uses the doors that `border` in `src/lower.js` makes for JavaScript, so what may cross is still decided in one place. New: `src/emit_lib.js` and `runtime/lib.c`, and `VG_LIB` in `runtime/rt.c`.
+
+### 35. A loop up to the largest number never runs
+
+**Status:** open. It is in `src/lower.js`, where the end of a range with `..=` becomes the end plus one.
+
+**Tried:**
+
+```
+let top = 9223372036854775807
+var k = 0
+for i in top - 2..=top { k += 1 }
+print(k)
+```
+
+**Happened:** `0`, without a word, natively and as WebAssembly, and with `--checked` too. The end plus one wraps around to the smallest number.
+
+**Expected:** `3`.
+
+**Idea:** the rounds counted without a sign, as `by` will need them (note 22).
+
+### 36. The reasons for leaving a function out all speak of JavaScript
+
+**Status:** open. It is in `doors` in `src/check.js`. For now `bin/vg.js` rewrites the sentences for C, which breaks as soon as one of them changes.
+
+**Tried:** `vg build` with `--lib` for a program with `pub fn f(mut n: int)`.
+
+**Happened:** "it changes `n` for its caller, and JavaScript has no variable that Verdigris could change". C does have such variables. A pointer could do it one day.
+
+**Proposal:** let `leftOut` carry a short word for the cause as well, such as `mut`, `draws`, `types` or `then`, next to the sentence for JavaScript. `then` is no trouble in C, so that one could be allowed there.
