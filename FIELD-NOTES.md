@@ -182,7 +182,7 @@ A game that runs on two computers and only sends moves needs both to get the sam
 
 ### 17. A `match` can't stand on one line
 
-**Status:** open.
+**Status:** fixed here.
 
 **Tried:** `match n { 1 => "one", 2 => "two", _ => "many" }`
 

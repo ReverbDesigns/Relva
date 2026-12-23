@@ -377,7 +377,7 @@ class Parser {
           if (this.at('{')) a.body = this.block();
           else { const s = this.stmtNoEnd(); a.body = [s]; }
           arms.push(a); while (this.eat(',') || this.eat(';'));
-          if (!this.at('}') && !this.p.nl) this.fail('start each `match` arm on a new line');
+          if (!this.at('}') && !this.p.nl && ![',', ';'].includes(this.t[this.i - 1].k)) this.fail('put a `,` or a new line between the arms of a `match`');
         }
         this.depth = d; return { k: 'Match', e, arms, pos };
       }

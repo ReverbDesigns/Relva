@@ -470,3 +470,23 @@ print(~n & 3, n | 1 | 2)
 //> called 3
 //> a && b || c # d /* e */ n++ 10
 //> 1 11
+
+=== match on one line
+enum Shape { Circle(r: int), Box(w: int, h: int), Dot }
+table Row { n: int }
+fn word(n: int) -> text = match n { 1 => "one", 2 | 3 => "two or three", x if x < 0 => "below", _ => "many" }
+fn area(s: Shape) -> int = match s { Circle(r) => 3 * r * r, Box(w, h) => w * h, Dot => 0 }
+fn sign(n: int) -> int { match n { 0 => return 0; x if x < 0 => return -1; _ => return 1 } }
+print([word(n) for n in -1..5], [area(s) for s in [Circle(2), Box(3, 4), Dot]], [sign(n) for n in -1..2])
+var hits = 0
+for n in 0..6 { match n % 3 { 0 => hits += 1, 1 => { hits += 10 }, _ => { } } }
+match hits { 22 => print("yes"), _ => print("no"), }
+print(match first(Row) { none => "empty", some(r) => "row {r.n}" })
+match hits {
+  1 => print("one"),
+  22 => print("again"); _ => { }
+}
+//> ["below", "many", "one", "two or three", "two or three", "many"] [12, 12, 0] [-1, 0, 1]
+//> yes
+//> empty
+//> again
