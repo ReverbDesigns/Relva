@@ -78,7 +78,7 @@ A game that runs on two computers and only sends moves needs both to get the sam
 
 ### 7. A sum of floats in a `par for` depends on the number of cores
 
-**Status:** open.
+**Status:** fixed here. Blocks of 4,096 rows are added up on their own and then joined in order, natively and in WebAssembly. A plain `for` adds row by row, so it can still differ from a `par for` in the last digits.
 
 **Tried:** `par for p in P { total += p.x }` over 300,000 rows.
 
