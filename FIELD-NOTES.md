@@ -150,7 +150,7 @@ A game that runs on two computers and only sends moves needs both to get the sam
 
 ### 14. Only the first mistake in a function is shown
 
-**Status:** open.
+**Status:** fixed here. After a mistake the compiler goes on with the next statement. A name that the broken statement would have made is unknown from there on, and lines that only use it stay out of the list.
 
 **Tried:** a program with three unrelated mistakes, one after the other.
 
