@@ -372,7 +372,9 @@ If you find a program that compiles and then crashes, that is a bug worth report
 
 Databases have kept references valid for decades. The closest relative is [Rune](https://github.com/google/rune), an unfinished experiment from Google that declares relations between classes the way a database declares foreign keys, destroys children along with their parent, and stores each field in an array of its own. The [Flecs](https://github.com/SanderMertens/flecs) game library cleans up links on delete. [Hylo](https://github.com/hylo-lang/hylo) builds on plain values, [Vale](https://vale.dev) checks old references as a program runs, and [Dex](https://github.com/google-research/dex-lang) keeps parallel loops safe through its types.
 
-A search turned up no language that adds the rest: one sweep that repairs every link wherever it is kept, a compiler that makes you look again afterwards, undo for a whole block, and a memory layout chosen from how the program uses its data. If you know of one, please open an issue.
+Undo for a whole block isn't new either. In [Verse](https://dev.epicgames.com/documentation/fortnite/speculative-execution), the language of Epic Games for Fortnite, an expression that fails takes back what it changed, and Haskell has [transactions over memory](https://hackage.haskell.org/package/stm).
+
+A search turned up no language that puts these together with the rest: one sweep that repairs every link wherever it is kept, a compiler that makes you look again afterwards, and a memory layout chosen from how the program uses its data. If you know of one, please open an issue.
 
 ## Who made it
 
