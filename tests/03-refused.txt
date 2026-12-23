@@ -368,3 +368,42 @@ fn d(b: B) -> float = sin(b.a)
 //! `sin` needs a `float`, but this is `int`
 //! line 5:23
 //! expected `float`, found `f32`
+=== every mistake is shown, and no echo of one
+table Bead { n: int, x: f32, ahead: Bead? }
+
+fn size(b: Bead) -> int { let k = b.m; return k + 1 }
+fn guess(b: Bead) = b.q
+fn twice(a) { let c = a + "x"; return c }
+
+let a = new Bead(1, "x")
+let b = new Bead(2, 0.5)
+b.x = rand()
+print(a.n, a.ahead)
+let c = size(b) + "one"
+print(c, c + 1)
+let d = guess(b)
+print(d)
+for k in Beed { print(k) }
+for k in Beed { print(k) }
+if b.n > 0.5 { print(nothing) } else { print(nobody); b.n = "two" }
+var e = 5
+e = e + 0.5
+e += 1
+commit
+print(b.n)
+print(twice(3), twice(4))
+//! `Bead` has no field `m`
+//! `Bead` has no field `q`
+//! line 7:21
+//! line 9:7
+//! line 11:17
+//! there is nothing called `Beed`
+//! I can't compare `int` with `float`
+//! line 19:7
+//! `b` may have been deleted by a `commit`
+//! I can't use `+` between `int` and `text` (while using `twice` with `int`)
+//0 line 10
+//0 line 12
+//0 line 14
+//0 line 16
+//0 line 20

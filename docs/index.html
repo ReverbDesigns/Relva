@@ -732,7 +732,7 @@ function lineCol(src, pos) {
   return { line: l, col: pos - s + 1 };
 }
 function formatError(src, e, file = '') {
-  if (e.pos === undefined) return `error: ${e.message}`;
+  if (e.pos === undefined) return `error: ${e.message}${e.hint ? `\n   = try: ${e.hint}` : ''}`;
   if (e.file) { src = e.file.text; file = e.file.name; }
   const { line, col } = lineCol(src, e.pos), text = src.split('\n')[line - 1] || '', g = String(line);
   return `error: ${e.message}\n ${' '.repeat(g.length)}--> ${file ? file + ':' : 'line '}${line}:${col}\n ${g} | ${text}\n ${' '.repeat(g.length)} | ${' '.repeat(Math.max(0, col - 1))}^` +
@@ -876,7 +876,19 @@ class Checker {
     this.notes = [];
   }
   err(msg, pos, hint) { throw new VgError(msg, pos, hint); }
-  guard(f) { const { fx, mod } = this; try { return f(); } catch (e) { if (!(e instanceof VgError)) throw e; this.errors.push(e); this.fx = fx; this.mod = mod; return null; } }
+  guard(f) { const { fx, mod } = this; try { return f(); } catch (e) { this.keep(e); this.fx = fx; this.mod = mod; return null; } }
+  // An echo of a mistake that was reported already is thrown like any other, and not shown. So is a name that doesn't exist, from its second use on.
+  echo() { throw Object.assign(new VgError('', 0), { silent: true }); }
+  keep(e) { if (!(e instanceof VgError)) throw e; if (this.errors.some(x => x.message === e.message && (x.pos === e.pos || e.message.startsWith('there is no')))) e.silent = true; this.errors.push(e); }
+  // After a mistake, goes on with the next statement. What the broken one would have made is unknown from here on, and nothing is said about where the program goes.
+  recover(s, f) {
+    const { fx, mod } = this, scopes = fx.scopes.length, loops = fx.loops.length, was = this.save();
+    try { f(); } catch (e) {
+      const d = fx.inst.decl; if (e instanceof VgError && !e.silent && d.params.some(p => !p.type)) e.message += ` (while using \`${d.name}\` with ${fx.inst.params.map(p => '`' + tstr(p.t) + '`').join(', ')})`;
+      this.keep(e); this.fx = fx; this.mod = mod; fx.scopes.length = scopes; fx.loops.length = loops; this.load(was); fx.dead = fx.warned = fx.failed = true;
+      if (s.k === 'Let') this.declare(s.name, INT, s.pos, true).lost = true; if (s.k === 'Assign' && s.place.k === 'Name') this.fx.weak.delete(this.seek(s.place.n));
+    }
+  }
   // Every file has its own names. A name means whatever it means in the file that is being checked.
   get types() { return this.mod.types; }
   get variants() { return this.mod.variants; }
@@ -943,8 +955,17 @@ class Checker {
     else this.guard(() => { this.main = this.instance({ k: 'Fn', name: 'main', params: [], ret: null, body: top, pos: 0, top: true, mod: this.mod }, [], 0); });
     this.frame = [...this.insts.values()].find(i => i.decl === own('frame'));
     if (this.frame && (this.frame.params.length !== 1 || this.frame.params[0].t !== FLOAT)) this.guard(() => this.err('`frame` should look like `fn frame(t: float)`', this.frame.decl.pos));
-    if (!this.errors.length) { this.effects(); this.contracts(); }
+    this.exports = []; this.leftOut = []; if (!this.errors.length) { this.effects(); this.contracts(); } if (this.forJs && !this.errors.length) this.guard(() => this.doors());
     return this;
+  }
+
+  // what JavaScript may call: the main file's functions marked `pub`, except those that need something JavaScript doesn't have
+  doors() {
+    const all = this.ast.items.filter(d => d.k === 'Fn' && d.pub); if (!all.length) this.err('nothing in this file is marked `pub`, so JavaScript would have nothing to call', undefined, 'write `pub fn` instead of `fn` for every function that JavaScript may call');
+    for (const d of all) {
+      const inst = [...this.insts.values()].find(i => i.decl === d), mut = d.params.find(p => p.mut), why = d.params.some(p => !p.type) ? 'its parameters have no types' : mut ? `it changes \`${mut.name}\` for its caller, and JavaScript has no variable that Verdigris could change` : inst?.eff.draws ? 'it draws, and JavaScript has no screen that belongs to Verdigris. Let it return what should be drawn' : d.name === 'then' ? 'JavaScript would take the whole program for a promise. Give it another name' : null;
+      if (why) this.leftOut.push([d.name, why]); else if (inst) this.exports.push(inst);
+    }
   }
 
   // ---- declarations
@@ -1018,12 +1039,12 @@ class Checker {
         if (say) inst.infer = true;
         const want = inst.ret && inst.ret !== UNIT ? inst.ret : null;
         const b = this.block(d.body, want, !!want);
-        if (!inst.ret) inst.ret = UNIT;
+        if (!inst.ret) { inst.ret = UNIT; inst.bad = this.fx.failed; }
         if (want && !b.dead && (!b.val || b.t === UNIT)) this.err(`\`${d.name}\` promises \`${tstr(want)}\` but can reach the end without returning one`, d.pos);
         if (!b.dead) this.mutsStrong(d.pos);
         inst.body = b;
       }
-    } catch (e) { this.leave(); if (!inst.ret) inst.ret = UNIT; inst.bad = true; throw e; }
+    } catch (e) { this.leave(); if (!inst.ret) { inst.ret = UNIT; inst.bad = true; } throw e; }
     this.leave(); return inst;
   }
   givesValue(x) { return Array.isArray(x) ? x.some(y => this.givesValue(y)) : !!x && typeof x === 'object' && ((x.k === 'Return' && !!x.e) || Object.keys(x).some(k => k !== 'pos' && this.givesValue(x[k]))); }
@@ -1035,7 +1056,8 @@ class Checker {
     if (name !== '_') this.fx.scopes[this.fx.scopes.length - 1].set(name, v); else { v.name = 'unused'; this.fx.scopes[this.fx.scopes.length - 1].set('_' + v.id, v); }
     return v;
   }
-  find(n) { const s = this.fx.scopes; for (let i = s.length - 1; i >= 0; i--) { const v = s[i].get(n); if (v) return v; } return null; }
+  seek(n) { const s = this.fx.scopes; for (let i = s.length - 1; i >= 0; i--) { const v = s[i].get(n); if (v) return v; } return null; }
+  find(n) { const v = this.seek(n); return v?.lost ? this.echo() : v; }
   scoped(f) { this.fx.scopes.push(new Map()); const r = f(); this.fx.scopes.pop(); return r; }
   save() { return { weak: new Set(this.fx.weak), dead: this.fx.dead }; }
   load(s) { this.fx.weak = new Set(s.weak); this.fx.dead = s.dead; }
@@ -1066,13 +1088,13 @@ class Checker {
   block(ss, want, needVal) {
     return this.scoped(() => {
       const out = []; let val = null, t = UNIT;
-      ss.forEach((s, i) => {
+      ss.forEach((s, i) => this.recover(s, () => {
         if (this.fx.dead && !this.fx.warned) { this.fx.warned = true; this.err('this line can never run', s.pos); }
         const full = e => !!e.els && (e.els.length !== 1 || e.els[0].k !== 'ExprS' || e.els[0].e.k !== 'If' || full(e.els[0].e));
         if (i === ss.length - 1 && needVal && s.k === 'ExprS' && (s.e.k !== 'If' || full(s.e))) {
           this.fx.okCall = s.e; val = this.ex(s.e, want || undefined); if (want) val = this.fit(val, want, s.e.pos); t = val.t; if (t === NEVER) this.fx.dead = true;
         } else out.push(this.stmt(s));
-      });
+      }));
       const dead = this.fx.dead; if (dead) t = NEVER;
       return { blk: 1, ss: out, val, t, dead };
     });
@@ -1623,7 +1645,7 @@ class Checker {
     let inst;
     try { inst = this.instance(d, ts, e.pos); }
     catch (er) { if (d.params.every(p => p.type) || !(er instanceof VgError)) throw er; er.message += ` (while using \`${d.name}\` with ${ts.map(t => '`' + tstr(t) + '`').join(', ')})`; throw er; }
-    if (inst.bad) throw Object.assign(new VgError('', 0), { silent: true });
+    if (inst.bad) this.echo();
     const h = { h: 'Call', fn: inst, args: out, t: inst.ret, pos: e.pos };
     if (inst.commits) {
       if (!ok) this.err(`\`${d.name}\` commits, so it needs a line of its own`, e.pos, `\`let x = ${d.name}(...)\` first, then use \`x\``);
@@ -1963,15 +1985,15 @@ class Lower {
   }
   run() {
     const ck = this.ck; this.mortal = ck.mortal;
-    this.plan = planLayout(ck, [ck.main, ck.frame].filter(Boolean)); this.stores = []; this.tables = ck.tables.map(t => this.table(t)); this.tmap = new Map(this.tables.map(t => [t.d, t]));
+    this.plan = planLayout(ck, [ck.main, ck.frame, ...ck.exports].filter(Boolean)); this.stores = []; this.tables = ck.tables.map(t => this.table(t)); this.tmap = new Map(this.tables.map(t => [t.d, t]));
     if (this.mortal.size) this.global('vg_dead', 'i32');
-    this.main = this.need(ck.main); this.frame = ck.frame ? this.need(ck.frame) : null;
+    this.main = this.need(ck.main); this.frame = ck.frame ? this.need(ck.frame) : null; const js = ck.exports.length ? this.border(ck.exports) : null;
     while (this.todo.length) this.todo.shift()();
     for (const t of this.tables) if (t.usedNew || t.used) this.tableFns(t);
     while (this.todo.length) this.todo.shift()();
     if (this.usesCommit) { this.genCommit(); while (this.todo.length) this.todo.shift()(); }
     if (this.leaks) { this.genFini(); while (this.todo.length) this.todo.shift()(); }
-    return { funcs: [...this.funcs.values()], globals: [...this.globals.values()], cols: this.cols, stores: this.stores, texts: [...this.texts.keys()], main: this.main, frame: this.frame, tables: this.tables };
+    return { funcs: [...this.funcs.values()], globals: [...this.globals.values()], cols: this.cols, stores: this.stores, texts: [...this.texts.keys()], main: this.main, frame: this.frame, tables: this.tables, js };
   }
   line(pos) { if (pos === undefined) return 0; const i = fileAt(this.files, pos), f = this.files[i]; return i << 24 | lineCol(f.text, pos - f.base).line; } // the top byte says which file
   global(id, t, init = 0) { if (!this.globals.has(id)) this.globals.set(id, { id, t, init }); return G(t, id); }
@@ -2095,6 +2117,43 @@ class Lower {
       }, 'i32'); this.st('i32', p, 0, j);
     });
     throw new Error(kind);
+  }
+
+  // ---- the border to JavaScript: a door for every function it may call, and one for every field of the rows it can hold.
+  // Machine values go through; glue.js turns them into JavaScript values with the help of `types`. A `done` door frees a result after it was copied.
+  border(insts) {
+    const types = [], ids = new Map(), rows = [], rid = new Map(), doors = [], raw = l => l.kind === 'link' ? -1 : l.mt === 'i64' ? 0n : 0, mts = t => this.ty.leaves(t).map(l => l.mt);
+    const done = (name, t) => this.heap(t) ? this.func(name + '$done', mts(t), [], ls => this.drop(t, ls)) : null;
+    const type = t => {
+      if (ids.has(t)) return ids.get(t); const i = types.length, lv = this.ty.leaves(t); ids.set(t, i); types.push(null);
+      types[i] = t.k === 'link' ? ['row', table(t)] : t.k === 'opt' ? ['opt', type(t.of), lv.map(raw)] : t.k === 'list' ? (y => ['list', type(t.of), y.stride, y.off, y.lv.map(l => l.w)])(this.layout(t.of))
+        : t.k === 'struct' ? ['struct', t.d.name, t.d.fields.map((f, j) => [f.name, type(f.t), t.off[j], this.ty.leaves(f.t).length])]
+        : t.k === 'enum' ? ['enum', t.d.name, t.d.variants.map((v, k) => [v.name, v.fields.map((f, j) => [f.name, type(f.t), t.slots[k][j]])]), lv.map(raw)] : [t.k];
+      return i;
+    };
+    const table = link => {
+      const d = link.table; if (rid.has(d)) return rid.get(d); const T = this.tmap.get(d), i = rows.length, open = !!d.ast.pub, x = { name: d.name, kind: T.mortal ? this.rootKind(this.ty.leaves(link)[0]) : 0, fields: [], hidden: open ? [] : d.fields.map(f => f.name) };
+      this.usesTable(T); rid.set(d, i); rows.push(x); if (open) for (const f of d.fields) {
+        const name = `js.${d.sym}.${f.name}`; if (!f.back) { x.fields.push([f.name, this.func(name, ['r'], mts(f.t), ([r]) => this.ret(T.f.get(f).map(c => this.tmp(CO(c, r))))), type(f.t), null]); continue; }
+        const R = this.tmap.get(f.link.owner), el = this.ty.link(R.d), all = this.ty.list(el), next = R.lk.get(f).next; this.usesTable(R);
+        x.fields.push([f.name, this.func(name, ['r'], ['p'], ([r]) => {
+          const p = this.loc('p'), x = this.loc('r'); this.set(p, NULL); this.set(x, CO(T.f.get(f).head, r)); this.blk(end => this.loop(top => {
+            this.brif(cmp('eq', x, NIL), end); const n = this.tmp(LEN(p)); this.iff({ k: 'full', t: 'i32', p, n }, () => this.set(p, this.call('rt_list_grow', 'p', [p, J(this.layout(el).stride), B('add', 'i64', B('mul', 'i64', this.ext(n), J(2)), J(1))])));
+            this.storeAt(el, this.tmp(this.elem(p, n, el)), [x]); this.st('i32', p, 0, B('add', 'i32', n, I(1))); this.set(x, CO(next, x)); this.br(top);
+          })); this.ret([p]);
+        }), type(all), done(name, all)]);
+      }
+      return i;
+    };
+    for (const i of insts) {
+      const f = this.need(i), name = `js$${i.name}`, some = i.ret.k !== 'unit' && i.ret.k !== 'never';
+      this.func(name, i.params.flatMap(p => mts(p.t)), some ? mts(i.ret) : [], a => {
+        const rets = some ? mts(i.ret).map(t => this.loc(t)) : []; this.emit({ s: 'call', f, args: a, rets: rets.map(r => r.id) }); let k = 0;
+        for (const p of i.params) { const n = mts(p.t).length; if (this.heap(p.t) && !this.passOwned(i, p.t)) this.drop(p.t, a.slice(k, k + n)); k += n; } if (some) this.ret(rets); // what JavaScript passed belongs to nobody any more
+      });
+      doors.push({ name: i.name, door: name, params: i.params.map(p => [p.name, type(p.t)]), ret: some ? type(i.ret) : null, done: some ? done(name, i.ret) : null, commits: !!i.commits });
+    }
+    return { types, rows, doors, exports: [...doors.flatMap(d => [d.door, d.done]), ...rows.flatMap(t => t.fields.flatMap(f => [f[1], f[3]]))].filter(Boolean) };
   }
 
   // ---- functions
@@ -3058,7 +3117,65 @@ const F = { add: 0x92, sub: 0x93, mul: 0x94, div: 0x95, eq: 0x5b, ne: 0x5c, lt: 
 const OPS = { i32: I, r: I, p: I, i64: Lg, f32: F, f64: D };
 const LOAD = { u8: [0x2d, 0], i32: [0x28, 2], r: [0x28, 2], p: [0x28, 2], i64: [0x29, 3], f32: [0x2a, 2], f64: [0x2b, 3] }, STORE = { u8: [0x3a, 0], i32: [0x36, 2], r: [0x36, 2], p: [0x36, 2], i64: [0x37, 3], f32: [0x38, 2], f64: [0x39, 3] };
 
+// A browser first makes simple code for a function, and swaps in fast code at a later call, never in the middle of one. A loop in code that is entered only once,
+// such as the main program, would stay slow for good. So each of those loops moves into a function of its own, which is called for 1 round, then for 2, 4, 8, ...
+const L = (t, id) => ({ k: 'l', t, id }), C = (t, v) => ({ k: 'c', t, v }), B = (t, op, a, b) => ({ k: 'b', t, op, a, b }), sel = (c, a, b) => ({ k: 'sel', t: a.t, c, a, b }), none = a => ({ k: 'u', t: 'i32', op: 'eqz', a });
+const set = (v, e) => ({ s: 'set', id: v.id, e }), when = (c, ...a) => ({ s: 'if', c, a, b: [] }), br = lb => ({ s: 'br', lb }), ret = es => ({ s: 'ret', es });
+const each = (v, f) => { if (Array.isArray(v)) v.forEach(z => each(z, f)); else if (v && (v.k || v.s)) { f(v); for (const k in v) each(v[k], f); } }; // all steps and values in v
+const madeBy = s => s.s === 'set' || s.s === 'lane' || s.s === 'for' ? [s.id] : s.s === 'call' ? s.rets : [];
+function enterAgain(prog) {
+  const callers = new Map(prog.funcs.map(f => [f.name, new Set()])), often = new Set([prog.frame, ...(prog.js?.exports || [])]); // JavaScript calls its functions again and again
+  const sites = (ss, f, loop) => { for (const s of ss) { if (s.s === 'call' && callers.has(s.f)) { callers.get(s.f).add(f); if (loop) often.add(s.f); } if (s.s === 'if') { sites(s.a, f, loop); sites(s.b, f, loop); } else if (s.body) sites(s.body, f, loop || s.s !== 'blk'); } };
+  for (const f of prog.funcs) sites(f.body, f.name, false);
+  const climb = (n, seen) => { for (const c of callers.get(n)) if (!seen.has(c)) { seen.add(c); climb(c, seen); } return seen; }, above = new Map(prog.funcs.map(f => [f.name, climb(f.name, new Set())])), again = n => above.get(n).has(n);
+  prog.recursive = prog.funcs.some(f => again(f.name));
+  for (const f of prog.funcs.filter(f => f.user && ![f.name, ...above.get(f.name)].some(n => often.has(n) || again(n)))) {
+    const count = v => { const m = new Map(), add = id => m.set(id, (m.get(id) || 0) + 1); each(v, z => { if (z.k === 'l') add(z.id); else { madeBy(z).forEach(add); if (z.s === 'lane') add(z.of); } }); return m; };
+    const total = count(f.body), made = [], local = t => L(t, f.locals.push(t) - 1), mine = id => L(f.locals[id], id);
+    const walk = ss => ss.map(s => s.s === 'if' ? { ...s, a: walk(s.a), b: walk(s.b) } : s.s === 'blk' ? { ...s, body: walk(s.body) } : s.s === 'loop' || s.s === 'for' ? move(s) : s);
+    const move = s => {
+      const ranged = s.s === 'for', here = count(s.body), sets = new Set(), labels = new Set([s.lb]); let returns = false;
+      each(s.body, z => { madeBy(z).forEach(id => sets.add(id)); if (z.s === 'blk' || z.s === 'loop') labels.add(z.lb); if (z.s === 'ret') returns = true; });
+      if (ranged && (total.get(s.id) > (here.get(s.id) || 0) + 1 || sets.has(s.id) || !(s.hi.k === 'c' || (s.hi.k === 'l' && !sets.has(s.hi.id))))) return s;
+      // the function gets every value that is used outside the loop too, or kept from one round to the next, and gives back those that can change, then a number that says why it ended
+      const kept = readFirst(s.body), ins = [...here.keys()].filter(id => id !== s.id && (total.get(id) > here.get(id) || kept.has(id))), result = returns ? f.rets.map(local) : [], outs = [...ins.filter(id => sets.has(id)), ...result.map(r => r.id)], ways = [];
+      const g = { name: `${f.name}$${made.length + 1}`, user: true, rets: [...outs.map(id => f.locals[id]), 'i32'] }, end = n => ret([...outs.map(mine), C('i32', n)]), leave = lb => end((ways.includes(lb) ? ways.indexOf(lb) : ways.push(lb) - 1) + 2);
+      const inside = ss => ss.flatMap(z => z.s === 'br' && !labels.has(z.lb) ? [leave(z.lb)] : z.s === 'brif' && !labels.has(z.lb) ? [when(z.c, leave(z.lb))] : z.s === 'ret' ? [...z.es.map((e, i) => set(result[i], e)), leave('ret')] : z.s === 'if' ? [{ ...z, a: inside(z.a), b: inside(z.b) }] : z.body ? [{ ...z, body: inside(z.body) }] : [z]);
+      const body = inside(s.body), t = ranged ? s.t : 'i32', [size, at, to] = [local(t), local(t), local(t)], why = local('i32'), go = g.name + 'go', over = g.name + 'over', top = g.name + 'top';
+      g.params = [...ins, ...(ranged ? [at.id, to.id] : [size.id])]; g.locals = f.locals.map((t, i) => here.has(i) || i === s.id || g.params.includes(i) || outs.includes(i) ? t : null);
+      g.body = ranged ? [{ ...s, lo: at, hi: to, body }, end(0)] : [{ s: 'loop', lb: top, body: [when(none(size), end(1)), set(size, B(t, 'sub', size, C(t, 1))), { s: 'blk', lb: s.lb, body: [...body, end(0)] }, br(top)] }]; // 0: all done, 1: more to do
+      made.push(g);
+      const call = { s: 'call', f: g.name, args: g.params.map(mine), rets: [...outs, why.id] }, jumps = ways.map((lb, i) => when(B('i32', 'eq', why, C('i32', i + 2)), lb === 'ret' ? ret(result) : br(lb)));
+      const grow = [set(size, sel(B('i32', 'lt', size, C(t, 2 ** 28)), B(t, 'add', size, size), size)), br(go)], start = set(size, C(t, s.step || 1));
+      return { s: 'blk', lb: over, body: ranged
+        ? [set(at, s.lo), start, { s: 'loop', lb: go, body: [when(B('i32', 'ge', at, s.hi), br(over)), set(to, sel(B('i32', 'lt', size, B(t, 'sub', s.hi, at)), B(t, 'add', at, size), s.hi)), call, set(at, to), ...jumps, ...grow] }]
+        : [start, { s: 'loop', lb: go, body: [call, when(none(why), br(over)), ...jumps, ...grow] }] };
+    };
+    f.body = walk(f.body); prog.funcs.push(...made); const left = count(f.body); f.locals = f.locals.map((t, i) => left.has(i) || f.params.includes(i) ? t : null);
+  }
+}
+// the locals that a round of a loop may read before it has set them itself
+function readFirst(body) {
+  const first = new Set(), jumped = new Map(), both = (a, b) => !a ? b : !b ? a : new Set([...a].filter(x => b.has(x)));
+  const read = (v, has) => { if (Array.isArray(v)) v.forEach(z => read(z, has)); else if (v?.k === 'l') { if (!has.has(v.id)) first.add(v.id); } else if (v?.k) for (const k in v) read(v[k], has); };
+  // `has`: what is surely set at this point, or null where the program never gets to
+  const go = (ss, has) => { for (const s of ss) {
+    if (!has) return null;
+    if (s.s === 'if') { read(s.c, has); has = both(go(s.a, new Set(has)), go(s.b, new Set(has))); }
+    else if (s.s === 'blk') has = both(go(s.body, has), jumped.get(s.lb));
+    else if (s.s === 'loop') has = go(s.body, has);
+    else if (s.s === 'for') { read([s.lo, s.hi], has); go(s.body, new Set([...has, s.id])); }
+    else {
+      if (s.s === 'lane') read(L('r', s.of), has); for (const k in s) read(s[k], has); madeBy(s).forEach(id => has.add(id));
+      if (s.s === 'br' || s.s === 'brif') jumped.set(s.lb, jumped.has(s.lb) ? both(jumped.get(s.lb), has) : new Set(has));
+      if (s.s === 'br' || s.s === 'ret' || s.s === 'unreachable') has = null;
+    }
+  } return has; };
+  go(body, new Set()); return first;
+}
+
 function emitWasm(prog) {
+  enterAgain(prog);
   const enc = new TextEncoder(), types = [], tkey = new Map(), imports = [], fidx = new Map(), gidx = new Map(), globals = [];
   const u = (a, v) => { do { let b = v & 0x7f; v >>>= 7; if (v) b |= 0x80; a.push(b); } while (v); }, si = (a, v) => { let more = true; while (more) { let b = v & 0x7f; v >>= 7; if ((v === 0 && !(b & 0x40)) || (v === -1 && (b & 0x40))) more = false; else b |= 0x80; a.push(b); } };
   const sl = (a, v) => { let more = true; while (more) { let b = Number(v & 0x7fn); v >>= 7n; if ((v === 0n && !(b & 0x40)) || (v === -1n && (b & 0x40))) more = false; else b |= 0x80; a.push(b); } };
@@ -3155,10 +3272,10 @@ function emitWasm(prog) {
   sec(2, b => { u(b, imports.length + 2); for (const [n, t] of imports) { name(b, n.startsWith('m_') ? 'math' : 'rt'); name(b, n); b.push(0); u(b, t); } name(b, 'rt'); name(b, 'memory'); b.push(2, 0, 1); name(b, 'env'); name(b, 'db'); b.push(3, 0x7f, 0); });
   sec(3, b => { u(b, prog.funcs.length); prog.funcs.forEach(f => u(b, f.ti)); });
   sec(6, b => { u(b, globals.length); globals.forEach(t => { b.push(t, 1); if (t === 0x7e) b.push(0x42, 0); else b.push(0x41, 0); b.push(0x0b); }); });
-  sec(7, b => { const e = [['main', prog.main]]; if (prog.frame) e.push(['frame', prog.frame]); if (local.has('vg_fini')) e.push(['fini', 'vg_fini']); u(b, e.length); for (const [n, f] of e) { name(b, n); b.push(0); u(b, fidx.get(f)); } });
+  sec(7, b => { const e = [['main', prog.main]]; if (prog.frame) e.push(['frame', prog.frame]); if (local.has('vg_fini')) e.push(['fini', 'vg_fini']); for (const n of prog.js?.exports || []) e.push([n, n]); u(b, e.length); for (const [n, f] of e) { name(b, n); b.push(0); u(b, fidx.get(f)); } });
   const total = [], body = []; u(body, codes.length); for (const [h, a] of codes) { u(body, h.length + a.length); for (const z of h) body.push(z); for (const z of a) body.push(z); } out.push(10); u(out, body.length);
   const bytes = new Uint8Array(out.length + body.length); bytes.set(out); bytes.set(body, out.length); void total;
-  return { bytes, data: new Uint8Array(data) };
+  return { bytes, data: new Uint8Array(data), recursive: prog.recursive };
 }
 
 return { RTSIG, emitWasm };
@@ -3179,7 +3296,7 @@ function describeLayout(prog) {
   return [...out].map(([table, groups]) => ({ table, groups }));
 }
 // `load` finds the text of a file that a program uses: it gets the path, seen from the main file, and returns null if there is none
-function check(src, { name = 'main.vg', load = null } = {}) {
+function check(src, { name = 'main.vg', load = null, js = false } = {}) {
   const files = [{ name, path: name.split(/[\\/]/).pop(), text: src, base: 0 }], home = name.slice(0, name.length - files[0].path.length);
   const place = e => { const i = fileAt(files, e.pos ?? 0); return i ? Object.assign(e, { pos: e.pos - files[i].base, file: { name: files[i].name, text: files[i].text } }) : e; };
   try {
@@ -3187,7 +3304,7 @@ function check(src, { name = 'main.vg', load = null } = {}) {
       const f = files[i]; f.ast = parse(f.text, f.base);
       for (const u of f.ast.items) if (u.k === 'Use') u.from = open(f, u);
     }
-    const ck = new Checker(files).run(); return { ok: !ck.errors.length, errors: ck.errors.filter(e => !e.silent).map(place), ck, files };
+    const ck = new Checker(files); ck.forJs = js; ck.run(); return { ok: !ck.errors.length, errors: ck.errors.filter(e => !e.silent).sort((a, b) => a.pos - b.pos).map(place), ck, files };
   } catch (e) { if (!(e instanceof VgError)) throw e; return { ok: false, errors: [place(e)], files }; }
   function open(f, u) {
     const bad = (m, h) => { throw new VgError(m, u.pathPos, h); };
@@ -3201,8 +3318,9 @@ function check(src, { name = 'main.vg', load = null } = {}) {
     const last = files[files.length - 1], x = { name: home + path, path, text, base: last.base + last.text.length + 1 }; files.push(x); return x;
   }
 }
-function compile(src, { target = 'wasm', checked = false, leaks = false, runtime, name, load, sweeps } = {}) {
-  const r = check(src, { name, load }); if (!r.ok) return r;
+// `js` keeps the functions that JavaScript may call, and describes them in `prog.js` for emit_js.js
+function compile(src, { target = 'wasm', checked = false, leaks = false, runtime, name, load, sweeps, js } = {}) {
+  const r = check(src, { name, load, js }); if (!r.ok) return r;
   const prog = lower(r.ck, r.files, { ptr: target === 'c' ? 8 : 4, checked, leaks, sweeps });
   return { ...r, prog, ...(target === 'c' ? { c: emitC(prog, { runtime, files: r.files.map(f => f.name) }) } : emitWasm(prog)) };
 }

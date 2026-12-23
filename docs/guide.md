@@ -291,6 +291,8 @@ This is an argument, not a mathematical proof. You also have to trust the compil
 
 An index outside a list, division by zero, `!` on nothing, two rows with one key, running out of memory, and runaway recursion. The program prints what it had printed so far, says what went wrong, and on which line of which file, and ends with exit code 101.
 
+Calls inside each other need room. A native program and `vg run --wasm` have enough for some hundred thousand, a browser for some thousand.
+
 Whole numbers wrap around when they get too large, unless you compile with `--checked`. That matches Rust's release and debug builds.
 
 Not caught: rows you no longer need but never delete. They stay, as in a database.
@@ -317,7 +319,7 @@ What you get for it: links half the size of a pointer, no counting or checking w
 | `src/emit_c.js`, `src/emit_wasm.js` | simple steps to C or WebAssembly |
 | `runtime/rt.c` | memory, text, numbers, sorting, drawing; `build-runtime.sh` makes the WebAssembly version with clang |
 | `web/` | the playground and the pictures; `node web/build.mjs` writes `docs/index.html` |
-| `src/host.js`, `src/disk.js` | running WebAssembly, and its access to real files |
+| `src/host.js`, `src/run.js`, `src/disk.js` | running WebAssembly, in Node with a large stack and real files |
 | `bin/vg.js` | `run`, `build`, `check`, `effects`, `c`, with `--wasm`, `--checked` and `-o` |
 
-Tests: `node tests/run.mjs` runs every program in `tests/*.txt` as WebAssembly, with overflow checks, as native code, and as native code under memory detectors. `node tests/disk.mjs` tries real files, full disks and links, and `node tests/cost.mjs` checks that costs follow the size of a change and not the size of the tables. `node tests/fuzz.mjs 1 1000 50` makes a thousand random programs and compares what they print with a separate model of the rules. There are four kinds, made in `tests/random`: tables with links, nested `attempt` blocks, values that are read and changed in the same statement, and loops over list positions, many of which have to stop at a bad index. Each one runs twice, the second time on a version of the runtime that overwrites freed memory and never uses it again. Every fiftieth of each kind also runs under the memory detectors.
+Tests: `node tests/run.mjs` runs every program in `tests/*.txt` as WebAssembly, with overflow checks, as native code, and as native code under memory detectors. `node tests/disk.mjs` tries the `vg` command with real files, full disks, links and deep recursion, and `node tests/cost.mjs` checks that costs follow the size of a change and not the size of the tables, and that a busy loop is as fast in the main program as in a function. `node tests/fuzz.mjs 1 1000 50` makes a thousand random programs and compares what they print with a separate model of the rules. There are four kinds, made in `tests/random`: tables with links, nested `attempt` blocks, values that are read and changed in the same statement, and loops over list positions, many of which have to stop at a bad index. Each one runs twice, the second time on a version of the runtime that overwrites freed memory and never uses it again. Every fiftieth of each kind also runs under the memory detectors.

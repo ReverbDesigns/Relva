@@ -20,7 +20,7 @@ export function check(src, { name = 'main.vg', load = null, js = false } = {}) {
       const f = files[i]; f.ast = parse(f.text, f.base);
       for (const u of f.ast.items) if (u.k === 'Use') u.from = open(f, u);
     }
-    const ck = new Checker(files); ck.forJs = js; ck.run(); return { ok: !ck.errors.length, errors: ck.errors.filter(e => !e.silent).map(place), ck, files };
+    const ck = new Checker(files); ck.forJs = js; ck.run(); return { ok: !ck.errors.length, errors: ck.errors.filter(e => !e.silent).sort((a, b) => a.pos - b.pos).map(place), ck, files };
   } catch (e) { if (!(e instanceof VgError)) throw e; return { ok: false, errors: [place(e)], files }; }
   function open(f, u) {
     const bad = (m, h) => { throw new VgError(m, u.pathPos, h); };

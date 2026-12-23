@@ -17,7 +17,65 @@ const F = { add: 0x92, sub: 0x93, mul: 0x94, div: 0x95, eq: 0x5b, ne: 0x5c, lt: 
 const OPS = { i32: I, r: I, p: I, i64: Lg, f32: F, f64: D };
 const LOAD = { u8: [0x2d, 0], i32: [0x28, 2], r: [0x28, 2], p: [0x28, 2], i64: [0x29, 3], f32: [0x2a, 2], f64: [0x2b, 3] }, STORE = { u8: [0x3a, 0], i32: [0x36, 2], r: [0x36, 2], p: [0x36, 2], i64: [0x37, 3], f32: [0x38, 2], f64: [0x39, 3] };
 
+// A browser first makes simple code for a function, and swaps in fast code at a later call, never in the middle of one. A loop in code that is entered only once,
+// such as the main program, would stay slow for good. So each of those loops moves into a function of its own, which is called for 1 round, then for 2, 4, 8, ...
+const L = (t, id) => ({ k: 'l', t, id }), C = (t, v) => ({ k: 'c', t, v }), B = (t, op, a, b) => ({ k: 'b', t, op, a, b }), sel = (c, a, b) => ({ k: 'sel', t: a.t, c, a, b }), none = a => ({ k: 'u', t: 'i32', op: 'eqz', a });
+const set = (v, e) => ({ s: 'set', id: v.id, e }), when = (c, ...a) => ({ s: 'if', c, a, b: [] }), br = lb => ({ s: 'br', lb }), ret = es => ({ s: 'ret', es });
+const each = (v, f) => { if (Array.isArray(v)) v.forEach(z => each(z, f)); else if (v && (v.k || v.s)) { f(v); for (const k in v) each(v[k], f); } }; // all steps and values in v
+const madeBy = s => s.s === 'set' || s.s === 'lane' || s.s === 'for' ? [s.id] : s.s === 'call' ? s.rets : [];
+function enterAgain(prog) {
+  const callers = new Map(prog.funcs.map(f => [f.name, new Set()])), often = new Set([prog.frame, ...(prog.js?.exports || [])]); // JavaScript calls its functions again and again
+  const sites = (ss, f, loop) => { for (const s of ss) { if (s.s === 'call' && callers.has(s.f)) { callers.get(s.f).add(f); if (loop) often.add(s.f); } if (s.s === 'if') { sites(s.a, f, loop); sites(s.b, f, loop); } else if (s.body) sites(s.body, f, loop || s.s !== 'blk'); } };
+  for (const f of prog.funcs) sites(f.body, f.name, false);
+  const climb = (n, seen) => { for (const c of callers.get(n)) if (!seen.has(c)) { seen.add(c); climb(c, seen); } return seen; }, above = new Map(prog.funcs.map(f => [f.name, climb(f.name, new Set())])), again = n => above.get(n).has(n);
+  prog.recursive = prog.funcs.some(f => again(f.name));
+  for (const f of prog.funcs.filter(f => f.user && ![f.name, ...above.get(f.name)].some(n => often.has(n) || again(n)))) {
+    const count = v => { const m = new Map(), add = id => m.set(id, (m.get(id) || 0) + 1); each(v, z => { if (z.k === 'l') add(z.id); else { madeBy(z).forEach(add); if (z.s === 'lane') add(z.of); } }); return m; };
+    const total = count(f.body), made = [], local = t => L(t, f.locals.push(t) - 1), mine = id => L(f.locals[id], id);
+    const walk = ss => ss.map(s => s.s === 'if' ? { ...s, a: walk(s.a), b: walk(s.b) } : s.s === 'blk' ? { ...s, body: walk(s.body) } : s.s === 'loop' || s.s === 'for' ? move(s) : s);
+    const move = s => {
+      const ranged = s.s === 'for', here = count(s.body), sets = new Set(), labels = new Set([s.lb]); let returns = false;
+      each(s.body, z => { madeBy(z).forEach(id => sets.add(id)); if (z.s === 'blk' || z.s === 'loop') labels.add(z.lb); if (z.s === 'ret') returns = true; });
+      if (ranged && (total.get(s.id) > (here.get(s.id) || 0) + 1 || sets.has(s.id) || !(s.hi.k === 'c' || (s.hi.k === 'l' && !sets.has(s.hi.id))))) return s;
+      // the function gets every value that is used outside the loop too, or kept from one round to the next, and gives back those that can change, then a number that says why it ended
+      const kept = readFirst(s.body), ins = [...here.keys()].filter(id => id !== s.id && (total.get(id) > here.get(id) || kept.has(id))), result = returns ? f.rets.map(local) : [], outs = [...ins.filter(id => sets.has(id)), ...result.map(r => r.id)], ways = [];
+      const g = { name: `${f.name}$${made.length + 1}`, user: true, rets: [...outs.map(id => f.locals[id]), 'i32'] }, end = n => ret([...outs.map(mine), C('i32', n)]), leave = lb => end((ways.includes(lb) ? ways.indexOf(lb) : ways.push(lb) - 1) + 2);
+      const inside = ss => ss.flatMap(z => z.s === 'br' && !labels.has(z.lb) ? [leave(z.lb)] : z.s === 'brif' && !labels.has(z.lb) ? [when(z.c, leave(z.lb))] : z.s === 'ret' ? [...z.es.map((e, i) => set(result[i], e)), leave('ret')] : z.s === 'if' ? [{ ...z, a: inside(z.a), b: inside(z.b) }] : z.body ? [{ ...z, body: inside(z.body) }] : [z]);
+      const body = inside(s.body), t = ranged ? s.t : 'i32', [size, at, to] = [local(t), local(t), local(t)], why = local('i32'), go = g.name + 'go', over = g.name + 'over', top = g.name + 'top';
+      g.params = [...ins, ...(ranged ? [at.id, to.id] : [size.id])]; g.locals = f.locals.map((t, i) => here.has(i) || i === s.id || g.params.includes(i) || outs.includes(i) ? t : null);
+      g.body = ranged ? [{ ...s, lo: at, hi: to, body }, end(0)] : [{ s: 'loop', lb: top, body: [when(none(size), end(1)), set(size, B(t, 'sub', size, C(t, 1))), { s: 'blk', lb: s.lb, body: [...body, end(0)] }, br(top)] }]; // 0: all done, 1: more to do
+      made.push(g);
+      const call = { s: 'call', f: g.name, args: g.params.map(mine), rets: [...outs, why.id] }, jumps = ways.map((lb, i) => when(B('i32', 'eq', why, C('i32', i + 2)), lb === 'ret' ? ret(result) : br(lb)));
+      const grow = [set(size, sel(B('i32', 'lt', size, C(t, 2 ** 28)), B(t, 'add', size, size), size)), br(go)], start = set(size, C(t, s.step || 1));
+      return { s: 'blk', lb: over, body: ranged
+        ? [set(at, s.lo), start, { s: 'loop', lb: go, body: [when(B('i32', 'ge', at, s.hi), br(over)), set(to, sel(B('i32', 'lt', size, B(t, 'sub', s.hi, at)), B(t, 'add', at, size), s.hi)), call, set(at, to), ...jumps, ...grow] }]
+        : [start, { s: 'loop', lb: go, body: [call, when(none(why), br(over)), ...jumps, ...grow] }] };
+    };
+    f.body = walk(f.body); prog.funcs.push(...made); const left = count(f.body); f.locals = f.locals.map((t, i) => left.has(i) || f.params.includes(i) ? t : null);
+  }
+}
+// the locals that a round of a loop may read before it has set them itself
+function readFirst(body) {
+  const first = new Set(), jumped = new Map(), both = (a, b) => !a ? b : !b ? a : new Set([...a].filter(x => b.has(x)));
+  const read = (v, has) => { if (Array.isArray(v)) v.forEach(z => read(z, has)); else if (v?.k === 'l') { if (!has.has(v.id)) first.add(v.id); } else if (v?.k) for (const k in v) read(v[k], has); };
+  // `has`: what is surely set at this point, or null where the program never gets to
+  const go = (ss, has) => { for (const s of ss) {
+    if (!has) return null;
+    if (s.s === 'if') { read(s.c, has); has = both(go(s.a, new Set(has)), go(s.b, new Set(has))); }
+    else if (s.s === 'blk') has = both(go(s.body, has), jumped.get(s.lb));
+    else if (s.s === 'loop') has = go(s.body, has);
+    else if (s.s === 'for') { read([s.lo, s.hi], has); go(s.body, new Set([...has, s.id])); }
+    else {
+      if (s.s === 'lane') read(L('r', s.of), has); for (const k in s) read(s[k], has); madeBy(s).forEach(id => has.add(id));
+      if (s.s === 'br' || s.s === 'brif') jumped.set(s.lb, jumped.has(s.lb) ? both(jumped.get(s.lb), has) : new Set(has));
+      if (s.s === 'br' || s.s === 'ret' || s.s === 'unreachable') has = null;
+    }
+  } return has; };
+  go(body, new Set()); return first;
+}
+
 export function emitWasm(prog) {
+  enterAgain(prog);
   const enc = new TextEncoder(), types = [], tkey = new Map(), imports = [], fidx = new Map(), gidx = new Map(), globals = [];
   const u = (a, v) => { do { let b = v & 0x7f; v >>>= 7; if (v) b |= 0x80; a.push(b); } while (v); }, si = (a, v) => { let more = true; while (more) { let b = v & 0x7f; v >>= 7; if ((v === 0 && !(b & 0x40)) || (v === -1 && (b & 0x40))) more = false; else b |= 0x80; a.push(b); } };
   const sl = (a, v) => { let more = true; while (more) { let b = Number(v & 0x7fn); v >>= 7n; if ((v === 0n && !(b & 0x40)) || (v === -1n && (b & 0x40))) more = false; else b |= 0x80; a.push(b); } };
@@ -117,5 +175,5 @@ export function emitWasm(prog) {
   sec(7, b => { const e = [['main', prog.main]]; if (prog.frame) e.push(['frame', prog.frame]); if (local.has('vg_fini')) e.push(['fini', 'vg_fini']); for (const n of prog.js?.exports || []) e.push([n, n]); u(b, e.length); for (const [n, f] of e) { name(b, n); b.push(0); u(b, fidx.get(f)); } });
   const total = [], body = []; u(body, codes.length); for (const [h, a] of codes) { u(body, h.length + a.length); for (const z of h) body.push(z); for (const z of a) body.push(z); } out.push(10); u(out, body.length);
   const bytes = new Uint8Array(out.length + body.length); bytes.set(out); bytes.set(body, out.length); void total;
-  return { bytes, data: new Uint8Array(data) };
+  return { bytes, data: new Uint8Array(data), recursive: prog.recursive };
 }

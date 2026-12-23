@@ -41,7 +41,19 @@ export class Checker {
     this.notes = [];
   }
   err(msg, pos, hint) { throw new VgError(msg, pos, hint); }
-  guard(f) { const { fx, mod } = this; try { return f(); } catch (e) { if (!(e instanceof VgError)) throw e; this.errors.push(e); this.fx = fx; this.mod = mod; return null; } }
+  guard(f) { const { fx, mod } = this; try { return f(); } catch (e) { this.keep(e); this.fx = fx; this.mod = mod; return null; } }
+  // An echo of a mistake that was reported already is thrown like any other, and not shown. So is a name that doesn't exist, from its second use on.
+  echo() { throw Object.assign(new VgError('', 0), { silent: true }); }
+  keep(e) { if (!(e instanceof VgError)) throw e; if (this.errors.some(x => x.message === e.message && (x.pos === e.pos || e.message.startsWith('there is no')))) e.silent = true; this.errors.push(e); }
+  // After a mistake, goes on with the next statement. What the broken one would have made is unknown from here on, and nothing is said about where the program goes.
+  recover(s, f) {
+    const { fx, mod } = this, scopes = fx.scopes.length, loops = fx.loops.length, was = this.save();
+    try { f(); } catch (e) {
+      const d = fx.inst.decl; if (e instanceof VgError && !e.silent && d.params.some(p => !p.type)) e.message += ` (while using \`${d.name}\` with ${fx.inst.params.map(p => '`' + tstr(p.t) + '`').join(', ')})`;
+      this.keep(e); this.fx = fx; this.mod = mod; fx.scopes.length = scopes; fx.loops.length = loops; this.load(was); fx.dead = fx.warned = fx.failed = true;
+      if (s.k === 'Let') this.declare(s.name, INT, s.pos, true).lost = true; if (s.k === 'Assign' && s.place.k === 'Name') this.fx.weak.delete(this.seek(s.place.n));
+    }
+  }
   // Every file has its own names. A name means whatever it means in the file that is being checked.
   get types() { return this.mod.types; }
   get variants() { return this.mod.variants; }
@@ -108,13 +120,13 @@ export class Checker {
     else this.guard(() => { this.main = this.instance({ k: 'Fn', name: 'main', params: [], ret: null, body: top, pos: 0, top: true, mod: this.mod }, [], 0); });
     this.frame = [...this.insts.values()].find(i => i.decl === own('frame'));
     if (this.frame && (this.frame.params.length !== 1 || this.frame.params[0].t !== FLOAT)) this.guard(() => this.err('`frame` should look like `fn frame(t: float)`', this.frame.decl.pos));
-    this.exports = []; this.leftOut = []; if (!this.errors.length) { this.effects(); this.contracts(); if (this.forJs) this.guard(() => this.doors()); }
+    this.exports = []; this.leftOut = []; if (!this.errors.length) { this.effects(); this.contracts(); } if (this.forJs && !this.errors.length) this.guard(() => this.doors());
     return this;
   }
 
   // what JavaScript may call: the main file's functions marked `pub`, except those that need something JavaScript doesn't have
   doors() {
-    const all = this.ast.items.filter(d => d.k === 'Fn' && d.pub); if (!all.length) this.err('nothing in this file is marked `pub`, so JavaScript would have nothing to call', undefined, 'write `pub fn` for every function that JavaScript may call');
+    const all = this.ast.items.filter(d => d.k === 'Fn' && d.pub); if (!all.length) this.err('nothing in this file is marked `pub`, so JavaScript would have nothing to call', undefined, 'write `pub fn` instead of `fn` for every function that JavaScript may call');
     for (const d of all) {
       const inst = [...this.insts.values()].find(i => i.decl === d), mut = d.params.find(p => p.mut), why = d.params.some(p => !p.type) ? 'its parameters have no types' : mut ? `it changes \`${mut.name}\` for its caller, and JavaScript has no variable that Verdigris could change` : inst?.eff.draws ? 'it draws, and JavaScript has no screen that belongs to Verdigris. Let it return what should be drawn' : d.name === 'then' ? 'JavaScript would take the whole program for a promise. Give it another name' : null;
       if (why) this.leftOut.push([d.name, why]); else if (inst) this.exports.push(inst);
@@ -192,12 +204,12 @@ export class Checker {
         if (say) inst.infer = true;
         const want = inst.ret && inst.ret !== UNIT ? inst.ret : null;
         const b = this.block(d.body, want, !!want);
-        if (!inst.ret) inst.ret = UNIT;
+        if (!inst.ret) { inst.ret = UNIT; inst.bad = this.fx.failed; }
         if (want && !b.dead && (!b.val || b.t === UNIT)) this.err(`\`${d.name}\` promises \`${tstr(want)}\` but can reach the end without returning one`, d.pos);
         if (!b.dead) this.mutsStrong(d.pos);
         inst.body = b;
       }
-    } catch (e) { this.leave(); if (!inst.ret) inst.ret = UNIT; inst.bad = true; throw e; }
+    } catch (e) { this.leave(); if (!inst.ret) { inst.ret = UNIT; inst.bad = true; } throw e; }
     this.leave(); return inst;
   }
   givesValue(x) { return Array.isArray(x) ? x.some(y => this.givesValue(y)) : !!x && typeof x === 'object' && ((x.k === 'Return' && !!x.e) || Object.keys(x).some(k => k !== 'pos' && this.givesValue(x[k]))); }
@@ -209,7 +221,8 @@ export class Checker {
     if (name !== '_') this.fx.scopes[this.fx.scopes.length - 1].set(name, v); else { v.name = 'unused'; this.fx.scopes[this.fx.scopes.length - 1].set('_' + v.id, v); }
     return v;
   }
-  find(n) { const s = this.fx.scopes; for (let i = s.length - 1; i >= 0; i--) { const v = s[i].get(n); if (v) return v; } return null; }
+  seek(n) { const s = this.fx.scopes; for (let i = s.length - 1; i >= 0; i--) { const v = s[i].get(n); if (v) return v; } return null; }
+  find(n) { const v = this.seek(n); return v?.lost ? this.echo() : v; }
   scoped(f) { this.fx.scopes.push(new Map()); const r = f(); this.fx.scopes.pop(); return r; }
   save() { return { weak: new Set(this.fx.weak), dead: this.fx.dead }; }
   load(s) { this.fx.weak = new Set(s.weak); this.fx.dead = s.dead; }
@@ -240,13 +253,13 @@ export class Checker {
   block(ss, want, needVal) {
     return this.scoped(() => {
       const out = []; let val = null, t = UNIT;
-      ss.forEach((s, i) => {
+      ss.forEach((s, i) => this.recover(s, () => {
         if (this.fx.dead && !this.fx.warned) { this.fx.warned = true; this.err('this line can never run', s.pos); }
         const full = e => !!e.els && (e.els.length !== 1 || e.els[0].k !== 'ExprS' || e.els[0].e.k !== 'If' || full(e.els[0].e));
         if (i === ss.length - 1 && needVal && s.k === 'ExprS' && (s.e.k !== 'If' || full(s.e))) {
           this.fx.okCall = s.e; val = this.ex(s.e, want || undefined); if (want) val = this.fit(val, want, s.e.pos); t = val.t; if (t === NEVER) this.fx.dead = true;
         } else out.push(this.stmt(s));
-      });
+      }));
       const dead = this.fx.dead; if (dead) t = NEVER;
       return { blk: 1, ss: out, val, t, dead };
     });
@@ -797,7 +810,7 @@ export class Checker {
     let inst;
     try { inst = this.instance(d, ts, e.pos); }
     catch (er) { if (d.params.every(p => p.type) || !(er instanceof VgError)) throw er; er.message += ` (while using \`${d.name}\` with ${ts.map(t => '`' + tstr(t) + '`').join(', ')})`; throw er; }
-    if (inst.bad) throw Object.assign(new VgError('', 0), { silent: true });
+    if (inst.bad) this.echo();
     const h = { h: 'Call', fn: inst, args: out, t: inst.ret, pos: e.pos };
     if (inst.commits) {
       if (!ok) this.err(`\`${d.name}\` commits, so it needs a line of its own`, e.pos, `\`let x = ${d.name}(...)\` first, then use \`x\``);

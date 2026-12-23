@@ -431,7 +431,7 @@ export function lineCol(src, pos) {
   return { line: l, col: pos - s + 1 };
 }
 export function formatError(src, e, file = '') {
-  if (e.pos === undefined) return `error: ${e.message}`;
+  if (e.pos === undefined) return `error: ${e.message}${e.hint ? `\n   = try: ${e.hint}` : ''}`;
   if (e.file) { src = e.file.text; file = e.file.name; }
   const { line, col } = lineCol(src, e.pos), text = src.split('\n')[line - 1] || '', g = String(line);
   return `error: ${e.message}\n ${' '.repeat(g.length)}--> ${file ? file + ':' : 'line '}${line}:${col}\n ${g} | ${text}\n ${' '.repeat(g.length)} | ${' '.repeat(Math.max(0, col - 1))}^` +

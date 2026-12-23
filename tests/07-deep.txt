@@ -116,3 +116,13 @@ print(len(Comment))
 //> 0
 //~   deletes  Comment
 //~   with it  Comment
+=== a walk of 100,000 steps, by calls inside each other
+table N { next: N?, n: int }
+fn steps(n: N, left: int) -> int { if left == 0 { return 0 }; return steps(n.next!, left - 1) + 1 }
+fn total(n: N?, left: int) -> int { if left == 0 { return 0 }; if let n = n { let rest = [total(n.next, left - 1)]; return rest[0] + n.n }; return 0 }
+let first = new N(none, 0)
+var last = first
+for i in 1..100 { last = new N(last, i) }
+first.next = last
+print(steps(last, 100_000), total(last, 100_000))
+//> 100000 4950000
