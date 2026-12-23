@@ -2,6 +2,11 @@
 const CT = { i32: 'i32', i64: 'i64', f64: 'f64', f32: 'f32', r: 'u32', p: 'P' }, WT = { ...CT, u8: 'u8' }, SZ = { u8: 1, i32: 4, f32: 4, r: 4, i64: 8, f64: 8, p: 8 };
 const BIN = { add: '+', sub: '-', mul: '*', div: '/', and: '&', or: '|', xor: '^', eq: '==', ne: '!=', lt: '<', le: '<=', gt: '>', ge: '>=' };
 
+// How gcc turns the C into a program, fast or with every memory detector on. `-ffp-contract=off` keeps a * b + c in two steps, each with its own rounding,
+// as WebAssembly does it. Left to itself, gcc fuses them on computers that can, and then the same program gives other numbers there.
+export const gccOptions = paranoid => [...(paranoid ? ['-O1', '-g', '-DVG_ASAN', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-fno-sanitize=alignment'] : ['-O3', '-march=native', '-fopenmp']),
+  '-w', '-fwrapv', '-fno-math-errno', '-ffp-contract=off', '-fstack-clash-protection'];
+
 const stT = S => S.cols.length > 1 ? 'T$' + S.name : WT[S.cols[0].w];
 export function emitC(prog, { runtime = 'rt.c', files = ['main.vg'], asan = false } = {}) {
   const out = [], sigs = new Map(), w = s => out.push(s);

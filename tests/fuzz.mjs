@@ -3,7 +3,7 @@
 // Every program runs on the normal runtime and on one that overwrites freed memory and never hands it out again, so that reading something too late shows.
 // Half of the first two kinds settle deletions link by link from the start, which the compiler normally keeps for deep chains.
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import { spawn } from 'node:child_process'; import { fileURLToPath } from 'node:url';
-import { compile, formatError, describeEffects } from '../src/verdigris.js'; import { instantiate, Stop } from '../src/host.js';
+import { compile, formatError, describeEffects } from '../src/verdigris.js'; import { gccOptions } from '../src/emit_c.js'; import { instantiate, Stop } from '../src/host.js';
 import { TooBig } from './random/common.mjs'; import { makeLinks } from './random/links.mjs'; import { makeUndo } from './random/undo.mjs'; import { makeValues } from './random/values.mjs'; import { makeLoops } from './random/loops.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url)), load = f => new WebAssembly.Module(fs.readFileSync(path.join(here, f))), runtimes = [['normal runtime', load('../runtime/rt.wasm')], ['checking runtime', load('rt-check.wasm')]], rtc = path.join(here, '../runtime/rt.c');
 const kind = seed => [null, makeLinks, makeUndo, makeValues][seed % 8] || makeLoops, program = seed => { for (let k = 0; ; k++) try { return kind(seed)(seed + k * 1e7); } catch (e) { if (!(e instanceof TooBig)) throw e; } };
@@ -31,7 +31,7 @@ for (let seed = from; seed < from + n && bad < 5; seed++) {
 }
 await Promise.all([0, 1].map(async () => { while (jobs.length) {
   const [seed, p] = jobs.shift(), f = path.join(tmp, 's' + seed); fs.writeFileSync(f + '.c', compile(p.src, { ...opt(seed), target: 'c', runtime: rtc }).c);
-  const g = await sh('gcc', ['-O1', '-g', '-DVG_ASAN', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-fno-sanitize=alignment', '-w', '-fwrapv', '-o', f, f + '.c', '-lm']); if (g.code) { report(seed, 'gcc', p, g.err.slice(0, 800)); continue; }
+  const g = await sh('gcc', [...gccOptions(true), '-o', f, f + '.c', '-lm']); if (g.code) { report(seed, 'gcc', p, g.err.slice(0, 800)); continue; }
   const x = await sh(f, [], p.stop ? { ASAN_OPTIONS: 'detect_leaks=0' } : {}); if (x.code && x.code !== 101) report(seed, `memory detectors, exit ${x.code}`, p, x.err.slice(0, 1500)); else if (judge(seed, 'memory detectors', p, x.out, x.code ? x.err.trim() : '')) nat++; fs.rmSync(f); fs.rmSync(f + '.c');
 } }));
 fs.rmSync(tmp, { recursive: true, force: true });

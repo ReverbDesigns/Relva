@@ -24,7 +24,7 @@ A game that runs on two computers and only sends moves needs both to get the sam
 
 ### 2. Plain arithmetic gives different numbers natively and in WebAssembly
 
-**Status:** open.
+**Status:** fixed here. `nbody` takes about 12% longer without the fused instruction; on the other six benchmarks the difference is lost in the noise. The time for `nbody` in the README was measured with it, so it needs measuring again.
 
 **Tried:** `var x = 0.4`, then 200 times `x = 3.9 * x - 3.9 * x * x`.
 

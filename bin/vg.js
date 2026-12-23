@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // vg: the Verdigris command line.   vg run|build|check|effects|c file.vg
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import { spawnSync, execFileSync } from 'node:child_process'; import { fileURLToPath } from 'node:url';
-import { check, compile, formatError, describeEffects, effectText } from '../src/verdigris.js'; import { instantiate, Stop } from '../src/host.js'; import { diskFiles, fileLoader } from '../src/disk.js';
+import { check, compile, formatError, describeEffects, effectText } from '../src/verdigris.js'; import { gccOptions } from '../src/emit_c.js'; import { instantiate, Stop } from '../src/host.js'; import { diskFiles, fileLoader } from '../src/disk.js';
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), rtc = path.join(root, 'runtime/rt.c');
 let args = process.argv.slice(2); const dd = args.indexOf('--'), given = dd < 0 ? [] : args.splice(dd).slice(1), at = args.indexOf('-o'), out0 = at < 0 ? null : args.splice(at, 2)[1];
 const flags = args.filter(a => a.startsWith('--')), [cmd, file, ...more] = args.filter(a => !a.startsWith('--')), flag = f => flags.includes(f);
@@ -24,8 +24,7 @@ if (!fs.existsSync(file)) { console.error(`there is no file ${file}`); process.e
 const src = fs.readFileSync(file, 'utf8'), from = { name: file, load: fileLoader(file) }, bail = es => { for (const e of es) console.error(formatError(src, e, file) + '\n'); process.exit(1); };
 export function build(c, out, paranoid) {
   const tmp = path.join(os.tmpdir(), `vg-${process.pid}.c`); fs.writeFileSync(tmp, c);
-  const f = paranoid ? ['-O1', '-g', '-DVG_ASAN', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-fno-sanitize=alignment'] : ['-O3', '-march=native', '-fopenmp'];
-  const r = spawnSync('gcc', [...f, '-w', '-fwrapv', '-fno-math-errno', '-fstack-clash-protection', '-o', out, tmp, '-lm'], { encoding: 'utf8' }); fs.unlinkSync(tmp);
+  const r = spawnSync('gcc', [...gccOptions(paranoid), '-o', out, tmp, '-lm'], { encoding: 'utf8' }); fs.unlinkSync(tmp);
   if (r.error?.code === 'ENOENT') return false; if (r.status) { console.error(r.stderr); process.exit(3); } return true;
 }
 const noGcc = 'gcc was not found, and making a native program needs it';

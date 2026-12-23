@@ -1,7 +1,7 @@
 //   //> expected output   //! expected in the error   //x expected stop   //$ words for the program   //~ a line of `vg effects`   //@ name.vg starts another file
 // Runs every case four ways and compares with the expected output: WebAssembly, WebAssembly with overflow checks and a runtime that never reuses freed memory, optimized native, native under memory detectors.
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import { spawn } from 'node:child_process'; import { fileURLToPath } from 'node:url';
-import { compile, formatError, describeEffects, effectText } from '../src/verdigris.js'; import { instantiate, Stop } from '../src/host.js';
+import { compile, formatError, describeEffects, effectText } from '../src/verdigris.js'; import { gccOptions } from '../src/emit_c.js'; import { instantiate, Stop } from '../src/host.js';
 const here = path.dirname(fileURLToPath(import.meta.url)), root = path.join(here, '..'), [rt, rtCheck] = ['runtime/rt.wasm', 'tests/rt-check.wasm'].map(f => new WebAssembly.Module(fs.readFileSync(path.join(root, f)))), rtc = path.join(root, 'runtime/rt.c'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vgt-'));
 const only = process.argv.slice(2).find(a => !a.startsWith('-')), quick = process.argv.includes('--quick');
 const cases = []; for (const f of fs.readdirSync(here).filter(f => f.endsWith('.txt')).sort()) for (const c of fs.readFileSync(path.join(here, f), 'utf8').split(/^=== /m).slice(1)) { const [name, ...body] = c.split('\n'), t = body.join('\n').trimEnd(); const [src, ...more] = (t.split('\n').filter(l => !/^\/\/[>!x$~]/.test(l)).join('\n') + '\n').split(/^\/\/@ /m), files = new Map(more.map(m => [m.slice(0, m.indexOf('\n')).trim(), m.slice(m.indexOf('\n') + 1)])); cases.push({ name: name.trim(), src, opt: { load: p => files.get(p) ?? null }, eff: t.split('\n').filter(l => l.startsWith('//~')).map(l => l.slice(4)), args: t.split('\n').filter(l => l.startsWith('//$')).flatMap(l => l.slice(4).split(' ')), out: t.split('\n').filter(l => l.startsWith('//>')).map(l => l.slice(4)).join('\n'), err: t.split('\n').filter(l => l.startsWith('//!')).map(l => l.slice(4)), stop: t.split('\n').filter(l => l.startsWith('//x')).map(l => l.slice(4))[0] }); }
@@ -18,7 +18,7 @@ async function one(c, i) {
   }
   for (const par of quick ? [true] : [false, true]) {
     const r = compile(c.src, { ...c.opt, target: 'c', leaks: par, checked: par, runtime: rtc }), f = path.join(tmp, `t${i}${par ? 'p' : ''}`); fs.writeFileSync(f + '.c', r.c);
-    const g = await sh('gcc', [...(par ? ['-O1', '-g', '-DVG_ASAN', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-fno-sanitize=alignment'] : ['-O3', '-march=native', '-fopenmp', '-fstack-clash-protection']), '-w', '-fwrapv', '-fno-math-errno', '-o', f, f + '.c', '-lm']); if (g.code) { ok = false; bad(c, 'gcc', g.err.slice(0, 1500)); continue; }
+    const g = await sh('gcc', [...gccOptions(par), '-o', f, f + '.c', '-lm']); if (g.code) { ok = false; bad(c, 'gcc', g.err.slice(0, 1500)); continue; }
     const x = await sh(f, c.args, { cwd: fs.mkdtempSync(path.join(tmp, 'd')) }); if (x.code !== 0 && x.code !== 101) { ok = false; bad(c, par ? 'detectors' : 'native', `exit ${x.code}\n${x.out.slice(0, 500)}\n${x.err.slice(0, 1800)}`); continue; } judge(par ? 'detectors' : 'native', x.out, x.code === 101 ? x.err.trim() : '');
   }
   if (ok) pass++;
