@@ -448,12 +448,11 @@ par for q in Q { full += q.x }
 new Q(0.1)
 par for q in Q { full += q.x }
 print(none_at_all, full)
-attempt { par for q in Q { full += q.x; q.x = 0.0 }; print(full, sum(q.x for q in Q)); reject }
+attempt { par for q in Q { full += q.x; q.x = 0.0 }; assert(full == 1229.000000000074 and sum(q.x for q in Q) == 0.0); reject }
 print(full, sum(q.x for q in Q))
 //> 12.590146129863395
 //> 112.05121552288144 21429.498
 //> 124.14136165274482 14285
 //> 85715
 //> 0.0 819.3000000000493
-//> 1229.000000000074 0.0
 //> 819.3000000000493 409.7000000000037

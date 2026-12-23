@@ -4,6 +4,8 @@ Problems met while using Verdigris 0.3 for real programs: a simulation of 230,00
 
 Two things that also came up are being worked on elsewhere, so they are not listed here: output inside `attempt`, and calling Verdigris from JavaScript.
 
+Output inside `attempt` is done in `version-0.4`: a `reject` takes back what the block printed. So a test that looks at the state halfway through a rejected attempt has to use `assert`, not `print`.
+
 What held up: 20,778 of the test programs and examples with one to three random mistakes in them, and 60,000 copies of the drawing program with one. The compiler threw an exception four times, always the one in note 4. No program that compiled crashed, and none gave a different result on the runtime that never reuses freed memory. The compiler also gave an answer, and never an exception, for 45,789 programs that stop in the middle, as they do while someone is typing.
 
 ## Wrong answers without a message
@@ -68,7 +70,7 @@ A game that runs on two computers and only sends moves needs both to get the sam
 
 ### 6. The maths functions differ in the last digit
 
-**Status:** open.
+**Status:** being done in `version-0.4`.
 
 **Tried:** printing `sin(x)` for 20,000 values of `x`, natively and as WebAssembly, and the same for the other functions.
 
@@ -88,7 +90,7 @@ A game that runs on two computers and only sends moves needs both to get the sam
 
 ### 8. `rand()` goes on after a `reject`
 
-**Status:** open. The change belongs in `sAttempt`, which is being changed elsewhere.
+**Status:** being done in `version-0.4`. The numbers go on after a `reject`, on purpose: in `while not placed { attempt { ... } }` another try would otherwise meet the same bad luck for ever. The guide says so now. For a guess about the future, `seed()` without a number will give the current position, so that `seed(it)` can go back there.
 
 **Tried:** guessing a few turns of a game ahead inside `attempt`, with `rand()` in the rules, and then `reject`.
 
@@ -202,7 +204,7 @@ A game that runs on two computers and only sends moves needs both to get the sam
 
 ### 19. A rejected `attempt` can't give an answer
 
-**Status:** open. It would change `sAttempt` too.
+**Status:** being designed in `version-0.4`.
 
 **Tried:** asking "what would happen if": play a move inside `attempt`, look at the result, take the move back.
 
