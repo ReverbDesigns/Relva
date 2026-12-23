@@ -20,5 +20,9 @@ jobs:
         run: node tests/cost.mjs
       - name: Code blocks in the documents
         run: node tests/docs.mjs
+      - name: Programs called from JavaScript, and 300 random ones
+        run: node tests/js.mjs $((GITHUB_RUN_NUMBER * 1000)) 300
+      - name: 600 random parallel loops, on 1 to 4 threads
+        run: node tests/parallel.mjs $((GITHUB_RUN_NUMBER * 1000)) 600
       - name: 1,000 random programs, new ones every time
         run: node tests/fuzz.mjs $((GITHUB_RUN_NUMBER * 1000)) 1000 50

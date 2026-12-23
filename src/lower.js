@@ -27,15 +27,15 @@ export class Lower {
   }
   run() {
     const ck = this.ck; this.mortal = ck.mortal;
-    this.plan = planLayout(ck, [ck.main, ck.frame].filter(Boolean)); this.stores = []; this.tables = ck.tables.map(t => this.table(t)); this.tmap = new Map(this.tables.map(t => [t.d, t]));
+    this.plan = planLayout(ck, [ck.main, ck.frame, ...ck.exports].filter(Boolean)); this.stores = []; this.tables = ck.tables.map(t => this.table(t)); this.tmap = new Map(this.tables.map(t => [t.d, t]));
     if (this.mortal.size) this.global('vg_dead', 'i32');
-    this.main = this.need(ck.main); this.frame = ck.frame ? this.need(ck.frame) : null;
+    this.main = this.need(ck.main); this.frame = ck.frame ? this.need(ck.frame) : null; const js = ck.exports.length ? this.border(ck.exports) : null;
     while (this.todo.length) this.todo.shift()();
     for (const t of this.tables) if (t.usedNew || t.used) this.tableFns(t);
     while (this.todo.length) this.todo.shift()();
     if (this.usesCommit) { this.genCommit(); while (this.todo.length) this.todo.shift()(); }
     if (this.leaks) { this.genFini(); while (this.todo.length) this.todo.shift()(); }
-    return { funcs: [...this.funcs.values()], globals: [...this.globals.values()], cols: this.cols, stores: this.stores, texts: [...this.texts.keys()], main: this.main, frame: this.frame, tables: this.tables };
+    return { funcs: [...this.funcs.values()], globals: [...this.globals.values()], cols: this.cols, stores: this.stores, texts: [...this.texts.keys()], main: this.main, frame: this.frame, tables: this.tables, js };
   }
   line(pos) { if (pos === undefined) return 0; const i = fileAt(this.files, pos), f = this.files[i]; return i << 24 | lineCol(f.text, pos - f.base).line; } // the top byte says which file
   global(id, t, init = 0) { if (!this.globals.has(id)) this.globals.set(id, { id, t, init }); return G(t, id); }
@@ -159,6 +159,43 @@ export class Lower {
       }, 'i32'); this.st('i32', p, 0, j);
     });
     throw new Error(kind);
+  }
+
+  // ---- the border to JavaScript: a door for every function it may call, and one for every field of the rows it can hold.
+  // Machine values go through; glue.js turns them into JavaScript values with the help of `types`. A `done` door frees a result after it was copied.
+  border(insts) {
+    const types = [], ids = new Map(), rows = [], rid = new Map(), doors = [], raw = l => l.kind === 'link' ? -1 : l.mt === 'i64' ? 0n : 0, mts = t => this.ty.leaves(t).map(l => l.mt);
+    const done = (name, t) => this.heap(t) ? this.func(name + '$done', mts(t), [], ls => this.drop(t, ls)) : null;
+    const type = t => {
+      if (ids.has(t)) return ids.get(t); const i = types.length, lv = this.ty.leaves(t); ids.set(t, i); types.push(null);
+      types[i] = t.k === 'link' ? ['row', table(t)] : t.k === 'opt' ? ['opt', type(t.of), lv.map(raw)] : t.k === 'list' ? (y => ['list', type(t.of), y.stride, y.off, y.lv.map(l => l.w)])(this.layout(t.of))
+        : t.k === 'struct' ? ['struct', t.d.name, t.d.fields.map((f, j) => [f.name, type(f.t), t.off[j], this.ty.leaves(f.t).length])]
+        : t.k === 'enum' ? ['enum', t.d.name, t.d.variants.map((v, k) => [v.name, v.fields.map((f, j) => [f.name, type(f.t), t.slots[k][j]])]), lv.map(raw)] : [t.k];
+      return i;
+    };
+    const table = link => {
+      const d = link.table; if (rid.has(d)) return rid.get(d); const T = this.tmap.get(d), i = rows.length, open = !!d.ast.pub, x = { name: d.name, kind: T.mortal ? this.rootKind(this.ty.leaves(link)[0]) : 0, fields: [], hidden: open ? [] : d.fields.map(f => f.name) };
+      this.usesTable(T); rid.set(d, i); rows.push(x); if (open) for (const f of d.fields) {
+        const name = `js.${d.sym}.${f.name}`; if (!f.back) { x.fields.push([f.name, this.func(name, ['r'], mts(f.t), ([r]) => this.ret(T.f.get(f).map(c => this.tmp(CO(c, r))))), type(f.t), null]); continue; }
+        const R = this.tmap.get(f.link.owner), el = this.ty.link(R.d), all = this.ty.list(el), next = R.lk.get(f).next; this.usesTable(R);
+        x.fields.push([f.name, this.func(name, ['r'], ['p'], ([r]) => {
+          const p = this.loc('p'), x = this.loc('r'); this.set(p, NULL); this.set(x, CO(T.f.get(f).head, r)); this.blk(end => this.loop(top => {
+            this.brif(cmp('eq', x, NIL), end); const n = this.tmp(LEN(p)); this.iff({ k: 'full', t: 'i32', p, n }, () => this.set(p, this.call('rt_list_grow', 'p', [p, J(this.layout(el).stride), B('add', 'i64', B('mul', 'i64', this.ext(n), J(2)), J(1))])));
+            this.storeAt(el, this.tmp(this.elem(p, n, el)), [x]); this.st('i32', p, 0, B('add', 'i32', n, I(1))); this.set(x, CO(next, x)); this.br(top);
+          })); this.ret([p]);
+        }), type(all), done(name, all)]);
+      }
+      return i;
+    };
+    for (const i of insts) {
+      const f = this.need(i), name = `js$${i.name}`, some = i.ret.k !== 'unit' && i.ret.k !== 'never';
+      this.func(name, i.params.flatMap(p => mts(p.t)), some ? mts(i.ret) : [], a => {
+        const rets = some ? mts(i.ret).map(t => this.loc(t)) : []; this.emit({ s: 'call', f, args: a, rets: rets.map(r => r.id) }); let k = 0;
+        for (const p of i.params) { const n = mts(p.t).length; if (this.heap(p.t) && !this.passOwned(i, p.t)) this.drop(p.t, a.slice(k, k + n)); k += n; } if (some) this.ret(rets); // what JavaScript passed belongs to nobody any more
+      });
+      doors.push({ name: i.name, door: name, params: i.params.map(p => [p.name, type(p.t)]), ret: some ? type(i.ret) : null, done: some ? done(name, i.ret) : null, commits: !!i.commits });
+    }
+    return { types, rows, doors, exports: [...doors.flatMap(d => [d.door, d.done]), ...rows.flatMap(t => t.fields.flatMap(f => [f[1], f[3]]))].filter(Boolean) };
   }
 
   // ---- functions

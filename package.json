@@ -7,7 +7,7 @@
   },
   "description": "A programming language in which nothing can point at something that is gone",
   "scripts": {
-    "test": "node tests/run.mjs && node tests/disk.mjs && node tests/cost.mjs && node tests/docs.mjs",
+    "test": "node tests/run.mjs && node tests/disk.mjs && node tests/cost.mjs && node tests/docs.mjs && node tests/js.mjs && node tests/parallel.mjs",
     "fuzz": "node tests/fuzz.mjs 1 1000 50",
     "build": "node web/pictures.mjs && node web/build.mjs"
   },

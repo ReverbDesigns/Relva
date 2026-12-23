@@ -108,8 +108,17 @@ export class Checker {
     else this.guard(() => { this.main = this.instance({ k: 'Fn', name: 'main', params: [], ret: null, body: top, pos: 0, top: true, mod: this.mod }, [], 0); });
     this.frame = [...this.insts.values()].find(i => i.decl === own('frame'));
     if (this.frame && (this.frame.params.length !== 1 || this.frame.params[0].t !== FLOAT)) this.guard(() => this.err('`frame` should look like `fn frame(t: float)`', this.frame.decl.pos));
-    if (!this.errors.length) { this.effects(); this.contracts(); }
+    this.exports = []; this.leftOut = []; if (!this.errors.length) { this.effects(); this.contracts(); if (this.forJs) this.guard(() => this.doors()); }
     return this;
+  }
+
+  // what JavaScript may call: the main file's functions marked `pub`, except those that need something JavaScript doesn't have
+  doors() {
+    const all = this.ast.items.filter(d => d.k === 'Fn' && d.pub); if (!all.length) this.err('nothing in this file is marked `pub`, so JavaScript would have nothing to call', undefined, 'write `pub fn` for every function that JavaScript may call');
+    for (const d of all) {
+      const inst = [...this.insts.values()].find(i => i.decl === d), mut = d.params.find(p => p.mut), why = d.params.some(p => !p.type) ? 'its parameters have no types' : mut ? `it changes \`${mut.name}\` for its caller, and JavaScript has no variable that Verdigris could change` : inst?.eff.draws ? 'it draws, and JavaScript has no screen that belongs to Verdigris. Let it return what should be drawn' : d.name === 'then' ? 'JavaScript would take the whole program for a promise. Give it another name' : null;
+      if (why) this.leftOut.push([d.name, why]); else if (inst) this.exports.push(inst);
+    }
   }
 
   // ---- declarations
