@@ -255,6 +255,7 @@ class Parser {
     if (this.at('..') || this.at('..=')) { const op = this.t[this.i++].k; src = { k: 'Range', a: src, b: this.expr(), incl: op === '..=', pos: src.pos }; }
     const g = { vars, src, where: null, order: [], pos };
     if (this.eatWord('where')) g.where = this.expr();
+    if (this.word('by') && !this.p.nl) this.fail('`by` needs `order` in front of it', `\`order by\` sorts. For the smallest, put what to compare in front, as in \`argmin(${vars[0]}.size for ${vars[0]} in ...)\``);
     if (this.word('order')) {
       this.i++; if (!this.eatWord('by')) this.fail('expected `by` after `order`');
       do { const e = this.expr(); g.order.push({ e, desc: !!this.eatWord('desc') }); } while (this.eat(','));

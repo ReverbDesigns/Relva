@@ -130,7 +130,7 @@ A game that runs on two computers and only sends moves needs both to get the sam
 
 ### 12. `argmin` doesn't say how it wants to be asked
 
-**Status:** open.
+**Status:** fixed here, and the guide says it too.
 
 **Tried:** `argmin(s for s in Scrap by distance(s))`, and then `argmin(s for s in Scrap)`.
 

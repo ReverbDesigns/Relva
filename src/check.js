@@ -498,7 +498,7 @@ export class Checker {
       else if (e.op === 'min' || e.op === 'max') { t = b.t; if (!isNum(t) && t !== TEXT) this.err(`I can't compare \`${tstr(t)}\``, p); t = this.ty.opt(t); }
       else if (e.op === 'any' || e.op === 'all') { b = this.fit(b, BOOL, p); t = BOOL; }
       else if (e.op === 'first') { if (b.t.k === 'opt') this.err('`first` of something optional is confusing', p, 'filter with `where` instead'); this.storable(b.t, p); t = this.ty.opt(b.t); }
-      else { if (!isNum(b.t)) this.err(`\`${e.op}\` needs a number to compare`, p); t = this.ty.opt(gs[0].v.t); if (gs[0].v.t.k === 'opt') this.err(`\`${e.op}\` over optional items is not supported`, p); }
+      else { if (!isNum(b.t)) this.err(`\`${e.op}\` needs a number to compare`, p, `put it in front, as in \`${e.op}(${gs[0].v.name}.size for ${gs[0].v.name} in ...)\`: the answer is still the \`${gs[0].v.name}\``); t = this.ty.opt(gs[0].v.t); if (gs[0].v.t.k === 'opt') this.err(`\`${e.op}\` over optional items is not supported`, p); }
       return { h: 'Agg', op: e.op, gs, body: b, t };
     });
   }

@@ -291,3 +291,16 @@ fn fine() -> int { let low = 3; var n = 0; par for p in P where p.x > low and co
 print(one(), fine())
 //! line 3:32
 //! workers can't read `top` while they are adding to it
+=== argmin says how it wants to be asked
+table Scrap { size: int }
+fn a() -> Scrap? = argmin(s for s in Scrap)
+fn b(names: [text]) -> text? = argmax(n for n in names)
+//! `argmin` needs a number to compare
+//! put it in front, as in `argmin(s.size for s in ...)`: the answer is still the `s`
+//! as in `argmax(n.size for n in ...)`
+=== argmin with by behind it
+table Scrap { size: int }
+print(argmin(s for s in Scrap by s.size))
+//! line 2:31
+//! `by` needs `order` in front of it
+//! as in `argmin(s.size for s in ...)`
