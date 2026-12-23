@@ -548,7 +548,7 @@ export class Checker {
     if (va || vb) {
       if (!['+', '-', '*', '/'].includes(op)) this.err(`\`${op}\` doesn't work on \`${tstr(va ? a.t : b.t)}\``, pos);
       if (va && !vb) b = this.adapt(b, va, pos); if (vb && !va) a = this.adapt(a, vb, pos);
-      if (va && vb ? a.t !== b.t : va ? b.t !== va : a.t !== vb) this.err(`I can't use \`${op}\` between \`${tstr(a.t)}\` and \`${tstr(b.t)}\``, pos);
+      if (va && vb ? a.t !== b.t : va ? b.t !== va : a.t !== vb) this.err(`I can't use \`${op}\` between \`${tstr(a.t)}\` and \`${tstr(b.t)}\``, pos, isNum(va ? b.t : a.t) ? `numbers never convert silently: write \`${tstr(va || vb)}(...)\`` : undefined);
       return { h: 'VArith', op, a, b, t: va ? a.t : b.t, et: va || vb };
     }
     if (op === '+' && a.t === TEXT && b.t === TEXT) return { h: 'Cat', a, b, t: TEXT };
@@ -823,7 +823,7 @@ export class Checker {
     }
     if ((n === 'min' || n === 'max') && args.length === 2) {
       let a = this.ex(A[0], want), b = this.ex(A[1], want); [a, b] = this.level(a, b, pos);
-      if (a.t !== b.t || !isNum(a.t)) this.err(`\`${n}\` needs two numbers of the same type, not \`${tstr(a.t)}\` and \`${tstr(b.t)}\``, pos); return B(n, [a, b], a.t);
+      if (a.t !== b.t || !isNum(a.t)) this.err(`\`${n}\` needs two numbers of the same type, not \`${tstr(a.t)}\` and \`${tstr(b.t)}\``, pos, isNum(a.t) && isNum(b.t) ? this.mixed(n, a.t, b.t, want) : undefined); return B(n, [a, b], a.t);
     }
     if (AGGS.has(n) && args.length === 1 && n !== 'first') {
       const x = this.ex(A[0]); if (x.t.k !== 'list' && x.t.k !== 'back' && x.t.k !== 'tableref') this.err(`\`${n}\` works on lists and loops`, pos, `for example \`${n}(x for x in xs)\``);

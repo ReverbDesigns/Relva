@@ -86,7 +86,7 @@ A game that runs on two computers and only sends moves needs both to get the sam
 
 ### 8. No advice when a struct meets the wrong kind of number
 
-**Status:** open.
+**Status:** fixed here, for `min` and `max` as well.
 
 **Tried:** `V(1, 0) * rand()`, where `V` is made of `f32` fields, and `V(1, 2) * n` with a whole number `n`.
 
