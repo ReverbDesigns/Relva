@@ -28,6 +28,7 @@ function enterAgain(prog) {
   const sites = (ss, f, loop) => { for (const s of ss) { if (s.s === 'call' && callers.has(s.f)) { callers.get(s.f).add(f); if (loop) often.add(s.f); } if (s.s === 'if') { sites(s.a, f, loop); sites(s.b, f, loop); } else if (s.body) sites(s.body, f, loop || s.s !== 'blk'); } };
   for (const f of prog.funcs) sites(f.body, f.name, false);
   const climb = (n, seen) => { for (const c of callers.get(n)) if (!seen.has(c)) { seen.add(c); climb(c, seen); } return seen; }, above = new Map(prog.funcs.map(f => [f.name, climb(f.name, new Set())])), again = n => above.get(n).has(n);
+  prog.recursive = prog.funcs.some(f => again(f.name));
   for (const f of prog.funcs.filter(f => f.user && ![f.name, ...above.get(f.name)].some(n => often.has(n) || again(n)))) {
     const count = v => { const m = new Map(), add = id => m.set(id, (m.get(id) || 0) + 1); each(v, z => { if (z.k === 'l') add(z.id); else { madeBy(z).forEach(add); if (z.s === 'lane') add(z.of); } }); return m; };
     const total = count(f.body), made = [], local = t => L(t, f.locals.push(t) - 1), mine = id => L(f.locals[id], id);
@@ -174,5 +175,5 @@ export function emitWasm(prog) {
   sec(7, b => { const e = [['main', prog.main]]; if (prog.frame) e.push(['frame', prog.frame]); if (local.has('vg_fini')) e.push(['fini', 'vg_fini']); u(b, e.length); for (const [n, f] of e) { name(b, n); b.push(0); u(b, fidx.get(f)); } });
   const total = [], body = []; u(body, codes.length); for (const [h, a] of codes) { u(body, h.length + a.length); for (const z of h) body.push(z); for (const z of a) body.push(z); } out.push(10); u(out, body.length);
   const bytes = new Uint8Array(out.length + body.length); bytes.set(out); bytes.set(body, out.length); void total;
-  return { bytes, data: new Uint8Array(data) };
+  return { bytes, data: new Uint8Array(data), recursive: prog.recursive };
 }

@@ -280,7 +280,7 @@ A number, such as how good a move is, can't come out at all. Looking ahead is wh
 
 ### 25. A function that calls itself 10,000 deep stops in WebAssembly
 
-**Status:** open.
+**Status:** fixed here for `vg run --wasm`. A program with recursion now runs on a thread with a stack of 256 MB, which has room for millions of calls. Other programs start as before. In a browser the size of the stack can't be changed, so there the limit stays; the guide now says so.
 
 **Tried:** a depth-first walk along a chain of 20,000 rows.
 

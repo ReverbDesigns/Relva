@@ -1,10 +1,11 @@
-// Real files, native and as WebAssembly: what must survive, and what must fail politely.
+// The `vg` command, native and as WebAssembly: real files, what must survive, and what must fail politely.
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import { spawnSync } from 'node:child_process'; import { fileURLToPath } from 'node:url';
 const vg = path.join(path.dirname(fileURLToPath(import.meta.url)), '../bin/vg.js'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vgd-')), at = f => path.join(dir, f); let n = 0, bad = 0;
 const is = (what, got, want) => { n++; if (got !== want) { bad++; console.log(`FAIL ${what}\n  wanted ${JSON.stringify(want)}\n  got    ${JSON.stringify(got)}`); } };
 fs.writeFileSync(at('put.vg'), 'let a = args()\nprint(if a[0] == "add" { append_file(a[1], a[2]) } else { write_file(a[1], a[2]) })\n');
 fs.writeFileSync(at('get.vg'), 'let t = read_file(args()[0])\nprint(t?.len, t == read_file(args()[0]), write_file("copy", t ?? ""))\n');
 fs.mkdirSync(at('lib')); fs.writeFileSync(at('lib/main.vg'), 'use f from "../up.vg"\nprint(f())\n'); fs.writeFileSync(at('up.vg'), 'use g from "lib/side.vg"\npub fn f() -> int = g()\n'); fs.writeFileSync(at('lib/side.vg'), 'use f from "../up.vg"\npub fn g() -> int = [1, 2][5]\n');
+fs.writeFileSync(at('deep.vg'), 'fn depth(n: int) -> int { if n == 0 { return 0 }; let a = [depth(n - 1)]; return a[0] + 1 }\nprint(depth(args()[0].to_int()!))\n');
 for (const how of [[], ['--wasm']]) {
   const run = (f, ...a) => { const r = spawnSync('node', [vg, 'run', f, ...how, '--', ...a], { cwd: dir, encoding: 'utf8' }); return (r.stdout + r.stderr).trim(); }, name = s => `${s} (${how[0] || 'native'})`;
   for (const f of fs.readdirSync(dir)) if (!/\.vg$|^lib$/.test(f)) fs.rmSync(at(f), { recursive: true });
@@ -17,6 +18,7 @@ for (const how of [[], ['--wasm']]) {
   const all = Buffer.from(Array.from({ length: 70000 }, (_, i) => i * 7 & 255)); fs.writeFileSync(at('bytes'), all); is(name('any bytes'), run('get.vg', 'bytes'), '70000 true true'); is(name('come back exactly'), fs.readFileSync(at('copy')).equals(all), true);
   fs.writeFileSync(at('empty'), ''); is(name('an empty file is still a file'), run('get.vg', 'empty'), '0 true true');
   is(name('nothing left behind'), fs.readdirSync(dir).filter(f => f.endsWith('.tmp')).join(), '');
+  is(name('200,000 calls inside each other'), run('deep.vg', '200000'), '200000'); is(name('without end'), run('deep.vg', '-1'), 'stopped: too much recursion: a function kept calling itself');
   is(name('a stop in another file'), run('lib/main.vg'), 'stopped at line 2 of lib/side.vg: index 5 is outside a list of length 2');
 }
 fs.rmSync(dir, { recursive: true }); console.log(`${n - bad} of ${n} disk checks pass`); process.exit(bad ? 1 : 0);

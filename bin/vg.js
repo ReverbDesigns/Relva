@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // vg: the Verdigris command line.   vg run|build|check|effects|c file.vg
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import { spawnSync, execFileSync } from 'node:child_process'; import { fileURLToPath } from 'node:url';
-import { check, compile, formatError, describeEffects, effectText } from '../src/verdigris.js'; import { gccOptions } from '../src/emit_c.js'; import { instantiate, Stop } from '../src/host.js'; import { diskFiles, fileLoader } from '../src/disk.js';
+import { check, compile, formatError, describeEffects, effectText } from '../src/verdigris.js'; import { gccOptions } from '../src/emit_c.js'; import { fileLoader } from '../src/disk.js'; import { runWasm } from '../src/run.js';
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), rtc = path.join(root, 'runtime/rt.c');
 let args = process.argv.slice(2); const dd = args.indexOf('--'), given = dd < 0 ? [] : args.splice(dd).slice(1), at = args.indexOf('-o'), out0 = at < 0 ? null : args.splice(at, 2)[1];
 const flags = args.filter(a => a.startsWith('--')), [cmd, file, ...more] = args.filter(a => !a.startsWith('--')), flag = f => flags.includes(f);
@@ -30,16 +30,10 @@ export function build(c, out, paranoid) {
 const noGcc = 'gcc was not found, and making a native program needs it';
 if (cmd === 'check') { const r = check(src, from); if (!r.ok) bail(r.errors); console.log('no mistakes found'); }
 else if (cmd === 'effects') { const r = check(src, from); if (!r.ok) bail(r.errors); for (const e of describeEffects(r.ck)) console.log(effectText(e)); }
-else if (cmd === 'run' && flag('--wasm')) runWasm();
+else if (cmd === 'run' && flag('--wasm')) asWasm();
 else if (cmd === 'run' || cmd === 'build' || cmd === 'c') {
   const r = compile(src, { ...from, target: 'c', checked: flag('--checked'), leaks: flag('--paranoid'), runtime: rtc }); if (!r.ok) bail(r.errors);
   if (cmd === 'c') console.log(r.c);
-  else { const out = cmd === 'build' ? path.resolve(out0 || path.basename(file, '.vg')) : path.join(os.tmpdir(), `vg-${process.pid}`); if (!build(r.c, out, flag('--paranoid'))) { if (cmd === 'build') { console.error(noGcc); process.exit(3); } console.error('(' + noGcc + ', so this runs as WebAssembly)'); runWasm(); } else if (cmd === 'run') { const x = spawnSync(out, given, { stdio: 'inherit' }); fs.unlinkSync(out); process.exitCode = x.status ?? 139; if (x.signal) console.error(`stopped by ${x.signal}`); } }
+  else { const out = cmd === 'build' ? path.resolve(out0 || path.basename(file, '.vg')) : path.join(os.tmpdir(), `vg-${process.pid}`); if (!build(r.c, out, flag('--paranoid'))) { if (cmd === 'build') { console.error(noGcc); process.exit(3); } console.error('(' + noGcc + ', so this runs as WebAssembly)'); asWasm(); } else if (cmd === 'run') { const x = spawnSync(out, given, { stdio: 'inherit' }); fs.unlinkSync(out); process.exitCode = x.status ?? 139; if (x.signal) console.error(`stopped by ${x.signal}`); } }
 } else { console.log(HELP); process.exitCode = 2; }
-function runWasm() {
-  const r = compile(src, { ...from, checked: flag('--checked'), leaks: flag('--paranoid') }); if (!r.ok) bail(r.errors);
-  const rt = new WebAssembly.Module(fs.readFileSync(path.join(root, 'runtime/rt.wasm'))), o = [];
-  const p = instantiate(rt, r.bytes, r.data, { args: given, files: diskFiles, write: s => { o.push(s); if (o.length > 64) process.stdout.write(o.splice(0).join('')); }, input: process.stdin.isTTY ? '' : (() => { try { return fs.readFileSync(0, 'utf8'); } catch { return ''; } })() });
-  try { p.main(); if (p.frame) for (let i = 0; i < 60; i++) p.frame(i / 60); process.stdout.write(o.join('')); if (p.fini) { const n = p.fini(); if (n) { console.error(`LEAK: ${n} blocks still held`); process.exitCode = 99; } } }
-  catch (e) { process.stdout.write(o.join('')); if (!(e instanceof Stop)) throw e; console.error(`stopped${e.line ? ' at line ' + e.line : ''}${e.file ? ' of ' + r.files[e.file].name : ''}: ${e.message}`); process.exitCode = 101; }
-}
+function asWasm() { const r = compile(src, { ...from, checked: flag('--checked'), leaks: flag('--paranoid') }); if (!r.ok) bail(r.errors); runWasm(r, given); }
