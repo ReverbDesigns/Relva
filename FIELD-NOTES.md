@@ -335,3 +335,20 @@ attempt { for i in 0..12 { step() }; show(); reject }
 **Happened:** 0.3 draws it. `version-0.4` says "`show` draws, so it can't run inside `attempt`" and "draw it after the block". But after the block the guess is gone, and nothing can be handed out of a rejected `attempt` (note 19). A search that draws every future it tries has the same trouble.
 
 **Expected:** drawing stays possible in a block that can only end in `reject`. Such a block is a look ahead, so there is no "all or nothing" to break, and the guide can say that a picture stays. Otherwise note 19 has to come first, with an answer that can hold a list of what to draw.
+
+### 27. A text over several lines only says that a quote is missing
+
+**Status:** fixed here. The message now says how to write it.
+
+**Tried:** the holes of a music box as a small picture, eight lines between one pair of quotes:
+
+```
+const strip = "
+o...o...
+..o...o.
+"
+```
+
+**Happened:** "this text is missing its closing quote", although the quote is there, eight lines further down. Nothing said that a text has to end on the line where it starts.
+
+**Expected:** the message says so, and shows `\n`. For a picture like this one, a list of texts reads better than one long text, and a list may run over several lines.
