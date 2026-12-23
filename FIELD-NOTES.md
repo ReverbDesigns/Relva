@@ -32,7 +32,7 @@ What held up: 20,778 of the test programs and examples with one to three random 
 
 ### 3. The `where` of a `par for` could read the sum it is adding to
 
-**Status:** open.
+**Status:** fixed here. The loop is refused.
 
 **Tried:** `par for p in P where p.x > top * 2 { top += 1 }`.
 

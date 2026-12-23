@@ -283,3 +283,11 @@ print(one(), two()); fine()
 //! workers can't share `total`
 //! line 5:79
 //! workers can't share `v`
+=== the where of a par for can't read the sum the loop is adding to
+table P { x: int, y: int = 0 }
+table Q { x: int }
+fn one() -> int { var top = 0; par for p in P where p.x > top * 2 { top += 1 }; return top }
+fn fine() -> int { let low = 3; var n = 0; par for p in P where p.x > low and count(q for q in Q where q.x < p.x) > 2 { n += 1 }; return n }
+print(one(), fine())
+//! line 3:32
+//! workers can't read `top` while they are adding to it

@@ -999,7 +999,7 @@ export class Checker {
     if (!h.par) return;
     if (!r.ok) this.err(`this loop can't run in parallel: ${r.why}`, r.pos, r.hint);
     // outer variables may only be folded into with += min= style updates
-    const inner = new Set(); const decl = x => { if (Array.isArray(x)) return x.forEach(decl); if (!x || typeof x !== 'object') return; if ((x.s === 'Let' || x.s === 'LetElse') || x.cond || x.gen || x.p === 'bind') { if (x.v) inner.add(x.v); if (x.iv) inner.add(x.iv); } for (const k in x) if (!LINKS.has(k)) decl(x[k]); }; decl(h.b); inner.add(h.g.v);
+    const inner = new Set(); const decl = x => { if (Array.isArray(x)) return x.forEach(decl); if (!x || typeof x !== 'object') return; if ((x.s === 'Let' || x.s === 'LetElse') || x.cond || x.gen || x.p === 'bind') { if (x.v) inner.add(x.v); if (x.iv) inner.add(x.iv); } for (const k in x) if (!LINKS.has(k)) decl(x[k]); }; decl([h.b, h.g.where]); inner.add(h.g.v);
     const red = new Map(), reads = new Set();
     const scan = x => {
       if (Array.isArray(x)) return x.forEach(scan); if (!x || typeof x !== 'object' || !(x.s || x.h || x.blk || x.gen || x.cond || x.arg || x.arm || x.p)) return;
@@ -1011,7 +1011,7 @@ export class Checker {
       for (const k in x) if (!LINKS.has(k)) scan(x[k]);
     };
     const scanIn = x => { const E = this.err; scan(x); };
-    scan(h.b); for (const v of red.keys()) if (reads.has(v)) this.err(`workers can't read \`${v.name}\` while they are adding to it`, h.pos);
+    scan([h.b, h.g.where]); for (const v of red.keys()) if (reads.has(v)) this.err(`workers can't read \`${v.name}\` while they are adding to it`, h.pos);
     h.red = [...red.keys()];
   }
 }
