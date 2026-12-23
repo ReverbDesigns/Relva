@@ -1,0 +1,184 @@
+=== an answer out of a rejected attempt
+table Stone { x: int key, mine: bool }
+for i in 0..5 { new Stone(i, i % 2 == 0) }
+fn worth(x: int) -> int = attempt {
+  Stone[x]!.mine = true
+  if x == 3 { reject -1000 }
+  reject count(s for s in Stone where s.mine) * 10 + x
+}
+print([worth(x) for x in 0..5], [s.mine for s in Stone])
+print(argmax(worth(s.x) for s in Stone)!.x)
+//> [30, 41, 32, -1000, 34] [true, false, true, false, true]
+//> 1
+=== every kind of answer, and nothing else comes out
+table T { id: int key, name: text, xs: [int], up: T?, kids: back T.up }
+struct Look { name: text, xs: [int], at: T? }
+enum Fate { Gone, Lives(name: text, xs: [int]) }
+let a = new T(1, "a", [1], none)
+let b = new T(2, "b", [2], a)
+var n = 5
+var word = "w"
+var ys = [1, 2]
+fn mess(x: T) { x.name += "!"; x.xs.push(9); x.up = x; delete x }
+let i = attempt { mess(b); n = 6; word = "x"; ys = []; reject n + len(b.kids) }
+let f = attempt { mess(b); n += 1; reject float(n) / 4.0 }
+let s = attempt { mess(b); mess(a); word += b.name + "{ys}"; ys.push(3); reject word }
+let l = attempt { mess(b); ys.push(3); ys.extend(b.xs); reject ys }
+let o = attempt { mess(b); if n > 9 { reject none }; reject [word + b.name, b.name] }
+let look = attempt { mess(b); ys.push(n); reject Look(b.name, ys, first(t for t in T where doomed(t))) }
+let row = attempt { mess(a); b.up = none; reject argmax(len(t.xs) for t in T)! }
+let fate = attempt { clear T; ys.reverse(); if n == 5 { reject Lives("{len(T)}", ys) }; reject Gone }
+let yes = attempt { mess(a); reject doomed(a) and not doomed(b) }
+print(i, f, s, l, o, yes)
+print(look.name, look.xs, look.at?.id ?? 0, row.id, row.name, fate)
+print(n, word, ys)
+for t in T { print(t.id, t.name, t.xs, t.up?.id ?? 0, [k.id for k in t.kids], doomed(t)) }
+//> 7 1.5 wb![1, 2] [1, 2, 3, 2, 9] ["wb!", "b!"] true
+//> b! [1, 2, 5] 2 1 a Lives("2", [2, 1])
+//> 5 w [1, 2]
+//> 1 a [1] 0 [2] false
+//> 2 b [2] 1 [] false
+=== an answer in the middle of a line
+var n = 5
+var xs = [1, 2, 3]
+var t = "t"
+fn three(a: int, b: [int], c: int) -> text = "{a} {b} {c}"
+print(n + attempt { n = 50; reject n } + n)
+print(three(xs.len, attempt { xs.push(4); xs[0] = 9; reject xs }, xs[0]), xs)
+print(xs[0] + attempt { for i in 0..100 { xs.push(i) }; reject xs.len } + xs[2], xs.len)
+print(t + attempt { t += "u"; reject t } + t, "{t}{attempt { t += "v"; print("gone"); reject "<{t}>" }}{t}")
+print([attempt { xs.push(i); n += i; reject n + xs.len } for i in 0..4], [attempt { xs.clear(); reject xs.len }; 2], xs[attempt { n = 1; reject n }])
+xs[attempt { xs = []; reject 1 }] += attempt { xs[1] = 100; n = 7; reject xs[1] + n }
+print(xs, n)
+let k = if attempt { n = 0; reject n == 0 } { attempt { n += 1; reject n } } else { 0 }
+print(k, match n { 5 => attempt { n = 1; reject n * 3 }, _ => 0 }, n)
+while attempt { n += 1; reject n < 8 } { n += 1 }
+if let g = attempt { n = 100; reject if n > 5 { n } else { none } } { print(g, n) }
+let h = attempt { reject xs.last() } else { fail("empty") }
+print(h, attempt { reject [x * 2 for x in xs] }.len)
+//> 60
+//> 3 [9, 2, 3, 4] 1 [1, 2, 3]
+//> 107 3
+//> ttut t<tv>t
+//> [9, 10, 11, 12] [0, 0] 2
+//> [1, 109, 3] 5
+//> 6 3 5
+//> 100 7
+//> 3 3
+=== answers inside answers
+table T { id: int key, n: int }
+let t = new T(1, 1)
+fn t1() -> T = T[1]!
+fn double(k: int) -> int = attempt { t1().n *= 2; if k == 0 { reject t1().n }; reject double(k - 1) + t1().n }
+print(double(4), t.n)
+let x = attempt {
+  t.n = 10
+  let y = attempt { t.n += 5; new T(2, 0); reject t.n * 100 + len(T) }
+  attempt { t.n += 1; new T(2, 7); if y == 0 { reject } }
+  attempt { t.n = 0; reject } else { t.n += 1000 }
+  reject "{y} {t.n} {T[2]!.n} {len(T)}"
+}
+print(x, t.n, len(T))
+attempt {
+  let u = new T(3, 3)
+  let same = attempt { u.n = 4; reject u }
+  assert(same.n == 3 and same == u)
+  t.n = attempt { t.n = 5; u.n += t.n; reject u.n }
+}
+print([(t.id * 10 + t.n) for t in T])
+//> 62 1
+//> 1502 1011 7 2 1 1
+//> [18, 33]
+=== an answer from the last line, a branch and a loop
+table T { id: int key, n: int }
+for i in 1..=4 { new T(i, i * i) }
+fn last(k: int) -> int { let t = T[k]!; attempt { t.n += 100; reject t.n } }
+fn branch(k: int) -> text {
+  if k > 2 { attempt { delete T[k]!; reject "{[t.id for t in T where not doomed(t)]}" } } else { "few" }
+}
+fn arm(k: int) -> int { match k { 1 => attempt { clear T; reject count(t for t in T where doomed(t)) }, 2 | 3 => 0, _ => attempt { reject k } } }
+fn search(want: int) -> int? = attempt {
+  for t in T { for i in 0..10 { t.n += 1; if t.n == want { reject t.id * 100 + i } } }
+  reject none
+}
+fn plain() { let y = attempt { new T(9, 9); reject len(T) }; print(y) }
+print(last(2), branch(3), branch(1), arm(1), arm(2), arm(5), search(12), search(99))
+plain()
+print([t.n for t in T], len(T))
+//> 104 [1, 2, 4] few 4 0 5 207 none
+//> 5
+//> [1, 4, 9, 16] 4
+=== an attempt in an arm of a match
+var n = 0
+for i in 0..4 {
+  match i {
+    1 => attempt { n += 10; if n > 5 { reject } } else { print("too much") }
+    2 => attempt { n += 1 }
+    _ => print("i", i)
+  }
+}
+match n { 1 => attempt { n = 9; reject }, _ => print("no") }
+print(n)
+//> i 0
+//> too much
+//> i 3
+//> 1
+=== an answer that is a row of a table that stays as it is
+table Town { name: text }
+table Road { from: Town, to: Town, long: int }
+let a = new Town("a")
+let b = new Town("b")
+let c = new Town("c")
+new Road(a, b, 5)
+new Road(a, c, 9)
+fn nearest(t: Town) -> Town? = argmin(r.long for r in Road where r.from == t)?.to
+let if_built = attempt { new Road(a, c, 1); reject nearest(a) }
+print(if_built?.name ?? "none", nearest(a)?.name ?? "none", len(Road))
+let towns = attempt { new Road(b, c, 1); delete b; reject [t for t in Town where doomed(t)] }
+print([t.name for t in towns], [doomed(t) for t in Town])
+//> c b 2
+//> ["b"] [false, false, false]
+=== whole numbers and decimals in one answer
+var n = 1
+fn f(k: int) -> float = attempt { if k == 1 { reject 1 }; reject 2.5 }
+let g = attempt { if n == 0 { reject 1 }; reject 2.5 }
+let small: byte = attempt { n = 7; reject 200 }
+let maybe: int? = attempt { if n == 1 { reject 3 }; reject none }
+print(f(1), f(2), g, small, maybe, 0.5 + attempt { reject 2.0 })
+//> 1.0 2.5 2.5 200 3 2.5
+=== a search that plays every move and takes it back
+table Cell { at: int key, who: int }
+for i in 0..9 { new Cell(i, 0) }
+fn has(a: int, b: int, c: int, who: int) -> bool = Cell[a]!.who == who and Cell[b]!.who == who and Cell[c]!.who == who
+fn won(who: int) -> bool = any(has(i, i + 3, i + 6, who) or has(i * 3, i * 3 + 1, i * 3 + 2, who) for i in 0..3) or has(0, 4, 8, who) or has(2, 4, 6, who)
+fn worth(c: Cell, who: int) -> int = attempt {
+  c.who = who
+  if won(who) { reject 1 }
+  reject -(max(worth(d, 3 - who) for d in Cell where d.who == 0) ?? 0)
+}
+Cell[0]!.who = 1
+Cell[1]!.who = 2
+print([worth(c, 1) for c in Cell where c.who == 0], [c.who for c in Cell])
+//> [0, 1, 1, 0, 1, 0, 0] [1, 2, 0, 0, 0, 0, 0, 0, 0]
+=== a look ahead that draws and answers
+table Ball { x: float, v: float }
+let b = new Ball(0.0, 1.0)
+fn step() { for b in Ball { b.x += b.v; draw_dot(b.x, 0.0, 0xffffff) } }
+fn after(k: int) -> float = attempt { for i in 0..k { step() }; reject sum(b.x for b in Ball) }
+print(after(3), b.x)
+//> 3.0 0.0
+=== an answer as a default and as a constant
+table Log { n: int }
+const next = attempt { new Log(0); reject len(Log) }
+table T { id: int = attempt { new Log(1); new Log(2); reject len(Log) * 10 }, n: int = 1 }
+print(new T().id, next, len(Log))
+new Log(5)
+print(new T().id, next, len(Log))
+//> 20 1 0
+//> 30 2 1
+=== a stop inside a look ahead shows what was printed
+var n = 1
+let x = attempt { n = 0; print("before"); if n == 0 { fail("stopped") }; reject 5 }
+print(x)
+//> before
+//x stopped

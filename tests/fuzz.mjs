@@ -1,5 +1,5 @@
 // Random programs against an independent model.   node tests/fuzz.mjs [first seed] [how many] [every n-th of each kind also natively under memory detectors]
-// Of every eight, one is about links, one about `attempt`, one about values and five about loops over lists, which are the quickest to try. They are made in tests/random.
+// Of every eight, one is about links, one about `attempt`, with and without an answer, one about values and five about loops over lists, which are the quickest to try. They are made in tests/random.
 // Every program runs on the normal runtime and on one that overwrites freed memory and never hands it out again, so that reading something too late shows.
 // Half of the first two kinds settle deletions link by link from the start, which the compiler normally keeps for deep chains.
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import { spawn } from 'node:child_process'; import { fileURLToPath } from 'node:url';

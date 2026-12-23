@@ -1,9 +1,16 @@
 # What changed
 
-## 0.4.1
+## 0.5
 
-Programs mean the same as in 0.4.
+**Please update.** Two bugs in earlier versions broke the promise that a `reject` takes everything back, without any error:
 
+* **A list could stay changed** (0.3 and 0.4). If a block added to a list and also emptied it inside the value of `[value; n]`, the list stayed empty afterwards.
+* **A file could be written inside an `attempt`** (0.2 to 0.4), if that happened inside a text, as in `print("{...}")`. The compiler didn't look there. It refuses that now.
+
+What is new:
+
+* **An `attempt` can answer a question.** `let lost = attempt { delay(f, 80); reject minutes_lost(f) }` changes the real data, works the answer out, and takes everything back. Only the answer comes out: a number, a text, a list, or anything else you can keep in a variable. Before, not even a yes or no came out without two blocks inside each other. [The guide](docs/guide.md#what-if) has the rules.
+* **An `attempt` can stand in an arm of a `match`** without braces around it.
 * **Calls from JavaScript with plain values cost much less.** An empty call took about 90 ns and takes about 15 now, and a short question is answered about three times as fast. Build your module again to get this.
 * **Install it with one line:** `npm install --save-dev github:ReverbDesigns/verdigris-lang`. It brings 0.6 MB, no longer 5.2.
 * **A benchmark that anyone can repeat:** [`bench/whatif`](bench/whatif) asks 50,000 times what would happen if, in Verdigris and in three kinds of JavaScript.

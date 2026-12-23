@@ -108,6 +108,33 @@ Not enough, still 100
 * **Random numbers move on**, even after a `reject`. Otherwise another try would always meet the same bad luck. For a look ahead that has to come true, `let here = seed()` notes where the numbers are, and `seed(here)` goes back there.
 * **To say why something was rejected, use the `else` block**, because the text from the rejected block is gone.
 
+### What if?
+
+A `reject` can carry an answer. Then the `attempt` is a value: everything it did is taken back, and only the answer comes out.
+
+```rust verdigris
+table Task { name: text key, days: int, after: Task? = none }
+let dig = new Task("dig", 5)
+let build = new Task("build", 20, dig)
+let paint = new Task("paint", 4, build)
+
+fn ready(t: Task) -> int = t.days + (if let a = t.after { ready(a) } else { 0 })
+
+fn ready_if(late: Task, days: int) -> int = attempt {
+  late.days += days
+  reject ready(Task["paint"]!)
+}
+print(ready(paint), ready_if(dig, 3), ready(paint))
+```
+
+```text prints
+29 32 29
+```
+
+* **Every way through the block has to end in a `reject` with a value**, and all of them need the same type. The compiler checks both. So such a block needs no `else`, and it may draw.
+* **It can stand wherever a value can**: after `let`, in a condition, in a list, as the last line of a function. Inside another `attempt` as well, so a function can try a move, and then every reply to it.
+* **The answer can be anything you can keep in a variable.** A row can be the answer only if the block adds no rows to its table. Otherwise it might be one that is about to vanish, and the compiler refuses it.
+
 ## The language
 
 | | |
@@ -130,6 +157,7 @@ Not enough, still 100
 | `pure fn` | promises to touch nothing, and the compiler checks it |
 | `par for x in T { }` | runs on all processors, if the compiler can prove that is safe; the answer is the same on any number of them |
 | `attempt { ... reject ... } else { ... }` | all of the block happens, or none of it |
+| `let x = attempt { ... reject value }` | none of the block happens, and `x` is the answer to "what if?" |
 | `"{name} is {x:.2}"` | text with values in it |
 | `use area from "shapes.vg"`, `pub fn` | bring in a name from another file, share one |
 | `read_file write_file append_file args` | files, and the words the program was started with |

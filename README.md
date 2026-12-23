@@ -333,17 +333,40 @@ leave(text)
 
 ## What if?
 
-Planning tools and games keep asking what would happen if. [`bench/whatif`](bench/whatif) asks it 50,000 times about the flights of an airline, in Verdigris and in three kinds of JavaScript, and checks that all of them give the same answers. In short, for one question:
+Planning tools and games keep asking what would happen if. An `attempt` can answer: it changes the real data, works the answer out, and takes everything back.
 
-* **`attempt` costs about as much as undo by hand in JavaScript.** When a flight leaves late, it takes 52 ns against 52 in a browser, and 66 against 49 in Node. When a flight is cancelled, it takes 1,440 ns against 1,020, and 1,258 against 1,229. On a second server it was up to a third slower for the late flights, and level for the cancelled ones.
-* **Copying everything first, the way that can't go wrong in JavaScript, costs 576,000 ns.**
-* **A slip of one line spoiled the data without a word** in 11 of 56 cases in JavaScript with undo by hand, and in 4 of 48 in Verdigris.
+```rust verdigris
+table Flight { number: int key, late: int = 0, next: Flight? = none }
+let last = new Flight(3)
+let second = new Flight(2, next: last)
+let first_out = new Flight(1, next: second)
+
+fn delay(f: Flight, minutes: int) {
+  f.late = minutes
+  if let n = f.next { if minutes > 30 { delay(n, minutes - 30) } }   // each break makes up for 30 minutes
+}
+fn minutes_lost(f: Flight, minutes: int) -> int = attempt {
+  delay(f, minutes)
+  reject sum(f.late for f in Flight)
+}
+print(minutes_lost(first_out, 80), [f.late for f in Flight])
+```
+
+```text prints
+150 [0, 0, 0]
+```
+
+[`bench/whatif`](bench/whatif) asks such questions 50,000 times about a larger airline, in Verdigris and in three kinds of JavaScript, and checks that all of them give the same answers. In short, for one question:
+
+* **`attempt` takes 66 ns in a browser**, where undo by hand in JavaScript takes 70. In Node it is 91 against 73.
+* **Copying everything first, the way that can't go wrong in JavaScript, costs 936,000 ns.**
+* **A slip of one line spoiled the data without a word** in 11 of 56 cases in JavaScript with undo by hand, and in none of 36 in Verdigris.
 
 `node bench/whatif/run.mjs` repeats the speed test in a few seconds.
 
 ## How far to trust it
 
-This is version 0.4, a prototype. Please don't build anything important on it yet. If you have an older version, please update. All of them had [bugs](CHANGELOG.md) that could give wrong answers without any error.
+This is version 0.5, a prototype. Please don't build anything important on it yet. If you have an older version, please update. All of them had [bugs](CHANGELOG.md) that could give wrong answers without any error.
 
 What has been checked:
 

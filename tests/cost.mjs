@@ -63,6 +63,16 @@ let t = clock()
 attempt { for i in 0..300_000 { attempt { let r = rows[i % 100]; r.n += 1; r.t = "b"; r.xs[0] = i; if i % 7 < 3 { reject } } }; reject }
 print((clock() - t) * 1000.0)
 assert(all(r.n == 0 and r.t == "a" and r.xs == [1, 2, 3] for r in Row))`],
+  ['300,000 answers out of rejected attempts, without piling up memory', 1500, 8, `
+table Row { n: int, t: text, xs: [int] }
+for i in 0..100 { new Row(0, "a", [1, 2, 3]) }
+let rows = [r for r in Row]
+fn look(r: Row, i: int) -> [int] = attempt { r.n += 1; r.t += "b"; r.xs.push(i); if i % 7 < 3 { reject [] }; reject r.xs }
+var most = 0
+let t = clock()
+for i in 0..300_000 { most += look(rows[i % 100], i).len }
+print((clock() - t) * 1000.0)
+assert(most == 685_712 and all(r.n == 0 and r.t == "a" and r.xs == [1, 2, 3] for r in Row))`],
   // Node and browsers only swap in fast code when a function is called again, and the main program is called once
   ['a busy loop in the main program, next to the same loop in a function that is called often', 200, 0, `
 table P { x: float, v: float }
