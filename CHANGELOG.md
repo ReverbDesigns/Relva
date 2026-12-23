@@ -1,5 +1,15 @@
 # What changed
 
+## 0.4.1
+
+Programs mean the same as in 0.4.
+
+* **Calls from JavaScript with plain values cost much less.** An empty call took about 90 ns and takes about 15 now, and a short question is answered about three times as fast. Build your module again to get this.
+* **Install it with one line:** `npm install --save-dev github:ReverbDesigns/verdigris-lang`. It brings 0.6 MB, no longer 5.2.
+* **A benchmark that anyone can repeat:** [`bench/whatif`](bench/whatif) asks 50,000 times what would happen if, in Verdigris and in three kinds of JavaScript.
+
+One correction: the README and the page said that no other language repairs every link, makes you look again afterwards, or undoes a whole block. Loglan '82 and NetLogo, Lyric, and Verse do. The closest relative is Lyric, not Rune.
+
 ## 0.4
 
 **Please update if you have an older version and use `par for`.** The compiler accepted three kinds of parallel loops that it should have refused, in 0.1, 0.2 and 0.3. As native programs they gave wrong answers without any error:

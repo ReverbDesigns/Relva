@@ -335,7 +335,7 @@ leave(text)
 
 Planning tools and games keep asking what would happen if. [`bench/whatif`](bench/whatif) asks it 50,000 times about the flights of an airline, in Verdigris and in three kinds of JavaScript, and checks that all of them give the same answers. In short, for one question:
 
-* **`attempt` takes 52 ns in a browser**, where undo by hand in JavaScript takes 54. In Node it is 66 against 49.
+* **`attempt` costs about as much as undo by hand in JavaScript.** When a flight leaves late, it takes 52 ns against 52 in a browser, and 66 against 49 in Node. When a flight is cancelled, it takes 1,440 ns against 1,020, and 1,258 against 1,229. On a second server it was up to a third slower for the late flights, and level for the cancelled ones.
 * **Copying everything first, the way that can't go wrong in JavaScript, costs 576,000 ns.**
 * **A slip of one line spoiled the data without a word** in 11 of 56 cases in JavaScript with undo by hand, and in 4 of 48 in Verdigris.
 
@@ -369,11 +369,13 @@ If you find a program that compiles and then crashes, that is a bug worth report
 
 ## Where the ideas come from
 
-Databases have kept references valid for decades. The closest relative is [Rune](https://github.com/google/rune), an unfinished experiment from Google that declares relations between classes the way a database declares foreign keys, destroys children along with their parent, and stores each field in an array of its own. The [Flecs](https://github.com/SanderMertens/flecs) game library cleans up links on delete. [Hylo](https://github.com/hylo-lang/hylo) builds on plain values, [Vale](https://vale.dev) checks old references as a program runs, and [Dex](https://github.com/google-research/dex-lang) keeps parallel loops safe through its types.
+Most of the parts aren't new. Databases have cleaned up after a delete for decades. In [Loglan '82](https://github.com/loglan/loglan), `kill` empties every reference to an object, and in [NetLogo](https://docs.netlogo.org/dictionary.html#die) a dead agent becomes `nobody` in every variable. In [Verse](https://dev.epicgames.com/documentation/fortnite/speculative-execution), the language of Epic Games for Fortnite, an expression that fails takes back what it changed, and Haskell has [transactions over memory](https://hackage.haskell.org/package/stm). [SETL](https://doi.org/10.1145/567752.567771) picked data structures from the way a program used them, in 1979.
 
-Undo for a whole block isn't new either. In [Verse](https://dev.epicgames.com/documentation/fortnite/speculative-execution), the language of Epic Games for Fortnite, an expression that fails takes back what it changed, and Haskell has [transactions over memory](https://hackage.haskell.org/package/stm).
+The closest relative is [Lyric](https://github.com/waywardgeek/lyric) by Bill Cox, one of the people behind Google's [Rune](https://github.com/google/rune). It is older than Verdigris, and its compiler is written in Lyric. It declares which objects own which, keeps both ends of a link right, and refuses a variable whose object may be gone. Verdigris repairs that variable instead, and adds undo, parallel loops that are proven safe, and a module for JavaScript.
 
-A search turned up no language that puts these together with the rest: one sweep that repairs every link wherever it is kept, a compiler that makes you look again afterwards, and a memory layout chosen from how the program uses its data. If you know of one, please open an issue.
+The [Flecs](https://github.com/SanderMertens/flecs) game library cleans up links on delete. [Hylo](https://github.com/hylo-lang/hylo) builds on plain values, [Vale](https://vale.dev) checks old references as a program runs, and [Dex](https://github.com/google-research/dex-lang) keeps parallel loops safe through its types.
+
+We haven't found another language that puts all of this together. If you know of one, please open an issue.
 
 ## Who made it
 

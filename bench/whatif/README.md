@@ -31,6 +31,8 @@ The middle of 21 to 25 rounds for one question:
 
 Measured on a shared cloud server with an Intel Xeon at 2.1 GHz. The times vary by a third from run to run, so small differences mean nothing.
 
+A second server, an Intel Xeon at 2.3 GHz, with one call for each question against undo by hand: 53 and 56 ns against 42 in Node 22 (two runs), and 46 to 50 ns against 36 to 46 in Chrome 159 (three runs). For cancelled flights the two were level, at 1,050 to 1,560 ns against 1,240 to 1,570.
+
 * **Working the answer out directly is always fastest.** If a question is as simple as the first one, do that.
 * **Undo is not what costs time.** Inside the program, a question about a late flight takes about 46 ns with `attempt` and 32 ns with undo by hand. The rest is the border between JavaScript and the program. In 0.4 a call cost about 90 ns, even if it did nothing. Now it is about 15 ([field note 28](../../FIELD-NOTES.md)).
 * **Copying is what `attempt` replaces**, because it is the way that can't go wrong. It pays for everything that stays the same: here 240 flights and 1,440 bookings, for every question.
