@@ -4,7 +4,7 @@
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import { execFile } from 'node:child_process'; import { fileURLToPath } from 'node:url';
 import { compile, formatError } from '../src/verdigris.js'; import { emitJs } from '../src/emit_js.js'; import { asLib } from '../src/emit_lib.js'; import { gccOptions } from '../src/emit_c.js'; import { dice } from './random/common.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url)), read = f => fs.readFileSync(path.join(here, f)), b64 = b => Buffer.from(b).toString('base64'), glue = read('../src/glue.js').toString(), wasm = read('../runtime/rt.wasm'), runtime = path.join(here, '../runtime/rt.c');
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vglib-')), SAFE = ['-fsanitize=address,undefined', '-fno-sanitize-recover=all']; process.on('exit', () => fs.rmSync(root, { recursive: true, force: true }));
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vglib-')), SAFE = ['-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-U_FORTIFY_SOURCE']; process.on('exit', () => fs.rmSync(root, { recursive: true, force: true }));
 const sh = (cmd, args, o = {}) => new Promise(done => { const c = execFile(cmd, args, { encoding: 'utf8', maxBuffer: 1 << 28, timeout: 120000, ...o }, (e, out, err) => done({ code: e ? e.code ?? (e.signal || 'timeout') : 0, out, err })); c.stdin.on('error', () => {}); c.stdin.end(o.input ?? ''); }); // some programs end before they have read anything
 const need = r => { if (r.code) throw new Error(r.err.slice(0, 3000) || `exit ${r.code}`); return r.out; };
 
@@ -30,7 +30,7 @@ async function test(name, libs, main, want, more = {}) {
   for (const how of more.ways ?? WAYS) {
     n++; try {
       const r = await make(path.join(root, `t${n}`), libs, START + Object.keys(libs).map(l => `#include "${l}.h"\n`).join('') + main, how, more), end = more.end ?? 0, got = r.out + (more.err ? r.err : ''); fs.rmSync(path.join(root, `t${n}`), { recursive: true });
-      if (r.code !== end) throw new Error(`exit ${r.code} instead of ${end}\n${r.out.slice(-600)}\n${r.err.slice(0, 2500)}`); if (got.trim() !== want.trim()) { const a = got.trim().split('\n'), b = want.trim().split('\n'), k = b.findIndex((x, i) => x !== a[i]); throw new Error(`line ${k + 1}\n  wanted ${b[k]}\n  got    ${a[k]}`); }
+      if (more.says && !more.says.test(r.err)) throw new Error(`nothing about ${more.says}\n${r.err.slice(0, 1500)}`); if (r.code !== end) throw new Error(`exit ${r.code} instead of ${end}\n${r.out.slice(-600)}\n${r.err.slice(0, 2500)}`); if (got.trim() !== want.trim()) { const a = got.trim().split('\n'), b = want.trim().split('\n'), k = b.findIndex((x, i) => x !== a[i]); throw new Error(`line ${k + 1}\n  wanted ${b[k]}\n  got    ${a[k]}`); }
     } catch (e) { bad++; console.log(`FAIL ${name} [${how}]\n${e.message}\n`); }
   }
 }
@@ -224,6 +224,8 @@ int main(void) { game_world_options o = { line, oops, 0 }; it_world_options q = 
     if (!game_Player_gone(p)) puts("still here");
     if (i % 20 == 0) { q.error = oops; q.print = NULL; it_world_start(&q); it_build(9); } if (i == rounds / 10) early = used(); }
   game_world_end(); it_world_end(); printf("%d\\n", used() < early + 2000); printf("%d errors\\n", errors); return 0; }`.replace('ROUNDS', '400'), `${'ready\nerror: no more than 8, please (line 5 of main.vg)\n'.repeat(20)}1\n20 errors`, { ways: ['C'] });
+await test('a text used after tidying up is found by the memory detectors', { game: GAME }, `int main(void) {
+  game_world_options o = { line, oops, 0 }; game_world_start(&o); const char *s = game_Player_name(game_arrive("Ada", 1, 2)); printf("%s\\n", s); fflush(stdout); game_world_tidy(); printf("%s\\n", s); return 0; }`, 'Ada', { ways: ['memory'], end: 1, says: /heap-use-after-free/ });
 await test('rows that come and go take the same few places', { game: GAME }, `static long used(void) { long all = 0, here = 0; FILE *f = fopen("/proc/self/statm", "r"); if (!f || fscanf(f, "%ld %ld", &all, &here) != 2) puts("no statm"); if (f) fclose(f); return here * 4; }
 int main(void) { game_world_options o = { line, oops, 0 }; game_world_start(&o); game_Player *stays = game_arrive("stays", 7, 0); long early = 0; for (int i = 0; i < 300000; i++) { game_leave(game_arrive("goes", i, 0)); if (i == 1000) early = used(); }
   printf("%d %g %zu\\n", used() < early + 1000, game_Player_x(stays), game_players().count); game_world_end(); return errors; }`, '1 7 1', { ways: ['C'] });
