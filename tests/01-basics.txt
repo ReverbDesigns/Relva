@@ -451,3 +451,20 @@ print(sum(float(p.at.x) * 1.1 + float(p.at.y) * float(p.way.x) for p in P))
 //> 0.8380124872246022
 //> 362.568 2349.3247
 //> -1652.3985027743283
+=== your own functions may be called join, find or clear
+table Player { name: text }
+fn join(name: text) -> Player = new Player(name)
+fn find(n: int) -> text = "found {n}"
+fn clear() { for p in Player { delete p }; commit }
+join("Ada")
+join("Bob")
+print([p.name for p in Player].join(", "), find(3), "abc".find("c")!)
+var xs = [3, 1]
+xs.sort()
+for p in Player { xs.push(5); xs.clear() }
+print(xs, len(Player))
+clear()
+print(len(Player))
+//> Ada, Bob found 3 2
+//> [] 2
+//> 0

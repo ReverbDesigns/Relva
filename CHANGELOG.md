@@ -4,6 +4,7 @@
 
 * **An `attempt` takes back what it printed.** The text now waits until the block has succeeded. Before, it stayed on the screen even after a `reject`, although the documents promised all or nothing. If your program prints inside an `attempt` to say why it was rejected, move that to the `else` block.
 * **Drawing and `input()` are refused inside an `attempt`**, as writing files already was, because they can't be taken back either.
+* **Your own functions may be called `join`, `find`, `swap`, `clear`** or like any other built-in function that is written after a dot. `join("Ada")` is yours, and `names.join(", ")` is still the built-in one.
 
 ## 0.3
 

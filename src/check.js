@@ -15,6 +15,8 @@ const DRAW = { draw_clear: [INT], draw_fade: [FLOAT], draw_dot: [FLOAT, FLOAT, I
   screen_w: [], screen_h: [], touch_x: [], touch_y: [], touching: [] };
 // what can't be undone, so an `attempt` refuses it. (Printed text is held back instead, and random numbers move on, so that another try gets new luck.)
 const LASTING = [['saves', /^(write|append)_file$/, 'writes a file', "a file on disk can't be rolled back: write it after the block"], ['draws', /^draw_/, 'draws', "what is on the screen can't be taken back: draw it after the block"], ['asks', /^input$/, 'reads the input', "what was read can't be given back: read it before the block"]];
+// built-in functions of text and lists that are written after a dot. Your own function may have the same name: `join("Ada")` is yours, `names.join(", ")` is built in
+const METHODS = new Set(['join', 'last', ...Object.keys(TEXTFN), ...Object.keys(LISTMUT)]), reserved = n => BUILTINS.has(n) && !METHODS.has(n);
 export const BUILTINS = new Set(['print', 'len', 'clamp', 'pow', 'atan2', 'dot', 'rand', 'rand_int', 'seed', 'fail', 'assert', 'clock', 'input', 'args', 'read_file', 'write_file', 'append_file', 'join', 'last', 'doomed',
   ...AGGS, ...MATH1, ...Object.keys(TEXTFN), ...Object.keys(LISTMUT), ...Object.keys(DRAW), ...Object.keys(BASE)]);
 
@@ -45,6 +47,7 @@ export class Checker {
   get variants() { return this.mod.variants; }
   get fns() { return this.mod.fns; }
   get consts() { return this.mod.consts; }
+  fnOf(f) { return f.k === 'Field' && METHODS.has(f.n) ? undefined : this.fns.get(f.n); } // your own function that a call means, if any
   within(m, f) { const old = this.mod; this.mod = m; try { return f(); } finally { this.mod = old; } }
   addVariants(o) { for (const v of o.variants) { if (!this.variants.has(v.name)) this.variants.set(v.name, []); this.variants.get(v.name).push(v); } }
   bring(u) {
@@ -56,7 +59,7 @@ export class Checker {
       const t = !d.ast ? d.k === 'Fn' ? this.fns : this.consts : this.types;
       if (t.get(x.as) === d) this.err(`\`${x.as}\` is already here`, x.asPos);
       if (this.types.has(x.as) || this.fns.has(x.as) || this.consts.has(x.as)) this.err(`this file already has something called \`${x.as}\``, x.asPos, `use another name for it here: \`use ${x.name} as ${upper(x.name) ? 'Other' + x.name : 'other_' + x.name} from ...\``);
-      if (BUILTINS.has(x.as)) this.err(`\`${x.as}\` is built in`, x.asPos, 'pick another name with `as`');
+      if (reserved(x.as)) this.err(`\`${x.as}\` is built in`, x.asPos, 'pick another name with `as`');
       t.set(x.as, d); if (d.k === 'enum') this.addVariants(d);
     });
   }
@@ -67,7 +70,7 @@ export class Checker {
       if (d.k === 'Const') { if (this.consts.has(d.name)) this.err(`\`${d.name}\` is defined twice`, d.pos); this.consts.set(d.name, d); return; }
       if (d.k === 'Fn') {
         if (this.fns.has(d.name)) this.err(`function \`${d.name}\` is defined twice`, d.pos);
-        if (BUILTINS.has(d.name)) this.err(`\`${d.name}\` is built in`, d.pos, 'pick another name');
+        if (reserved(d.name)) this.err(`\`${d.name}\` is built in`, d.pos, 'pick another name');
         this.fns.set(d.name, d); return;
       }
       if (this.types.has(d.name) || BASE[d.name]) this.err(`\`${d.name}\` is defined twice`, d.pos);
@@ -147,7 +150,7 @@ export class Checker {
       if (Array.isArray(x)) return x.forEach(y => scan(y, c));
       if (!x || typeof x !== 'object') return;
       if (x.k === 'Commit') c.commit = true;
-      if (x.k === 'Call') c.calls.add(x.f.n);
+      if (x.k === 'Call' && !(x.f.k === 'Field' && METHODS.has(x.f.n))) c.calls.add(x.f.n);
       for (const k in x) if (k !== 'pos') scan(x[k], c);
     };
     for (const m of this.files) for (const d of m.fns.values()) if (d.mod === m) { const c = { commit: false, calls: new Set() }; scan(d.expr || d.body, c); direct.set(d, c.commit); calls.set(d, [...c.calls].map(n => m.fns.get(n)).filter(Boolean)); }
@@ -216,7 +219,7 @@ export class Checker {
   loop(info, asts, f, after) {
     // anything the loop might delete has to be treated as deleted from the first iteration on
     if (this.mayCommit(asts)) {
-      if (info.walks) { let p = null; const look = x => { if (p !== null || !x || typeof x !== 'object') return; if (x.k === 'Commit' || (x.k === 'Call' && this.commits.get(this.fns.get(x.f.n)))) { p = x; return; } for (const k in x) if (k !== 'pos') look(x[k]); }; look(asts);
+      if (info.walks) { let p = null; const look = x => { if (p !== null || !x || typeof x !== 'object') return; if (x.k === 'Commit' || (x.k === 'Call' && this.commits.get(this.fnOf(x.f)))) { p = x; return; } for (const k in x) if (k !== 'pos') look(x[k]); }; look(asts);
         this.fx.loops.push(info); this.onCommit(p.pos, p.k === 'Commit' ? '`commit`' : `\`${p.f.n}\` commits, so it`); }
       for (const v of this.liveVars()) if (this.ty.fragile(v.t)) { this.fx.weak.add(v); v.everWeak = true; v.weakPos ??= asts[0]?.pos; }
     }
@@ -754,9 +757,9 @@ export class Checker {
       if (d?.k === 'table') this.err(`rows are made with \`new\``, e.pos, `write \`new ${name}(...)\``);
       this.err(`there is nothing called \`${name}\``, e.pos, near(name, [...this.types.keys(), ...this.variants.keys()]) ? `did you mean \`${near(name, [...this.types.keys(), ...this.variants.keys()])}\`?` : undefined);
     }
-    const d = this.fns.get(name);
+    const d = this.fnOf(f);
     if (d) return this.callFn(d, args, e, ok);
-    if (BUILTINS.has(name)) return this.builtin(name, args, e, want);
+    if (BUILTINS.has(name)) try { return this.builtin(name, args, e, want); } catch (x) { if (x instanceof VgError && this.fns.has(name)) x.hint = `after a dot, \`${name}\` is the built-in one. Yours is called like this: \`${name}(...)\``; throw x; }
     if (this.find(name)) this.err(`\`${name}\` is a value, not a function`, e.pos);
     const g = near(name, [...this.fns.keys(), ...BUILTINS]); this.err(`there is no function called \`${name}\``, e.pos, g ? `did you mean \`${g}\`?` : undefined);
   }
