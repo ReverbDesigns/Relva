@@ -15,7 +15,7 @@ What is new:
 * **JavaScript can call a program.** `vg build game.vg --js` makes a module for web pages and Node, with a description for TypeScript. A row that JavaScript holds stays right after every `commit`, or says that it is gone. [The guide](docs/guide.md#from-javascript) shows how, and `examples/drones` is a page to start from.
 * **An `attempt` takes back what it printed.** The text now waits until the block has succeeded. Before, it stayed on the screen even after a `reject`, although the documents promised all or nothing. If your program prints inside an `attempt` to say why it was rejected, move that to the `else` block.
 * **An `attempt` can't read the input, and draws only when it looks ahead.** `input()` can't be taken back, so it is refused, as writing files already was. Drawing is refused too, except in a block that always ends in `reject`.
-* **The same digits everywhere.** A program prints the same numbers as a native program, in a browser and in Node, on any number of processors. `sin`, `cos`, `tan`, `exp`, `ln`, `pow` and `atan2` are our own now, and `a * b + c` is rounded twice on every computer. Some results differ from 0.3 in the last digit.
+* **The same digits everywhere.** A program prints the same numbers as a native program, in a browser and in Node, on any number of processors. `sin`, `cos`, `tan`, `exp`, `ln`, `pow` and `atan2` are our own now, and `a * b + c` is rounded twice on every computer. Some results differ from 0.3 in the last digit. It has a price: programs that calculate a lot with floats can be up to a sixth slower, and a good C library is a little more precise in the last digit.
 * **`seed()` without a number** gives the place where the random numbers are, and `seed(here)` goes back to it.
 * **Your own functions may be called `join`, `find`, `swap`, `clear`** or like any other built-in function that is written after a dot. `join("Ada")` is yours, and `names.join(", ")` is still the built-in one.
 * **Smaller additions:** `first` works on tables and back links, `doomed` takes a link that may be empty, a `match` can stand on one line, `sin` and its relatives take an `f32`, and a loop inside a `par for` may use `break`.
@@ -26,6 +26,8 @@ What is better:
 * **Busy loops outside functions are two to four times faster as WebAssembly**, so in the playground too.
 * **`vg run --wasm` has room for hundreds of thousands of calls inside each other**, as native programs do.
 * **More tests:** random parallel loops on 1 to 4 threads, random programs called from JavaScript, random code whose loops the compiler moves, and hundreds of thousands of values of `sin` and the others, compared bit for bit.
+
+One correction: earlier versions of the README said that Verdigris was faster than ordinary safe Rust in four of the seven speed tests. Measured again with more runs, it is three, with two level and two slower.
 
 Most of this comes from [field notes](FIELD-NOTES.md): what went wrong while real programs were written with 0.3.
 

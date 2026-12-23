@@ -21,6 +21,7 @@ const HELP = `Verdigris 0.4
   --paranoid  native build with every memory detector on, and a leak check at exit`;
 if (!cmd || !file) { console.log(HELP); process.exit(cmd ? 2 : 0); }
 if (more.length) { console.error(`I don't know what to do with \`${more[0]}\`. Words for the program itself go after \`--\``); process.exit(2); }
+if (flag('--js') && cmd !== 'build') { console.error('`--js` goes with `build`: vg build ' + file + ' --js'); process.exit(2); }
 if (!fs.existsSync(file)) { console.error(`there is no file ${file}`); process.exit(2); }
 const src = fs.readFileSync(file, 'utf8'), from = { name: file, load: fileLoader(file) }, bail = es => { for (const e of es) console.error(formatError(src, e, file) + '\n'); process.exit(1); };
 export function build(c, out, paranoid) {

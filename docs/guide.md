@@ -320,7 +320,7 @@ shoot: `p`: this Player is gone
 * **If the program stops with an error, that world is over.** The call throws `Stopped`, and so does every later one. Other worlds go on.
 * **Calls go one way.** The program can't call JavaScript. Let a function return what the page needs to know. What `draw_...` draws isn't shown either.
 
-A call takes about a tenth of a microsecond, and handing over 10,000 positions as a list about a tenth of a millisecond. The file starts at about 100 KB, or 40 KB as a server sends it. A page has to come from a web server, because browsers don't load modules from a folder. [`examples/drones`](../examples/drones) is a small page to start from.
+A call takes about a tenth of a microsecond, and handing over 10,000 positions as a list about a tenth of a millisecond. The file starts at about 100 KB, or 40 KB as a server sends it. A page has to come from a web server, because browsers don't load modules from a folder. Node before 20.19 wants another name for a module: add `-o game.mjs`. [`examples/drones`](../examples/drones) is a small page to start from.
 
 ## Why a program cannot touch freed memory
 

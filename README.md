@@ -264,7 +264,7 @@ The [guide](docs/guide.md) has the whole language on one page, the safety argume
   </picture>
 </p>
 
-Shorter is faster, and each test has its own scale. Against Rust written the usual safe way, Verdigris was faster in four of the seven tests, level in one and slower in two. Against Rust tuned by hand, partly with `unsafe`, it was level or slightly ahead in four of five, and 2.4 times slower at counting words.
+Shorter is faster, and each test has its own scale. Against Rust written the usual safe way, Verdigris was faster in three of the seven tests, level in two and slower in two. Against Rust tuned by hand, partly with `unsafe`, it was level or ahead in two of five, up to a quarter slower in two, and 2.4 times slower at counting words.
 
 It is quick because the compiler sees every use of every field, and no program can observe where a field is kept. So fields that are used together are stored together, and fields that loops scan alone get an array of their own.
 
@@ -273,24 +273,26 @@ It is quick because the compiler sees every use of every field, and no program c
 
 <br>
 
-Best of eleven runs, taken in turns, on a two-core Intel Xeon server at 2.1 GHz. rustc 1.97 (`opt-level=3`, `target-cpu=native`, one codegen unit) and gcc 13 (`-O3 -march=native`), standard library only. Size counts words and symbols in the source.
+Best of 41 runs, taken in turns, on a two-core Intel Xeon server at 2.3 GHz. rustc 1.97 (`opt-level=3`, `target-cpu=native`, one codegen unit) and gcc 13 (`-O3 -march=native`), standard library only. Size counts words and symbols in the source.
 
 <!-- results -->
 | | Verdigris | Safe Rust | Tuned Rust | Size, Verdigris / safe Rust |
 |---|---|---|---|---|
-| Move a million particles | 176 ms, 46 MB | 335 ms, 44 MB | 178 ms, 50 MB | 150 / 342 |
-| Build and walk trees | 152 ms, 36 MB | 765 ms, 66 MB | 158 ms, 18 MB | 148 / 235 |
-| Rank a million web pages | 1,454 ms, 97 MB | 1,826 ms, 179 MB | 1,469 ms, 110 MB | 230 / 376 |
-| A game world | 339 ms, 12 MB | 393 ms, 16 MB | 403 ms, 17 MB | 391 / 1,096 |
-| Count three million words | 77 ms, 52 MB | 66 ms, 21 MB | 32 ms, 21 MB | 154 / 263 |
-| Primes below 50 million | 240 ms, 49 MB | 231 ms, 50 MB | not written | 95 / 142 |
-| Orbits of five planets | 209 ms, 10 MB | 152 ms, 10 MB | not written | 476 / 801 |
+| Move a million particles | 172 ms, 46 MB | 355 ms, 44 MB | 171 ms, 50 MB | 150 / 342 |
+| Build and walk trees | 176 ms, 36 MB | 913 ms, 66 MB | 156 ms, 18 MB | 148 / 235 |
+| Rank a million web pages | 1,681 ms, 97 MB | 1,791 ms, 179 MB | 1,371 ms, 110 MB | 230 / 376 |
+| A game world | 339 ms, 12 MB | 411 ms, 16 MB | 398 ms, 17 MB | 391 / 1,096 |
+| Count three million words | 85 ms, 52 MB | 72 ms, 21 MB | 35 ms, 21 MB | 154 / 263 |
+| Primes below 50 million | 275 ms, 49 MB | 271 ms, 50 MB | not written | 95 / 142 |
+| Orbits of five planets | 247 ms, 10 MB | 164 ms, 10 MB | not written | 476 / 801 |
 | All seven | | | | 1,644 / 3,255 |
 <!-- /results -->
 
 Verdigris loses at orbits because it follows links where Rust uses a small fixed array, and at words because it copies each word before looking it up. No tuned version was written for the last two tests.
 
-`python3 bench/measure.py` repeats the measurement.
+The server is shared, so times vary, and small differences mean little. Up to version 0.3 this table showed web pages a quarter ahead of safe Rust. Sixty direct comparisons with the same code now put the two level.
+
+`python3 bench/measure.py 41` repeats the measurement.
 
 </details>
 
@@ -326,8 +328,11 @@ This is version 0.4, a prototype. Please don't build anything important on it ye
 What has been checked:
 
 <!-- checks -->
-* 129 test programs run four ways each, one of them as native code under memory detectors, and 73 more must be refused.
-* 4,000 random programs printed 178,962 lines, and all of them matched a separate model of the rules.
+* 149 test programs run four ways each, one of them as native code under memory detectors, and 104 more must be refused.
+* 4,000 random programs printed 144,675 lines, and all of them matched a separate model of the rules.
+* 2,434 random parallel loops gave the same answers on 1, 2, 3 and 4 threads, and row by row.
+* 1,500 random programs called from JavaScript gave 360,000 values back unchanged, and kept every row right.
+* `sin`, `exp`, `pow` and their relatives gave the same bits as native code and as WebAssembly, for 4,259,233 values.
 * Every code block on this page is run by the tests.
 <!-- /checks -->
 
