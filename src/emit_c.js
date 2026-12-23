@@ -30,6 +30,7 @@ static inline i64 vg_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__builtin
 
   prog.funcs.forEach((f, fi) => {
     const cols = new Set(), alias = new Map(), body = []; let ind = '  ';
+    const any = f.name.startsWith('undo$') ? '_' : ''; // what an `attempt` saves goes over in pieces of 8 bytes, whatever is in them
     const p = s => body.push(ind + s), cast = (t, e) => `((${t})${e})`;
     const ix = e => e.k === 'l' && alias.has(e.id) ? alias.get(e.id) : e.k === 'c' ? String(e.v) : e.t === 'i64' ? x(e) : `(i64)${x(e)}`;
     const col = c => { cols.add(c.store); return `COL(${c.store.name})`; }, at = (c, i) => `${col(c)}[${i}]${c.store.cols.length > 1 ? '.c' + c.id : ''}`;
@@ -46,7 +47,7 @@ static inline i64 vg_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__builtin
         case 'len': return `LLEN(${x(e.p)})`;
         case 'tlen': return `TLEN(${x(e.p)})`;
         case 'ea': return `(${x(e.p)} + ${ix(e.i)} * ${e.st})`;
-        case 'ld': return `*(${WT[e.w]} *)(${x(e.p)}${e.off ? ' + ' + e.off : ''})`;
+        case 'ld': return `*(${WT[e.w]}${any} *)(${x(e.p)}${e.off ? ' + ' + e.off : ''})`;
         case 'col': return at(e.c, ix(e.i));
         case 'cptr': return `((P)${col(e.c)})`;
         case 'sel': return `(${x(e.c)} ? ${x(e.a)} : ${x(e.b)})`;
@@ -75,7 +76,7 @@ static inline i64 vg_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__builtin
       switch (s.s) {
         case 'set': return p(`l${s.id} = ${x(s.e)};`);
         case 'gset': return p(`${s.id} = ${x(s.e)};`);
-        case 'st': return p(`*(${WT[s.w]} *)(${x(s.p)}${s.off ? ' + ' + s.off : ''}) = ${x(s.e)};`);
+        case 'st': return p(`*(${WT[s.w]}${any} *)(${x(s.p)}${s.off ? ' + ' + s.off : ''}) = ${x(s.e)};`);
         case 'cst': return p(`${at(s.c, ix(s.i))} = ${x(s.e)};`);
         case 'call': { const c = `${s.f}(${s.args.map(x).join(', ')})`, g = fm.get(s.f); if (!s.rets.length) return p(c + ';'); if (s.rets.length === 1) return p(`l${s.rets[0]} = ${c};`); return p(`{ ${ret(g)} t = ${c}; ${s.rets.map((r, i) => `l${r} = t.v${i};`).join(' ')} }`); }
         case 'if': { p(`if (${x(s.c)}) {`); const i = ind; ind += '  '; stmts(s.a); ind = i; if (s.b.length) { p('} else {'); ind += '  '; stmts(s.b); ind = i; } return p('}'); }
