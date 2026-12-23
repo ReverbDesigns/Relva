@@ -3,6 +3,7 @@
 ## After 0.5
 
 * **A loop up to the largest number runs.** `for i in top - 2..=top`, where `top` is the largest `int`, ran no round at all and said nothing. The end plus one had wrapped around to the smallest number.
+* **The compiler knows who wants to call a program.** When C asks, the reasons for leaving a function out speak of C, and a function called `then` may stay.
 
 ## 0.5
 

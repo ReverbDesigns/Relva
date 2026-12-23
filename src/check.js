@@ -125,11 +125,11 @@ export class Checker {
     return this;
   }
 
-  // what JavaScript may call: the main file's functions marked `pub`, except those that need something JavaScript doesn't have
+  // what JavaScript or C may call: the main file's functions marked `pub`, except those that need something the caller doesn't have. `forJs` is 'C' when C asks
   doors() {
-    const all = this.ast.items.filter(d => d.k === 'Fn' && d.pub); if (!all.length) this.err('nothing in this file is marked `pub`, so JavaScript would have nothing to call', undefined, 'write `pub fn` instead of `fn` for every function that JavaScript may call');
+    const inC = this.forJs === 'C', who = inC ? 'C' : 'JavaScript', all = this.ast.items.filter(d => d.k === 'Fn' && d.pub); if (!all.length) this.err(`nothing in this file is marked \`pub\`, so ${who} would have nothing to call`, undefined, `write \`pub fn\` instead of \`fn\` for every function that ${who} may call`);
     for (const d of all) {
-      const inst = [...this.insts.values()].find(i => i.decl === d), mut = d.params.find(p => p.mut), why = d.params.some(p => !p.type) ? 'its parameters have no types' : mut ? `it changes \`${mut.name}\` for its caller, and JavaScript has no variable that Verdigris could change` : inst?.eff.draws ? 'it draws, and JavaScript has no screen that belongs to Verdigris. Let it return what should be drawn' : d.name === 'then' ? 'JavaScript would take the whole program for a promise. Give it another name' : null;
+      const inst = [...this.insts.values()].find(i => i.decl === d), mut = d.params.find(p => p.mut), why = d.params.some(p => !p.type) ? 'its parameters have no types' : mut ? `it changes \`${mut.name}\` for its caller, and ${inC ? 'that ends at the border. Let it return the new value' : 'JavaScript has no variable that Verdigris could change'}` : inst?.eff.draws ? `it draws, and ${who} has no screen that belongs to Verdigris. Let it return what should be drawn` : d.name === 'then' && !inC ? 'JavaScript would take the whole program for a promise. Give it another name' : null;
       if (why) this.leftOut.push([d.name, why]); else if (inst) this.exports.push(inst);
     }
   }
