@@ -1006,6 +1006,7 @@ export class Checker {
       if (x.s === 'Break') this.err('`break` can\'t be used in a `par for`', x.pos, 'other workers would already be past that point'); if (x.s === 'Return') this.err('`return` can\'t be used in a `par for`', x.pos);
       if (x.s === 'While' || x.s === 'For') { const b = x; for (const k in b) if (!LINKS.has(k)) scanIn(b[k]); return; }
       if (x.s === 'Assign' && this.root(x.place).h === 'Var') { const v = this.root(x.place).v; if (!inner.has(v)) { if (x.place.h !== 'Var' || x.op !== '+' || !(isNum(v.t))) this.err(`workers can't share \`${v.name}\``, x.pos, `the only shared update allowed is \`${v.name} += ...\``); red.set(v, '+'); scan(x.e); return; } }
+      if (x.arg && x.mut) { const r = this.root(x.e); if (r.h === 'Var' && !inner.has(r.v)) this.err(`workers can't share \`${r.v.name}\``, x.e.pos, isNum(r.v.t) ? `the only shared update allowed is \`${r.v.name} += ...\`, written in the loop itself` : 'keep it in a field of the row, and add it up after the loop'); }
       if (x.h === 'Var' && !inner.has(x.v)) reads.add(x.v);
       for (const k in x) if (!LINKS.has(k)) scan(x[k]);
     };

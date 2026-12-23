@@ -22,7 +22,7 @@ What held up: 20,778 of the test programs and examples with one to three random 
 
 ### 2. A `par for` lost what a function adds to a shared variable
 
-**Status:** open.
+**Status:** fixed here. The loop is refused.
 
 **Tried:** `fn add(mut t: int, x: int) { t += x }`, and `par for p in P { add(mut total, p.x) }`.
 

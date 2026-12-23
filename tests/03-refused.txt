@@ -271,3 +271,15 @@ one(); two(); three(); fine()
 //! line 5:65
 //! this loop can't run in parallel: it deletes rows of `Bead` while also asking whether other rows are doomed
 //! ask in one loop, and delete in another
+=== a par for can't hand a shared variable to a function that changes it
+struct V { x: int, y: int }
+table P { x: int, at: V }
+fn add(mut t: int, x: int) { t += x }
+fn one() -> int { var total = 0; par for p in P { add(mut total, p.x) }; return total }
+fn two() -> int { var v = V(0, 0); par for p in P { for i in 0..2 { add(mut v.y, p.x) } }; return v.y }
+fn fine() { par for p in P { add(mut p.x, 1); add(mut p.at.y, 2); var own = 0; add(mut own, 3); p.x += own } }
+print(one(), two()); fine()
+//! line 4:59
+//! workers can't share `total`
+//! line 5:79
+//! workers can't share `v`
