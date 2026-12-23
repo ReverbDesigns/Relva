@@ -407,3 +407,12 @@ print(twice(3), twice(4))
 //0 line 14
 //0 line 16
 //0 line 20
+=== a text that goes on over the next lines
+const strip = "
+o...o...
+..o...o.
+"
+print(strip)
+//! line 1:15
+//! this text is missing its closing quote
+//! end it on the same line, and write `\n` where a new line should start

@@ -74,7 +74,7 @@ export function lex(src, base = 0) {
   function str() {
     const parts = []; let cur = ''; const start = i - 1;
     for (;;) {
-      if (i >= n || src[i] === '\n') fail('this text is missing its closing quote', start);
+      if (i >= n || src[i] === '\n') fail('this text is missing its closing quote', start, 'end it on the same line, and write `\\n` where a new line should start');
       const c = src[i++];
       if (c === '"') { if (cur || !parts.length) parts.push(cur); return parts; }
       if (c === '\\') { cur += esc(); continue; }
