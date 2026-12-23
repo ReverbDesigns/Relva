@@ -2,7 +2,7 @@
 
 The whole language, why a program cannot touch freed memory, and what that costs. Every code block here is run by `node tests/docs.mjs`.
 
-[Two kinds of data](#two-kinds-of-data) · [Delete and commit](#delete-and-commit) · [The language](#the-language) · [Several files](#several-files) · [Reading and writing files](#reading-and-writing-files) · [From JavaScript](#from-javascript) · [Why it is safe](#why-a-program-cannot-touch-freed-memory) · [What stops a program](#what-stops-a-running-program) · [What it costs](#what-it-costs) · [Inside the compiler](#inside-the-compiler)
+[Two kinds of data](#two-kinds-of-data) · [Delete and commit](#delete-and-commit) · [The language](#the-language) · [Several files](#several-files) · [Reading and writing files](#reading-and-writing-files) · [From JavaScript](#from-javascript) · [From C and C++](#from-c-and-c) · [Why it is safe](#why-a-program-cannot-touch-freed-memory) · [What stops a program](#what-stops-a-running-program) · [What it costs](#what-it-costs) · [Inside the compiler](#inside-the-compiler)
 
 ## Two kinds of data
 
@@ -349,6 +349,64 @@ shoot: `p`: this Player is gone
 * **Calls go one way.** The program can't call JavaScript. Let a function return what the page needs to know. What `draw_...` draws isn't shown either.
 
 A call with plain values takes a few hundredths of a microsecond, and handing over 10,000 positions as a list about a tenth of a millisecond. The file starts at about 100 KB, or 40 KB as a server sends it. A page has to come from a web server, because browsers don't load modules from a folder. Node before 20.19 wants another name for a module: add `-o game.mjs`. [`examples/drones`](../examples/drones) is a small page to start from.
+
+## From C and C++
+
+`vg build game.vg --lib` writes `libgame.a`, a library, and `game.h`, which describes it. C and C++ can call every function of `game.vg` that is marked `pub`. So a game engine can bring the window, the controls and the sound, while the program looks after the world.
+
+```rust verdigris
+pub table Player { name: text, x: float = 0.0 }
+table Shot { by: Player }
+struct Spot { x: float, y: float }
+
+pub fn join(name: text) -> Player = new Player(name)
+pub fn shoot(p: Player) { new Shot(p) }
+pub fn leave(p: Player) { delete p; commit }
+pub fn shots() -> [Spot] = [Spot(s.by.x, 0.0) for s in Shot]
+```
+
+```c
+#include <stdio.h>
+#include "game.h"
+
+static void oops(const char *message) { printf("%s\n", message); }
+
+int main(void) {
+  game_world_start(&(game_world_options){ .error = oops });
+  game_Player *ada = game_join("Ada");
+  game_Player *bob = game_join("Bob");
+  game_shoot(ada);
+  game_shoot(bob);
+
+  game_leave(ada);
+  printf("%d %d %s\n", game_Player_gone(ada), game_Player_gone(bob), game_Player_name(bob));
+
+  game_Spot_list shots = game_shots();
+  for (size_t i = 0; i < shots.count; i++) printf("%g %g\n", shots.items[i].x, shots.items[i].y);
+
+  game_shoot(ada);
+  game_world_end();
+}
+```
+
+```text prints
+1 0 Bob
+0 0
+shoot: `p`: this Player is gone
+```
+
+`gcc main.c libgame.a -lm` puts the two together.
+
+* **A row is a pointer that nobody follows.** Keep it, compare it and pass it on for as long as you like. A `commit` keeps it right, or `game_Player_gone` becomes true and stays true. There is nothing to free, and no old pointer can ever mean another row. `NULL` stands for `none` where a function takes a `Player?`.
+* **Texts and lists that a call gives you stay until `game_world_tidy()`.** It lets go of all of them at once, so a game calls it at the end of every frame. Whatever you pass in is copied and stays yours.
+* **The header shows every type.** An `int` is an `int64_t`, a `float` a `double`, and a text a `const char *` in UTF-8. A list has `items` and a `count`, and an optional number has `has` and a `value`. An enum with values has a `kind` and one part for each case: `if (s.kind == game_Shape_Circle) use(s.Circle.r)`.
+* **What you pass is checked.** A row that is gone, a `NULL` in place of a text, or an enum with an unknown number goes to `error` with a message that says where, as in ``place: `spots`[3].name needs a text, but got NULL``. The call gives back zeros, nothing has happened, and the world goes on.
+* **If the program stops with an error, its world is over, but yours isn't.** `error` gets the message, and `game_world_start` begins a new world. Without an `error` function, every mistake shows its message and ends everything, as a failed `assert` does. A C++ program may throw an exception out of it.
+* **There is one world at a time, and it takes calls from one thread at a time.** For a second world next to it, build the library again under another name: `-o libenemy.a` has `enemy_join` and `enemy.h`.
+* **`-o libgame.so` makes a shared library**, for engines and languages that load one while they run.
+* **`--paranoid` turns every memory detector on**, in your part too if you add `-fsanitize=address,undefined`. Then a text used after `game_world_tidy()` is found at once.
+
+A library needs `gcc` and works on Linux so far. It runs on every computer of the same kind, and it starts no threads: a `par for` takes its turns one after another. What `draw_...` draws isn't shown, `args()` is empty, and a function that changes a variable of its caller is left out, as the build tells you.
 
 ## Why a program cannot touch freed memory
 

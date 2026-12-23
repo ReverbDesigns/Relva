@@ -113,6 +113,8 @@ true 1
 
 `leave` never mentions the drones, and nothing told JavaScript. One `commit` took care of both.
 
+**C and C++ can do the same**, for example inside a game engine: `vg build game.vg --lib` writes a library and `game.h`. [The guide](docs/guide.md#from-c-and-c) shows how.
+
 ## Mistakes that do not compile
 
 After a `commit`, a link you held in a variable may be empty. The compiler makes you look before you use it.
@@ -306,6 +308,7 @@ To use it in a project of your own:
 npm install --save-dev github:ReverbDesigns/verdigris-lang
 npx vg run game.vg
 npx vg build game.vg --js
+npx vg build game.vg --lib
 ```
 
 To look around and try the examples:

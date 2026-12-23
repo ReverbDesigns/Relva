@@ -2,6 +2,7 @@
 
 ## After 0.4
 
+* **C and C++ can call a program.** `vg build game.vg --lib` writes a library and a header for everything marked `pub`. A row in C is a pointer that is never followed: every `commit` keeps it right, or it says that the row is gone, however old it is. A mistake or a stop comes back as a message and never ends the program around it, unless you leave it unheard. [The guide](docs/guide.md#from-c-and-c) shows how. Linux only so far.
 * **An `attempt` can answer a question.** `let lost = attempt { delay(f, 80); reject minutes_lost(f) }` changes the real data, works the answer out, and takes everything back. Only the answer comes out: a number, a text, a list, or anything else you can keep in a variable. Before, not even a yes or no came out without two blocks inside each other. [The guide](docs/guide.md#what-if) has the rules.
 * **An `attempt` can stand in an arm of a `match`** without braces around it.
 * **Calls from JavaScript are three times as fast** if they pass plain values and rows.
