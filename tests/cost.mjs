@@ -37,6 +37,16 @@ var a = 1e9
 var b = 1e9
 for r in 0..7 { var t = clock(); let x = up(200_000); a = min(a, clock() - t); t = clock(); let y = mixed(200_000); b = min(b, clock() - t); assert(x == y) }
 print(a / b * 100.0)`, '%'],
+  ['a step of a whole table that is taken back, next to the same step without `attempt`', 370, 0, `
+table Unit { x: float, y: float, vx: float, vy: float, hp: int }
+fn step() { for u in Unit { u.x += u.vx * 0.01; u.y += u.vy * 0.01; u.hp -= 1 } }
+fn plain(m: int) { for i in 0..m { step() } }
+fn ahead(m: int) { for i in 0..m { attempt { step(); reject } } }
+for i in 0..1000 { new Unit(float(i), 1.0, 2.0, 3.0, 100) }
+var a = 1e9
+var b = 1e9
+for r in 0..15 { var t = clock(); plain(1000); a = min(a, clock() - t); t = clock(); ahead(1000); b = min(b, clock() - t) }
+print(b / a * 100.0)`, '%'],
   ['2,000 rejected rows in a table of a million keys', 60, 0, `
 table Word { spelling: int key, n: int }
 for i in 0..1_000_000 { new Word(i, i) }

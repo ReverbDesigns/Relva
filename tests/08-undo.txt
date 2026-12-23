@@ -67,6 +67,55 @@ print(len(P), first(p.b for p in P where p.n == 199))
 //> true 6667 0 1990000
 //> true 199990000 1990000
 //> 20000 199
+=== cells of every size, in tables around the size of a block
+enum Mood { Calm, Wild, Lost }
+struct V { x: float, y: f32 }
+table Hub { id: int key, cells: back Cell.hub }
+table Cell { id: int key, a: int, b: byte, c: i32, d: float, e: f32, on: bool, mood: Mood, at: V, hub: Hub?, t: text, xs: [int] }
+table Lone { a: int, b: byte, c: f32 }
+fn whole() -> text {
+  let cells = ["{x.id} {x.a} {x.b} {x.c} {x.d} {x.e} {x.on} {x.mood} {x.at} {x.t} {x.xs} " + (if let h = x.hub { "{h.id}" } else { "-" }) for x in Cell]
+  return "{cells} {[[c.id for c in h.cells] for h in Hub]} {["{x.a} {x.b} {x.c}" for x in Lone]}"
+}
+fn poke(i: int, k: int) {
+  let x = Cell[i]!
+  x.a += k; x.b = byte((int(x.b) + k) % 256); x.c -= i32(k); x.d *= 1.5; x.e += 0.25; x.on = not x.on
+  x.mood = if k % 2 == 0 { Wild } else { Lost }
+  x.at.y -= 1.0; x.hub = Hub[k % 3]; x.t += "!"; x.xs.push(k)
+}
+fn all_of_them(k: int) {
+  for x in Cell { x.a += k; x.b = byte(k % 200); x.c = i32(x.id); x.d = 0.0; x.e = 1.0; x.on = true; x.mood = Calm; x.at = V(1.0, 2.0) }
+  for x in Lone { x.a -= k }
+  for x in Lone { x.b = 9 }
+  for x in Lone { x.c += 0.5 }
+}
+var wrong = 0
+var n = 0
+for size in [1, 3, 7, 8, 9, 15, 16, 17, 31, 32, 33, 64, 65, 100] {
+  clear Hub; clear Cell; clear Lone
+  commit
+  for i in 0..3 { new Hub(i) }
+  for i in 0..size { new Cell(i, i * i, byte(i), i32(-i), float(i) / 8.0, 0.5, i % 3 == 0, Calm, V(float(i), 3.0), Hub[i % 4], "t{i}", [i]); new Lone(i, byte(i * 2), 1.0) }
+  let was = whole()
+  for way in 0..6 {
+    attempt {
+      if way % 3 == 0 { all_of_them(way) }
+      for k in 0..5 { poke(k * 37 % size, k + way) }
+      let between = whole()
+      attempt { if way % 2 == 0 { all_of_them(7) }; poke(size - 1, 3); poke(0, 4); new Cell(size, 0, 1, 2, 3.0, 4.0, true, Lost, V(0.0, 0.0), Hub[1], "new", []); poke(size, 9); reject }
+      if whole() != between { wrong += 1 }
+      attempt { poke(size / 2, 1); if way > 3 { all_of_them(way) }; new Lone(1, 2, 3.0) }
+      if way % 3 == 1 { all_of_them(way) }
+      for x in Lone { x.a += 1; x.c = 7.0 }
+      if whole() == between { wrong += 1 }
+      n += 1
+      reject
+    } else { n += 1 }
+    if whole() != was { wrong += 1 }
+  }
+}
+print(wrong, "wrong of", n)
+//> 0 wrong of 84
 === back-links return in their old order
 table Team { name: text, players: back Player.team }
 table Player { no: int, team: Team? }
