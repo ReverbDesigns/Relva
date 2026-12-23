@@ -400,3 +400,19 @@ o...o...
 **Happened:** the README only said how to clone the repository. `npm install github:ReverbDesigns/verdigris-lang` worked, but it brought 5.2 MB: the tests, the pictures and the website as well.
 
 **Expected:** three lines in the README, and only what is needed. It is 0.6 MB now, and `tests/install.mjs` installs it into an empty project and uses it there.
+
+## Met on the way to answers out of a rejected `attempt`
+
+### 30. What stands inside a text escapes two checks
+
+**Status:** fixed.
+
+**Tried:**
+
+```
+print("{if n == 0 { attempt { n = 1; if not append_file("log.txt", "x") { fail("no") }; reject }; 1 } else { 2 }}")
+```
+
+**Happened:** it compiles, and it writes the file, although the block is rejected. The rules for whole functions looked at every expression except the ones in the `{}` of a text. The rule that a function may not change `T.n` both directly and through `mut` was skipped there too, so `print("{f(mut t.n)}")` was accepted where `let x = f(mut t.n)` was refused.
+
+**Expected:** the same rules inside a text as outside.

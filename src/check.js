@@ -994,7 +994,7 @@ export class Checker {
         if (why) this.err(`\`${i.name}\` is marked \`pure\`, but it ${why}`, i.decl.pos);
       }
       const visit = h => {
-        if (Array.isArray(h)) return h.forEach(visit); if (!h || typeof h !== 'object' || !(h.s || h.h || h.blk || h.gen || h.cond || h.arg || h.arm)) return;
+        if (Array.isArray(h)) return h.forEach(visit); if (!h || typeof h !== 'object' || !(h.s || h.h || h.blk || h.gen || h.cond || h.arg || h.arm || (h.e && h.fmt !== undefined))) return; // the last one is a value in a text
         if (h.s === 'For') this.guard(() => this.loopRules(h, i));
         if (h.s === 'Attempt') for (const [flag, test, does, why] of LASTING) if (flag !== 'draws' || !h.a.dead) this.guard(() => { const c = this.culprit(h.a, flag, test); if (c) this.err(`${c.h === 'Call' ? `\`${c.fn.name}\` ${does}, so it` : `\`${c.f}\``} can't run inside \`attempt\``, c.pos, why); });
         if (h.h === 'Call') for (const a of h.args) if (a.mut) { const r = this.root(a.e); if (r.h === 'Col' && (h.fn.eff.reads.has(r.f) || h.fn.eff.writes.has(r.f))) this.guard(() => this.err(`\`${h.fn.name}\` also uses \`${r.f.owner.name}.${r.f.name}\` directly, while changing it through \`mut\``, h.pos, 'copy the value to a `var`, call, and store it back')); }

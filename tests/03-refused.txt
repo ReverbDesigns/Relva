@@ -416,3 +416,13 @@ print(strip)
 //! line 1:15
 //! this text is missing its closing quote
 //! end it on the same line, and write `\n` where a new line should start
+=== a file written inside a text inside an attempt
+var n = 0
+print("{if n == 0 { attempt { n = 1; if not append_file("log.txt", "x") { fail("no") }; reject }; 1 } else { 2 }}")
+//! `append_file` can't run inside `attempt`
+=== a value reached twice inside a text
+table T { n: int }
+fn f(mut n: int) -> int { first(T)!.n = 7; n += 1; return n }
+let t = new T(1)
+print("{f(mut t.n)}")
+//! `f` also uses `T.n` directly
