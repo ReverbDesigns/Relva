@@ -454,7 +454,7 @@ export class Checker {
       if (this.fns.has(n) || BUILTINS.has(n)) this.err(`\`${n}\` is a function`, e.pos, `call it: \`${n}(...)\``);
       const names = [...this.fx.scopes.flatMap(s => [...s.keys()]), ...this.consts.keys()], g = near(n, names);
       if (this.mod === this.files[0] && this.ast.top.some(s => s.name === n && /^Let/.test(s.k)) && !this.fx.inst?.decl?.top) this.err(`\`${n}\` belongs to the main program`, e.pos, 'a function sees its parameters, constants and tables: pass it in, or keep it in a table');
-      this.err(`there is nothing called \`${n}\` here`, e.pos, g ? `did you mean \`${g}\`?` : `create it with \`let ${n} = ...\``);
+      this.err(`there is nothing called \`${n}\` here`, e.pos, n === 'null' || n === 'nil' ? 'use `none`' : g ? `did you mean \`${g}\`?` : `create it with \`let ${n} = ...\``);
     }
     const vs = this.pickVariant(n, want, e.pos, true);
     if (vs) { if (vs.fields.length) this.err(`\`${n}\` carries values: \`${n}(${vs.fields.map(f => f.name).join(', ')})\``, e.pos); return { h: 'Variant', vr: vs, args: [], order: [], t: this.ty.enum(vs.en) }; }

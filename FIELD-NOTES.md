@@ -140,7 +140,7 @@ A game that runs on two computers and only sends moves needs both to get the sam
 
 ### 13. Habits from other languages get puzzling answers
 
-**Status:** open.
+**Status:** fixed here, together with `n--`, `#` and `null`. Words such as `def`, `class` and `switch` still get "expected a new line before ...".
 
 **Tried:** `a && b`, `a || b`, `elif`, `n++` and `/* a note */`.
 

@@ -304,3 +304,46 @@ print(argmin(s for s in Scrap by s.size))
 //! line 2:31
 //! `by` needs `order` in front of it
 //! as in `argmin(s.size for s in ...)`
+=== habits: &&
+let a = true; let b = false
+if a && b { print(1) }
+//! line 2:6
+//! there is no `&&` in Verdigris
+//! use `and`
+=== habits: ||
+let a = true; let b = false
+if a || b { print(1) }
+//! use `or`
+=== habits: elif
+let x = 1
+if x > 2 { print(1) } elif x > 1 { print(2) }
+//! there is no `elif` in Verdigris
+//! use `else if`
+=== habits: elif on a line of its own
+let x = 1
+if x > 2 { print(1) }
+elif x > 1 { print(2) }
+//! line 3:1
+//! use `else if`
+=== habits: ++
+var n = 1
+n++
+print(n)
+//! there is no `++` in Verdigris
+//! write `n += 1`
+=== habits: --
+var n = 1
+n--
+print(n)
+//! there is no `--` in Verdigris
+//! write `n -= 1`
+=== habits: /*
+/* a note */
+print(1)
+//! there is no `/*` in Verdigris
+//! a comment starts with `//`
+=== habits: null
+let x: int? = null
+print(x)
+//! there is nothing called `null` here
+//! use `none`

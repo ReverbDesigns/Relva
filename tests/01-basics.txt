@@ -451,3 +451,22 @@ print(sum(float(p.at.x) * 1.1 + float(p.at.y) * float(p.way.x) for p in P))
 //> 0.8380124872246022
 //> 362.568 2349.3247
 //> -1652.3985027743283
+
+=== what looks like a habit from another language but isn't
+let elif = 5
+if elif > 3 { print("a") }
+var n = 7 --2
+n = (n
+  --1)
+print(n, elif)
+fn elseif(x: int) = print("called", x)
+if n > 3 { print("b") }
+elseif(3)
+print("a && b || c # d /* e */ n++ {n}")
+print(~n & 3, n | 1 | 2)
+//> a
+//> 10 5
+//> b
+//> called 3
+//> a && b || c # d /* e */ n++ 10
+//> 1 11

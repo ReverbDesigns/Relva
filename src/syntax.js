@@ -8,6 +8,10 @@ const KW = new Set(('table struct enum fn let var if else match for in while bre
 const OPS = ['..=', '<<=', '>>=', '->', '=>', '==', '!=', '<=', '>=', '<<', '>>', '+=', '-=', '*=', '/=', '%=', '|=', '&=', '^=',
   '??', '?.', '..', '+', '-', '*', '/', '%', '<', '>', '=', '(', ')', '[', ']', '{', '}', ',', ':', ';', '.', '?', '!', '|', '&', '^', '~', '_'];
 
+// habits from other languages that can't mean anything here, and what to write instead
+const HABITS = [[/&&/y, 'use `and`'], [/\|\|/y, 'use `or`'], [/\+\+/y, 'write `n += 1`'], [/--(?=[ \t\r]*([\n;)}]|\/\/|$))/y, 'write `n -= 1`'],
+  [/\/\*/y, 'a comment starts with `//` and ends with the line'], [/#/y, 'a comment starts with `//`']];
+
 export function lex(src, base = 0) {
   const toks = [], n = src.length;
   let i = 0, nl = false;
@@ -48,6 +52,7 @@ export function lex(src, base = 0) {
       if (code > 127) fail('character literals are single bytes; use text for this one', p);
       push({ k: 'int', v: BigInt(code) }, p); continue;
     }
+    for (const [re, h] of HABITS) { re.lastIndex = i; const m = re.exec(src); if (m) fail(`there is no \`${m[0]}\` in Verdigris`, p, h); }
     const op = OPS.find(o => src.startsWith(o, i));
     if (!op) fail(`I don't know the character \`${c}\``, p);
     i += op.length; push({ k: op }, p);
@@ -359,6 +364,7 @@ class Parser {
       case 'new': { const n = this.cap('a table name'); return { k: 'New', table: n.v, args: this.at('(') ? this.args() : [], pos }; }
       case 'if': {
         const conds = this.conds(), then = this.block();
+        const w = this.p, x = this.t[this.i + 1]; if (w.k === 'id' && /^(elif|elsif|elseif)$/.test(w.v) && !(w.nl && (x.nl || ASSIGN.has(x.k) || x.k === '.' || x.k === '('))) this.fail(`there is no \`${w.v}\` in Verdigris`, 'use `else if`');
         let els = null; if (this.eat('else')) els = this.at('if') ? [{ k: 'ExprS', e: this.primary(), pos: this.p.pos }] : this.block();
         return { k: 'If', conds, then, els, pos };
       }
