@@ -22,17 +22,17 @@ The middle of 21 to 25 rounds for one question:
 
 | | Late, Node 22 | Late, Chromium 159 | Cancelled, Node 22 | Cancelled, Chromium 159 |
 |---|---|---|---|---|
-| JavaScript, only calculates | 25 ns | 26 ns | 854 ns | 820 ns |
-| JavaScript, undo by hand | 49 ns | 52 ns | 1,229 ns | 1,020 ns |
-| JavaScript, copies everything | 614 µs | 576 µs | 627 µs | 576 µs |
-| Verdigris, one call for all | 67 ns | 64 ns | 1,270 ns | 1,760 ns |
-| Verdigris, one call for each | 66 ns | 52 ns | 1,258 ns | 1,440 ns |
-| Verdigris 0.4, one call for each | 226 ns | 192 ns | 1,387 ns | 1,340 ns |
+| JavaScript, only calculates | 38 ns | 32 ns | 1,109 ns | 1,180 ns |
+| JavaScript, undo by hand | 73 ns | 70 ns | 1,456 ns | 1,560 ns |
+| JavaScript, copies everything | 942 µs | 936 µs | 743 µs | 927 µs |
+| Verdigris, one call for all | 89 ns | 82 ns | 1,607 ns | 1,800 ns |
+| Verdigris, one call for each | 91 ns | 66 ns | 1,629 ns | 1,740 ns |
+| Verdigris 0.4, one call for each | 321 ns | 298 ns | 1,983 ns | 2,040 ns |
 
-Measured on a shared cloud server with an Intel Xeon at 2.1 GHz. The times vary by a third from run to run, so small differences mean nothing.
+Measured on a shared cloud server with an Intel Xeon at 2.1 GHz. All of it in the same hour, because the times vary by a third from run to run. So small differences mean nothing.
 
 * **Working the answer out directly is always fastest.** If a question is as simple as the first one, do that.
-* **Undo is not what costs time.** Inside the program, a question about a late flight takes about 46 ns with `attempt` and 32 ns with undo by hand. The rest is the border between JavaScript and the program. In 0.4 a call cost about 90 ns, even if it did nothing. Now it is about 15 ([field note 28](../../FIELD-NOTES.md)).
+* **Undo is not what costs time.** Inside the program, a question about a late flight takes about 48 ns with `attempt` and 32 ns with undo by hand. The rest is the border between JavaScript and the program. In 0.4 a call cost about 90 ns, even if it did nothing. Now it is about 15 ([field note 28](../../FIELD-NOTES.md)).
 * **Copying is what `attempt` replaces**, because it is the way that can't go wrong. It pays for everything that stays the same: here 240 flights and 1,440 bookings, for every question.
 
 ## Mistakes
@@ -41,14 +41,14 @@ Measured on a shared cloud server with an Intel Xeon at 2.1 GHz. The times vary 
 
 | | Undo by hand | Verdigris |
 |---|---|---|
-| Slips | 56 | 48 |
-| Refused before it runs | 13 | 26 |
+| Slips | 56 | 36 |
+| Refused before it runs | 13 | 22 |
 | Stops with an error, or never ends | 13 | 2 |
-| Wrong answers, but the day is as before | 11 | 10 |
-| **The day is spoiled, and nothing says so** | **11** | **4** |
+| Wrong answers, but the day is as before | 11 | 6 |
+| **The day is spoiled, and nothing says so** | **11** | **0** |
 | No difference here | 8 | 6 |
 
-In JavaScript, 7 of the 11 are in the rules themselves, so every new rule brings new ones. In Verdigris none is. All 4 are in the double block that brings the answer out of a rejected `attempt` ([field note 19](../../FIELD-NOTES.md)).
+In JavaScript, 7 of the 11 are in the rules themselves, so every new rule brings new ones. With version 0.4 of Verdigris it was 4 of 48. All 4 were in the double block that a yes or no needed to get out of a rejected `attempt`. Now `reject` can carry the answer, and that block is gone ([field note 19](../../FIELD-NOTES.md)).
 
 ## What this doesn't show
 

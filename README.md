@@ -333,11 +333,34 @@ leave(text)
 
 ## What if?
 
-Planning tools and games keep asking what would happen if. [`bench/whatif`](bench/whatif) asks it 50,000 times about the flights of an airline, in Verdigris and in three kinds of JavaScript, and checks that all of them give the same answers. In short, for one question:
+Planning tools and games keep asking what would happen if. An `attempt` can answer: it changes the real data, works the answer out, and takes everything back.
 
-* **`attempt` takes 52 ns in a browser**, where undo by hand in JavaScript takes 54. In Node it is 66 against 49.
-* **Copying everything first, the way that can't go wrong in JavaScript, costs 576,000 ns.**
-* **A slip of one line spoiled the data without a word** in 11 of 56 cases in JavaScript with undo by hand, and in 4 of 48 in Verdigris.
+```rust verdigris
+table Flight { number: int key, late: int = 0, next: Flight? = none }
+let last = new Flight(3)
+let second = new Flight(2, next: last)
+let first_out = new Flight(1, next: second)
+
+fn delay(f: Flight, minutes: int) {
+  f.late = minutes
+  if let n = f.next { if minutes > 30 { delay(n, minutes - 30) } }   // each break makes up for 30 minutes
+}
+fn minutes_lost(f: Flight, minutes: int) -> int = attempt {
+  delay(f, minutes)
+  reject sum(f.late for f in Flight)
+}
+print(minutes_lost(first_out, 80), [f.late for f in Flight])
+```
+
+```text prints
+150 [0, 0, 0]
+```
+
+[`bench/whatif`](bench/whatif) asks such questions 50,000 times about a larger airline, in Verdigris and in three kinds of JavaScript, and checks that all of them give the same answers. In short, for one question:
+
+* **`attempt` takes 66 ns in a browser**, where undo by hand in JavaScript takes 70. In Node it is 91 against 73.
+* **Copying everything first, the way that can't go wrong in JavaScript, costs 936,000 ns.**
+* **A slip of one line spoiled the data without a word** in 11 of 56 cases in JavaScript with undo by hand, and in none of 36 in Verdigris.
 
 `node bench/whatif/run.mjs` repeats the speed test in a few seconds.
 
