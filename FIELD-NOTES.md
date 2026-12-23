@@ -319,3 +319,19 @@ A `commit` starts with this work anyway, so only its first step has to become a 
 **Happened:** "too much recursion: a function kept calling itself". 8,000 deep works and 10,000 doesn't, while the native program has no trouble with 100,000. The fast code of note 24 needs less room and gets to 20,000.
 
 **Expected:** a deeper stack, or a message that says the program may be right and the walk is too deep for WebAssembly.
+
+## Met in `version-0.4`
+
+### 26. A guess about the future can't be drawn any more
+
+**Status:** open. It comes from the new rule that drawing is refused inside an `attempt`.
+
+**Tried:** what a game for two does to hide a slow line. Each frame starts from the state both sides agree on, plays ahead with the moves that are still on their way, draws the result, and takes everything back:
+
+```
+attempt { for i in 0..12 { step() }; show(); reject }
+```
+
+**Happened:** 0.3 draws it. `version-0.4` says "`show` draws, so it can't run inside `attempt`" and "draw it after the block". But after the block the guess is gone, and nothing can be handed out of a rejected `attempt` (note 19). A search that draws every future it tries has the same trouble.
+
+**Expected:** drawing stays possible in a block that can only end in `reject`. Such a block is a look ahead, so there is no "all or nothing" to break, and the guide can say that a picture stays. Otherwise note 19 has to come first, with an answer that can hold a list of what to draw.
