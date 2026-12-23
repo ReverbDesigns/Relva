@@ -22,7 +22,7 @@ const HK = 0xD6E8FEB86659FD93n, HS = 0x9E3779B97F4A7C15n, s64 = v => BigInt.asIn
 export class Lower {
   constructor(ck, files, opt) {
     this.ck = ck; this.ty = ck.ty; this.files = files; this.ptr = opt.ptr; this.checked = !!opt.checked; this.leaks = !!opt.leaks; this.sweeps = opt.sweeps ?? 16; this.undos = [];
-    this.funcs = new Map(); this.todo = []; this.texts = new Map(); this.globals = new Map(); this.cols = []; this.listIds = new Map(); this.rootKinds = new Map(); this.imports = new Set();
+    this.funcs = new Map(); this.todo = []; this.texts = new Map(); this.globals = new Map(); this.cols = []; this.listIds = new Map(); this.rootKinds = new Map();
     this.lb = 0; this.vmap = new Map();
   }
   run() {
@@ -828,7 +828,7 @@ export class Lower {
       case 'min': case 'max': { const x = this.atom(a[0]), y = this.atom(a[1]); return one({ k: 'sel', t: mt, c: cmp(f === 'min' ? 'lt' : 'gt', x, y), a: x, b: y }); }
       case 'clamp': { const x = this.atom(a[0]), lo = this.atom(a[1]), hi = this.atom(a[2]), m = this.tmp({ k: 'sel', t: mt, c: cmp('lt', x, lo), a: lo, b: x }); return one({ k: 'sel', t: mt, c: cmp('gt', m, hi), a: hi, b: m }); }
       case 'dot': return one(vs[0].l.map((x, i) => B('mul', mt, x, vs[1].l[i])).reduce((x, y) => B('add', mt, x, y)));
-      case 'sin': case 'cos': case 'tan': case 'exp': case 'ln': case 'pow': case 'atan2': { const n = 'm_' + (f === 'ln' ? 'log' : f); this.imports.add(n); return { l: [this.call(n, 'f64', a)] }; }
+      case 'sin': case 'cos': case 'tan': case 'exp': case 'ln': case 'pow': case 'atan2': return { l: [this.call('rt_' + f, 'f64', a)] };
       case 'rand': return { l: [this.call('rt_rand', 'f64', [])] }; case 'rand_int': return { l: [this.call('rt_rand_int', 'i64', [a[0], ln])] }; case 'seed': this.callv('rt_seed', a); return { l: [] }; case 'seed_now': return { l: [this.call('rt_seed_now', 'i64', [])] };
       case 'clock': return { l: [this.call('rt_clock', 'f64', [])] }; case 'input': return txt('rt_input'); case 'args': return txt('rt_args');
       case 'read_file': { const r = this.call('rt_file_read', 'p', a); return { l: [this.call('rt_ok', 'i32', []), r], own: true }; }
@@ -1007,4 +1007,4 @@ export class Lower {
   }
   genFini() { this.func('vg_fini', [], [], () => { for (const T of this.tables) if (T.used) { for (const c of T.cols) if (!c.hid && (c.kind === 'text' || c.kind === 'list')) this.forN(this.tmp(T.n), r => this.dropLeaf(c.leaf, this.tmp(CO(c, r)))); if (T.h) this.iff(T.hc, () => this.callv('rt_free', [T.h, B('mul', 'i64', this.ext(T.hc), J(8))])); } for (const { undo: u } of this.undos) { this.iff(LEN(u.log), () => this.emit({ s: 'unreachable' })); this.callv('rt_list_free', [u.log, J(u.size)]); this.callv('rt_list_free', [u.stamp, J(8)]); } }); }
 }
-export function lower(ck, src, opt) { const l = new Lower(ck, src, opt), p = l.run(); p.imports = l.imports; return p; }
+export function lower(ck, src, opt) { return new Lower(ck, src, opt).run(); }

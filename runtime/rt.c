@@ -454,6 +454,7 @@ RT(rt_mul_ov) i64 rt_mul_ov(i64 a, i64 b, i32 line) {
   if (UNLIKELY(((x >> 32) && (y >> 32)) || (h >> 32) || r < l || r > ((u64)1 << 63) - ((a ^ b) >= 0))) rt_trap_(T_OVERFLOW, line, 0, 0);
   return (i64)((u64)a * (u64)b);
 }
+#include "maths.c"
 RT(rt_f2i) i64 rt_f2i(f64 x) { if (x != x) return 0; if (x >= 9223372036854775808.0) return INT64_MAX; if (x <= -9223372036854775808.0) return INT64_MIN; return (i64)x; }
 #ifdef __wasm__
 RT(rt_clock) f64 rt_clock(void) { return host_clock(); }

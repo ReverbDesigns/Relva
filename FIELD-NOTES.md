@@ -70,7 +70,7 @@ A game that runs on two computers and only sends moves needs both to get the sam
 
 ### 6. The maths functions differ in the last digit
 
-**Status:** being done in `version-0.4`.
+**Status:** fixed in `version-0.4`. `sin`, `cos`, `tan`, `exp`, `ln`, `pow` and `atan2` are now our own, in `runtime/maths.c`, compiled the same way for both. `tests/maths.mjs` compares hundreds of thousands of values bit for bit, and measures the error against a library with twice the digits: it is always less than 0.9 of the last digit.
 
 **Tried:** printing `sin(x)` for 20,000 values of `x`, natively and as WebAssembly, and the same for the other functions.
 

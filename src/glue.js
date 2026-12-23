@@ -19,7 +19,7 @@ export async function start({ print = line => console.log(line), seed, args = []
     trap(code, where, a, b) { const line = where & 0xFFFFFF, file = FILES[where >> 24]; throw Object.assign(new Stopped(`${code === 4 ? chars(Number(a) + 8, Number(b)) : WHY[code]?.(a, b) ?? 'the program stopped'} (line ${line} of ${file})`), { line, file }); },
   };
   rt = (await WebAssembly.instantiate(runtime, { host })).exports; const data = bytes(DATA), db = data.length ? rt.rt_alloc(BigInt(data.length)) : 0; if (data.length) at(db, data.length).set(data);
-  const P = (await WebAssembly.instantiate(program, { rt, env: { db }, math: { m_sin: Math.sin, m_cos: Math.cos, m_tan: Math.tan, m_exp: Math.exp, m_log: Math.log, m_pow: Math.pow, m_atan2: Math.atan2 } })).exports;
+  const P = (await WebAssembly.instantiate(program, { rt, env: { db } })).exports;
 
   // Everything that runs the program goes through here. `read` turns the answer into a JavaScript value. That comes first, because `print` may call the program again, and then rows move
   const alive = () => { if (stopped) throw new Stopped(`this world stopped earlier, so it takes no more calls: ${stopped.message}`); };

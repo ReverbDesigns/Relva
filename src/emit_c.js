@@ -19,14 +19,7 @@ export function emitC(prog, { runtime = 'rt.c', files = ['main.vg'], asan = fals
 #define COL(n) l_##n
 #endif
 static inline i64 vg_add(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__builtin_add_overflow(a, b, &r))) rt_trap(T_OVERFLOW, line, 0, 0); return r; }
-static inline i64 vg_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__builtin_sub_overflow(a, b, &r))) rt_trap(T_OVERFLOW, line, 0, 0); return r; }
-#define m_sin sin
-#define m_cos cos
-#define m_tan tan
-#define m_exp exp
-#define m_log log
-#define m_pow pow
-#define m_atan2 atan2`);
+static inline i64 vg_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__builtin_sub_overflow(a, b, &r))) rt_trap(T_OVERFLOW, line, 0, 0); return r; }`);
   for (const S of prog.stores) { if (S.cols.length > 1) w(`typedef struct { ${S.cols.map(c => `${WT[c.w]} c${c.id};`).join(' ')} } T$${S.name}; // ${S.cols.map(c => c.name).join(', ')}`); w(`static ${stT(S)} *${S.name};`); }
   for (const g of prog.globals) w(`static ${CT[g.t]} ${g.id};`);
   prog.texts.forEach((t, i) => { const b = new TextEncoder().encode(t); w(`static const struct { i32 rc, n; char b[${b.length + 1}]; } tx${i} = { -1, ${b.length}, "${[...b].map(x => x === 34 || x === 92 || x === 63 ? '\\' + String.fromCharCode(x) : x >= 32 && x < 127 ? String.fromCharCode(x) : '\\' + x.toString(8).padStart(3, '0')).join('')}" };`); });

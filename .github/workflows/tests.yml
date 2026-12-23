@@ -20,6 +20,8 @@ jobs:
         run: node tests/cost.mjs
       - name: Code blocks in the documents
         run: node tests/docs.mjs
+      - name: sin, cos, tan, exp, ln, pow and atan2, the same bits everywhere
+        run: node tests/maths.mjs $GITHUB_RUN_NUMBER 100000
       - name: Programs called from JavaScript, and 300 random ones
         run: node tests/js.mjs $((GITHUB_RUN_NUMBER * 1000)) 300
       - name: Loops that move into functions of their own, in 5,000 random pieces of code

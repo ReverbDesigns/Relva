@@ -10,7 +10,7 @@ export const RTSIG = {
   rt_cut: S('p i64 i32 p p', 'p'), rt_cut_pos: S('', 'i64'), rt_scratch_free: S('p'), rt_holes: S('p i32 i32', 'p'), rt_renumber: S('p i32 i32', 'p'), rt_compact: S('p i32 p i32 i32'),
   rt_div: S('i64 i64 i32', 'i64'), rt_mod: S('i64 i64 i32', 'i64'), rt_mul_ov: S('i64 i64 i32', 'i64'), rt_clock: S('', 'f64'), rt_input: S('', 'p'), rt_args: S('', 'p'), rt_file_read: S('p', 'p'), rt_file_write: S('p p i32', 'i32'), rt_fail: S('p i32'), rt_root_push: S('i32 i64'), rt_root_pop: S('', 'i64'), rt_root_count: S('', 'i32'), rt_root_kind: S('i32', 'i32'), rt_root_get: S('i32', 'i64'), rt_root_set: S('i32 i64'),
   rt_draw_clear: S('i64'), rt_draw_fade: S('f64'), rt_draw_dot: S('f64 f64 i64'), rt_draw_circle: S('f64 f64 f64 i64'), rt_draw_glow: S('f64 f64 f64 i64 f64'), rt_draw_ring: S('f64 f64 f64 i64 f64'), rt_draw_line: S('f64 f64 f64 f64 i64'), rt_screen_w: S('', 'f64'), rt_screen_h: S('', 'f64'), rt_touch_x: S('', 'f64'), rt_touch_y: S('', 'f64'), rt_touching: S('', 'i32'),
-  m_sin: S('f64', 'f64'), m_cos: S('f64', 'f64'), m_tan: S('f64', 'f64'), m_exp: S('f64', 'f64'), m_log: S('f64', 'f64'), m_pow: S('f64 f64', 'f64'), m_atan2: S('f64 f64', 'f64'),
+  rt_sin: S('f64', 'f64'), rt_cos: S('f64', 'f64'), rt_tan: S('f64', 'f64'), rt_exp: S('f64', 'f64'), rt_ln: S('f64', 'f64'), rt_pow: S('f64 f64', 'f64'), rt_atan2: S('f64 f64', 'f64'),
 };
 const I = { add: 0x6a, sub: 0x6b, mul: 0x6c, and: 0x71, or: 0x72, xor: 0x73, shl: 0x74, shr: 0x75, shru: 0x76, eq: 0x46, ne: 0x47, lt: 0x48, gt: 0x4a, le: 0x4c, ge: 0x4e }, Lg = { add: 0x7c, sub: 0x7d, mul: 0x7e, and: 0x83, or: 0x84, xor: 0x85, shl: 0x86, shr: 0x87, shru: 0x88, eq: 0x51, ne: 0x52, lt: 0x53, gt: 0x55, le: 0x57, ge: 0x59 };
 const F = { add: 0x92, sub: 0x93, mul: 0x94, div: 0x95, eq: 0x5b, ne: 0x5c, lt: 0x5d, gt: 0x5e, le: 0x5f, ge: 0x60 }, D = { add: 0xa0, sub: 0xa1, mul: 0xa2, div: 0xa3, eq: 0x61, ne: 0x62, lt: 0x63, gt: 0x64, le: 0x65, ge: 0x66 };
@@ -134,7 +134,7 @@ export function emitWasm(prog) {
     const br = (op, lb) => { const i = labels.lastIndexOf(lb); a.push(op); u(a, labels.length - 1 - i); };
     const colsIn = (ss, set) => { // columns touched by a loop, or null if something in it could move them
       const e = v => { if (!v || typeof v !== 'object') return; if (v.k === 'col') set.set(v.c.store, 1); for (const k in v) if (!((v.k === 'col' || v.k === 'cptr') && k === 'c')) { const y = v[k]; if (y?.k) e(y); } };
-      for (const s of ss) { if (s.s === 'cgrow' || (s.s === 'call' && !s.f.startsWith('rt_') && !s.f.startsWith('m_') && !/^list_|^undo\$|\$(link|set|find)(\$u)?$/.test(s.f))) return false; if (s.s === 'cst') set.set(s.c.store, 1); for (const k in s) { if (k === 'c' && (s.s === 'cst' || s.s === 'cfill' || s.s === 'ccopy')) continue; const v = s[k]; if (Array.isArray(v)) { if (k === 'body' || ((k === 'a' || k === 'b') && s.s === 'if')) { if (!colsIn(v, set)) return false; } else v.forEach(e); } else e(v); } } return true;
+      for (const s of ss) { if (s.s === 'cgrow' || (s.s === 'call' && !s.f.startsWith('rt_') && !/^list_|^undo\$|\$(link|set|find)(\$u)?$/.test(s.f))) return false; if (s.s === 'cst') set.set(s.c.store, 1); for (const k in s) { if (k === 'c' && (s.s === 'cst' || s.s === 'cfill' || s.s === 'ccopy')) continue; const v = s[k]; if (Array.isArray(v)) { if (k === 'body' || ((k === 'a' || k === 'b') && s.s === 'if')) { if (!colsIn(v, set)) return false; } else v.forEach(e); } else e(v); } } return true;
     };
     const withCols = (body, f2) => { const m = new Map(), old = cached; if (colsIn(body, m)) { cached = new Map(cached); for (const c of m.keys()) if (!cached.has(c)) { const l = newLocal(); base(c); a.push(0x21); u(a, l); cached.set(c, l); } } f2(); cached = old; };
     const stmts = ss => ss.forEach(stmt);
@@ -169,7 +169,7 @@ export function emitWasm(prog) {
   // assemble the module
   const out = [0, 0x61, 0x73, 0x6d, 1, 0, 0, 0], sec = (id, f) => { const b = []; f(b); out.push(id); u(out, b.length); for (const z of b) out.push(z); };
   sec(1, b => { u(b, types.length); for (const [ps, rs] of types) { b.push(0x60); u(b, ps.length); ps.forEach(t => b.push(VT[t])); u(b, rs.length); rs.forEach(t => b.push(VT[t])); } });
-  sec(2, b => { u(b, imports.length + 2); for (const [n, t] of imports) { name(b, n.startsWith('m_') ? 'math' : 'rt'); name(b, n); b.push(0); u(b, t); } name(b, 'rt'); name(b, 'memory'); b.push(2, 0, 1); name(b, 'env'); name(b, 'db'); b.push(3, 0x7f, 0); });
+  sec(2, b => { u(b, imports.length + 2); for (const [n, t] of imports) { name(b, 'rt'); name(b, n); b.push(0); u(b, t); } name(b, 'rt'); name(b, 'memory'); b.push(2, 0, 1); name(b, 'env'); name(b, 'db'); b.push(3, 0x7f, 0); });
   sec(3, b => { u(b, prog.funcs.length); prog.funcs.forEach(f => u(b, f.ti)); });
   sec(6, b => { u(b, globals.length); globals.forEach(t => { b.push(t, 1); if (t === 0x7e) b.push(0x42, 0); else b.push(0x41, 0); b.push(0x0b); }); });
   sec(7, b => { const e = [['main', prog.main]]; if (prog.frame) e.push(['frame', prog.frame]); if (local.has('vg_fini')) e.push(['fini', 'vg_fini']); for (const n of prog.js?.exports || []) e.push([n, n]); u(b, e.length); for (const [n, f] of e) { name(b, n); b.push(0); u(b, fidx.get(f)); } });
