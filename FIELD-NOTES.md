@@ -477,6 +477,18 @@ The review also tried to save single cells in place of blocks. That was faster f
 
 Now the guess is made anew whenever the index is: a look at up to 64 rows shows which distance between number and row is the most common. If fewer than one row in eight has it, no guess is made. Rows that an `attempt` adds don't change the guess, because they may go again.
 
+### 38. An `attempt` in a `par for` is refused for a reason that isn't true
+
+**Status:** the message is fixed. Trials that run at the same time are open.
+
+**Tried:** `par for t in Team { total += quote(t) }`, where `quote` is an `attempt` that gives back a whole number.
+
+**Happened:** "it builds text or lists". It builds neither.
+
+**Expected:** the true reason. All trials change the same data, so only one can run at a time. The message now says that, and names the function that has the `attempt` in it.
+
+**Open:** asking a thousand questions at once is what a planner would want, and what several processors are for. Each worker would need its own copy of the blocks that its trial changes.
+
 ### 34. A search doesn't use the back-links that would answer it
 
 **Status:** open. This is only a proposal.
