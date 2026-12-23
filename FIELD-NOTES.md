@@ -390,3 +390,13 @@ o...o...
 2. What a row knows about itself can stand in private fields of its class instead of a `WeakMap`.
 3. For a function that takes and gives only plain values and rows, the compiler writes a second door that takes whole numbers as floats, and JavaScript code for this one function that checks each value on the spot. Whatever doesn't fit goes the way of today, which knows what to say.
 4. Whole numbers go into a list as two halves of 32 bits.
+
+### 29. Nothing said how to use it in a project
+
+**Status:** fixed.
+
+**Tried:** to use Verdigris in an empty project, as somebody would who has just found it.
+
+**Happened:** the README only said how to clone the repository. `npm install github:ReverbDesigns/verdigris-lang` worked, but it brought 5.2 MB: the tests, the pictures and the website as well.
+
+**Expected:** three lines in the README, and only what is needed. It is 0.6 MB now, and `tests/install.mjs` installs it into an empty project and uses it there.

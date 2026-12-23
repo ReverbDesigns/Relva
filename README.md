@@ -300,6 +300,16 @@ The server is shared, so times vary, and small differences mean little. Up to ve
 
 You need [Node](https://nodejs.org) 20 or newer. With `gcc` on Linux, programs become fast native ones. Without it, they run as WebAssembly.
 
+To use it in a project of your own:
+
+```sh
+npm install --save-dev github:ReverbDesigns/verdigris-lang
+npx vg run game.vg
+npx vg build game.vg --js
+```
+
+To look around and try the examples:
+
 ```sh
 git clone https://github.com/ReverbDesigns/verdigris-lang
 cd verdigris-lang

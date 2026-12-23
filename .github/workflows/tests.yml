@@ -20,6 +20,8 @@ jobs:
         run: node tests/cost.mjs
       - name: Code blocks in the documents
         run: node tests/docs.mjs
+      - name: Installed into an empty project
+        run: node tests/install.mjs
       - name: Three ways to ask what if, with the same answers
         run: node bench/whatif/run.mjs 1
       - name: sin, cos, tan, exp, ln, pow and atan2, the same bits everywhere
