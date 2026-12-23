@@ -258,6 +258,16 @@ fn d(x: f32, n: int) -> f32 = max(x, n)
 //! write `f32(...)`
 //! write `int(...)`
 //! `max` needs two numbers of the same type, not `f32` and `int`
+=== after a dot, a name means the built-in function
+table P { n: int }
+fn join(p: P, n: int) -> int = p.n + n
+let p = new P(1)
+print(join(p, 1))
+print(p.join(2))
+//! after a dot, `join` is the built-in one. Yours is called like this: `join(...)`
+=== the names of functions that aren't written after a dot stay reserved
+fn print(n: int) { }
+//! `print` is built in
 === a par for can't ask about the marks it is making
 table Bead { n: int, ahead: Bead?, gone: bool = false }
 fn loose(b: Bead) -> bool = if let a = b.ahead { doomed(a) } else { false }

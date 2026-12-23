@@ -48,6 +48,13 @@ let t = clock()
 for i in 0..200 { attempt { delete all[i]; reject }; commit }
 print((clock() - t) * 1000.0)
 assert(len(Row) == 1_000_000 and all[5].n == 5)`],
+  ['20 MB of output after an attempt, without piling up memory', 3000, 2, `
+attempt { print("one") }
+let t = clock()
+let long = "0123456789".repeat(100)
+for i in 0..20_000 { print(long) }
+print()
+print((clock() - t) * 1000.0)`],
   ['300,000 attempts inside one attempt, without piling up memory', 1500, 8, `
 table Row { n: int, t: text, xs: [int] }
 for i in 0..100 { new Row(0, "a", [1, 2, 3]) }
@@ -71,7 +78,7 @@ print((clock() - t1) / (t1 - t0) * 100.0)`, '%'],
 for (const [name, limit, mb, src, unit = 'ms'] of CASES) {
   let best = Infinity, mem = 0; for (let k = 0; k < 3 && best > limit; k++) {
     const r = compile(src + `\nlet round = ${k}`); if (!r.ok) { console.log(r.errors.map(e => formatError(src, e)).join('\n')); process.exit(1); } // never the same program twice: Node would remember its fast code
-    let out = ''; const p = instantiate(rt, r.bytes, r.data, { write: s => { out += s; } }); p.main(); best = Math.min(best, parseFloat(out)); mem = p.memory() / 2 ** 20; }
+    let out = ''; const p = instantiate(rt, r.bytes, r.data, { write: s => { out += s; } }); p.main(); best = Math.min(best, parseFloat(out.trimEnd().split('\n').pop())); mem = p.memory() / 2 ** 20; }
   const ok = best <= limit && (!mb || mem <= mb); n++; if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${best.toFixed(1)} ${unit}, at most ${limit}${mb ? `; ${mem.toFixed(0)} MB, at most ${mb}` : ''}`);
 }
 console.log(`${n - bad} of ${n} costs stay in proportion`); process.exit(bad ? 1 : 0);

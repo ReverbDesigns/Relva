@@ -377,7 +377,7 @@ export class Lower {
     const cols = new Set([...[...eff.writes.keys()].flatMap(f => this.tmap.get(f.owner).f.get(f)), ...dels.map(T => T.dead)]);
     for (const R of this.tables) for (const f of R.d.fields) if (f.chain && (news.includes(R) || eff.writes.has(f))) { const T = this.tmap.get(f.chain.owner), a = T.f.get(f.chain), b = R.lk.get(f.chain); for (const c of [a.head, a.tail, a.cnt, b.next, b.prev]) cols.add(c); }
     const tabs = new Set([...news, ...[...cols].map(c => c.table)]); for (const T of tabs) this.usesTable(T);
-    this.push(); const outer = nested && tabs.size ? this.tmp(this.now()) : null, last = tabs.size ? this.global('vg_attempts', 'i64') : null; if (last) { this.gset(last, B('add', 'i64', last, J(1))); this.gset(this.now(), last); }
+    this.push(); const printed = eff.prints ? this.tmp(this.call('rt_hold', 'i64', [])) : null, outer = nested && tabs.size ? this.tmp(this.now()) : null, last = tabs.size ? this.global('vg_attempts', 'i64') : null; if (last) { this.gset(last, B('add', 'i64', last, J(1))); this.gset(this.now(), last); }
     const at = [...tabs].map(T => { const was = nested ? this.tmp(this.since(T)) : null, n = this.tmp(T.n); this.gset(this.since(T), n); return { T, was, n }; }), n0 = new Map(at.map(x => [x.T, x.n]));
     const logs = [...cols].map(c => { const u = this.undoOf(c); this.iff(cmp('ge', this.blockOf(u, c.table.n), LEN(u.stamp)), () => this.callv(this.roomFn(c), [])); return { c, u, m: nested ? this.tmp(LEN(u.log)) : I(0) }; });
     const nd = dels.map(T => [T, this.tmp(T.nd)]), dead = dels.length ? this.tmp(G('i32', 'vg_dead')) : null;
@@ -388,7 +388,7 @@ export class Lower {
         this.rejects = [...(this.rejects || []), { lb: rej, depth: this.frames.length }]; this.trail = true; this.block(s.a); this.trail = nested; this.rejects.pop();
         if (!this.dead) {
           leave(); for (const { c, u, m } of logs) this.iff(cmp('gt', LEN(u.log), m), () => { if (nested) this.callv(this.mergeFn(c), [m, outer]); else if (u.heap) this.callv(this.doneFn(c), []); else this.st('i32', u.log, 0, I(0)); });
-          for (const x of vs) if (x.l) this.drop(x.v.t, x.l); this.br(done);
+          for (const x of vs) if (x.l) this.drop(x.v.t, x.l); if (printed) this.callv('rt_unhold', [J(-1)]); this.br(done);
         }
       });
       for (const T of news) {
@@ -396,7 +396,7 @@ export class Lower {
         for (const c of T.cols) if (c.kind === 'text' || c.kind === 'list') { const r = this.loc('r'), x = this.into(() => this.dropLeaf(c.leaf, this.tmp(CO(c, r)))); this.emit({ s: 'for', id: r.id, t: 'r', lo, hi: n, body: x.r }); } this.gset(T.n, lo);
       }
       for (const { c, u, m } of logs) this.iff(cmp('gt', LEN(u.log), m), () => this.callv(this.backFn(c), [m]));
-      leave(); for (const [T, n] of nd) this.gset(T.nd, n); if (dead) this.gset(G('i32', 'vg_dead'), dead);
+      if (printed) this.callv('rt_unhold', [printed]); leave(); for (const [T, n] of nd) this.gset(T.nd, n); if (dead) this.gset(G('i32', 'vg_dead'), dead);
       for (const x of vs) {
         if (x.l) { this.drop(x.v.t, x.m.l); x.m.l.forEach((e, i) => this.set(e, x.l[i])); }
         else { const p = x.m.l[0], el = x.v.t.of; this.iff(cmp('gt', LEN(p), x.len), () => { if (this.heap(el)) { const i = this.loc('i32'), y = this.into(() => this.drop(el, this.loadAt(el, this.tmp(this.elem(p, i, el))))); this.emit({ s: 'for', id: i.id, t: 'i32', lo: x.len, hi: this.tmp(LEN(p)), body: y.r }); } this.st('i32', p, 0, x.len); }); }

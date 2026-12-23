@@ -81,6 +81,32 @@ After a `commit`, or a call that may commit, a link in a variable counts as poss
 
 `commit` is refused where a row number could be in use: inside a loop over a table, inside `attempt` and `par`, and in the middle of an expression.
 
+## All or nothing
+
+An `attempt` tries something. If it gets to its end, all of it happened. If it meets a `reject`, none of it did, and the `else` block runs.
+
+```rust verdigris
+table Purse { coins: int }
+let mine = new Purse(100)
+
+attempt {
+  mine.coins -= 150
+  print("Paid 150, {mine.coins} left")
+  if mine.coins < 0 { reject }
+} else {
+  print("Not enough, still {mine.coins}")
+}
+```
+
+```text prints
+Not enough, still 100
+```
+
+* **A `reject` takes back everything the block changed:** rows, links, your variables, and the text it printed. Printed text waits until the outermost `attempt` has succeeded. If the program stops with an error halfway, you see that text after all.
+* **What can't be taken back isn't allowed inside:** writing files, drawing and `input()`. The compiler looks through every function you call.
+* **Random numbers move on**, even after a `reject`. Otherwise another try would always meet the same bad luck.
+* **To say why something was rejected, use the `else` block**, because the text from the rejected block is gone.
+
 ## The language
 
 | | |

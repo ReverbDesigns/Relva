@@ -127,7 +127,7 @@ Also refused: using a value that may be missing, forgetting a case in a `match`,
 
 ## A short tour
 
-**All of it, or none of it.** `reject` undoes the whole `attempt`, including rows it added and deleted. An `attempt` costs what it changes, however large the tables are.
+**All of it, or none of it.** `reject` undoes the whole `attempt`, including rows it added and deleted, and text it printed. An `attempt` costs what it changes, however large the tables are.
 
 ```rust verdigris
 table Account { owner: text, cents: int }

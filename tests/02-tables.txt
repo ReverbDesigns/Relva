@@ -267,7 +267,10 @@ table Node { v: int, next: Node?, prev: Node? }
 table List { head: Node?, tail: Node? }
 fn push(l: List, v: int) -> Node { let n = new Node(v, prev: l.tail); if let t = l.tail { t.next = n } else { l.head = n }; l.tail = n; return n }
 fn unlink(l: List, n: Node) { if let p = n.prev { p.next = n.next } else { l.head = n.next }; if let q = n.next { q.prev = n.prev } else { l.tail = n.prev }; delete n }
-//! `push` is built in
+let l = new List()
+push(l, 1)
+l.push(2)
+//! after a dot, `push` is the built-in one. Yours is called like this: `push(...)`
 === doubly linked list works
 table Node { v: int, next: Node?, prev: Node? }
 table List { head: Node?, tail: Node? }
@@ -397,13 +400,12 @@ new Pin(1, last)
 delete b for b in Bead where b.n % 3 == 1
 print([b.n for b in Bead where doomed(b.ahead)], count(b for b in Bead where doomed(b.tie.to) and not doomed(b)))
 print(doomed(last), cut(none), doomed(Pin[1]?.bead), doomed(Pin[2]?.bead), doomed(Pin[1]), doomed(first(b for b in Bead where b.n == 1)))
-attempt { delete last!; print(doomed(last), doomed(Pin[1]?.bead)); reject }
+attempt { delete last!; assert(doomed(last) and doomed(Pin[1]?.bead)); reject }
 print(doomed(last))
 commit
 print([b.n for b in Bead], [b.n for b in Bead where doomed(b.ahead)], doomed(Pin[1]?.bead))
 //> [2, 5] 2
 //> false false false false false true
-//> true true
 //> false
 //> [0, 2, 3, 5] [] false
 
@@ -446,12 +448,11 @@ par for q in Q { full += q.x }
 new Q(0.1)
 par for q in Q { full += q.x }
 print(none_at_all, full)
-attempt { par for q in Q { full += q.x; q.x = 0.0 }; print(full, sum(q.x for q in Q)); reject }
+attempt { par for q in Q { full += q.x; q.x = 0.0 }; assert(full == 1229.000000000074 and sum(q.x for q in Q) == 0.0); reject }
 print(full, sum(q.x for q in Q))
 //> 12.590146129863395
 //> 112.05121552288144 21429.498
 //> 124.14136165274482 14285
 //> 85715
 //> 0.0 819.3000000000493
-//> 1229.000000000074 0.0
 //> 819.3000000000493 409.7000000000037

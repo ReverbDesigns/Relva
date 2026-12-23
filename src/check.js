@@ -13,6 +13,10 @@ const TEXTFN = { lower: [], upper: [], trim: [], contains: [TEXT], starts_with: 
 const LISTMUT = { push: 1, pop: 0, insert: 2, remove: 1, clear: 0, extend: 1, reverse: 0, sort: 0, swap: 2 };
 const DRAW = { draw_clear: [INT], draw_fade: [FLOAT], draw_dot: [FLOAT, FLOAT, INT], draw_circle: [FLOAT, FLOAT, FLOAT, INT], draw_glow: [FLOAT, FLOAT, FLOAT, INT, FLOAT], draw_ring: [FLOAT, FLOAT, FLOAT, INT, FLOAT], draw_line: [FLOAT, FLOAT, FLOAT, FLOAT, INT],
   screen_w: [], screen_h: [], touch_x: [], touch_y: [], touching: [] };
+// what can't be undone, so an `attempt` refuses it. (Printed text is held back instead, and random numbers move on, so that another try gets new luck.)
+const LASTING = [['saves', /^(write|append)_file$/, 'writes a file', "a file on disk can't be rolled back: write it after the block"], ['draws', /^draw_/, 'draws', "what is on the screen can't be taken back: draw it after the block"], ['asks', /^input$/, 'reads the input', "what was read can't be given back: read it before the block"]];
+// built-in functions of text and lists that are written after a dot. Your own function may have the same name: `join("Ada")` is yours, `names.join(", ")` is built in
+const METHODS = new Set(['join', 'last', ...Object.keys(TEXTFN), ...Object.keys(LISTMUT)]), reserved = n => BUILTINS.has(n) && !METHODS.has(n);
 export const BUILTINS = new Set(['print', 'len', 'clamp', 'pow', 'atan2', 'dot', 'rand', 'rand_int', 'seed', 'fail', 'assert', 'clock', 'input', 'args', 'read_file', 'write_file', 'append_file', 'join', 'last', 'doomed',
   ...AGGS, ...MATH1, ...Object.keys(TEXTFN), ...Object.keys(LISTMUT), ...Object.keys(DRAW), ...Object.keys(BASE)]);
 
@@ -55,6 +59,7 @@ export class Checker {
   get variants() { return this.mod.variants; }
   get fns() { return this.mod.fns; }
   get consts() { return this.mod.consts; }
+  fnOf(f) { return f.k === 'Field' && METHODS.has(f.n) ? undefined : this.fns.get(f.n); } // your own function that a call means, if any
   within(m, f) { const old = this.mod; this.mod = m; try { return f(); } finally { this.mod = old; } }
   addVariants(o) { for (const v of o.variants) { if (!this.variants.has(v.name)) this.variants.set(v.name, []); this.variants.get(v.name).push(v); } }
   bring(u) {
@@ -66,7 +71,7 @@ export class Checker {
       const t = !d.ast ? d.k === 'Fn' ? this.fns : this.consts : this.types;
       if (t.get(x.as) === d) this.err(`\`${x.as}\` is already here`, x.asPos);
       if (this.types.has(x.as) || this.fns.has(x.as) || this.consts.has(x.as)) this.err(`this file already has something called \`${x.as}\``, x.asPos, `use another name for it here: \`use ${x.name} as ${upper(x.name) ? 'Other' + x.name : 'other_' + x.name} from ...\``);
-      if (BUILTINS.has(x.as)) this.err(`\`${x.as}\` is built in`, x.asPos, 'pick another name with `as`');
+      if (reserved(x.as)) this.err(`\`${x.as}\` is built in`, x.asPos, 'pick another name with `as`');
       t.set(x.as, d); if (d.k === 'enum') this.addVariants(d);
     });
   }
@@ -77,7 +82,7 @@ export class Checker {
       if (d.k === 'Const') { if (this.consts.has(d.name)) this.err(`\`${d.name}\` is defined twice`, d.pos); this.consts.set(d.name, d); return; }
       if (d.k === 'Fn') {
         if (this.fns.has(d.name)) this.err(`function \`${d.name}\` is defined twice`, d.pos);
-        if (BUILTINS.has(d.name)) this.err(`\`${d.name}\` is built in`, d.pos, 'pick another name');
+        if (reserved(d.name)) this.err(`\`${d.name}\` is built in`, d.pos, 'pick another name');
         this.fns.set(d.name, d); return;
       }
       if (this.types.has(d.name) || BASE[d.name]) this.err(`\`${d.name}\` is defined twice`, d.pos);
@@ -157,7 +162,7 @@ export class Checker {
       if (Array.isArray(x)) return x.forEach(y => scan(y, c));
       if (!x || typeof x !== 'object') return;
       if (x.k === 'Commit') c.commit = true;
-      if (x.k === 'Call') c.calls.add(x.f.n);
+      if (x.k === 'Call' && !(x.f.k === 'Field' && METHODS.has(x.f.n))) c.calls.add(x.f.n);
       for (const k in x) if (k !== 'pos') scan(x[k], c);
     };
     for (const m of this.files) for (const d of m.fns.values()) if (d.mod === m) { const c = { commit: false, calls: new Set() }; scan(d.expr || d.body, c); direct.set(d, c.commit); calls.set(d, [...c.calls].map(n => m.fns.get(n)).filter(Boolean)); }
@@ -227,7 +232,7 @@ export class Checker {
   loop(info, asts, f, after) {
     // anything the loop might delete has to be treated as deleted from the first iteration on
     if (this.mayCommit(asts)) {
-      if (info.walks) { let p = null; const look = x => { if (p !== null || !x || typeof x !== 'object') return; if (x.k === 'Commit' || (x.k === 'Call' && this.commits.get(this.fns.get(x.f.n)))) { p = x; return; } for (const k in x) if (k !== 'pos') look(x[k]); }; look(asts);
+      if (info.walks) { let p = null; const look = x => { if (p !== null || !x || typeof x !== 'object') return; if (x.k === 'Commit' || (x.k === 'Call' && this.commits.get(this.fnOf(x.f)))) { p = x; return; } for (const k in x) if (k !== 'pos') look(x[k]); }; look(asts);
         this.fx.loops.push(info); this.onCommit(p.pos, p.k === 'Commit' ? '`commit`' : `\`${p.f.n}\` commits, so it`); }
       for (const v of this.liveVars()) if (this.ty.fragile(v.t)) { this.fx.weak.add(v); v.everWeak = true; v.weakPos ??= asts[0]?.pos; }
     }
@@ -765,9 +770,9 @@ export class Checker {
       if (d?.k === 'table') this.err(`rows are made with \`new\``, e.pos, `write \`new ${name}(...)\``);
       this.err(`there is nothing called \`${name}\``, e.pos, near(name, [...this.types.keys(), ...this.variants.keys()]) ? `did you mean \`${near(name, [...this.types.keys(), ...this.variants.keys()])}\`?` : undefined);
     }
-    const d = this.fns.get(name);
+    const d = this.fnOf(f);
     if (d) return this.callFn(d, args, e, ok);
-    if (BUILTINS.has(name)) return this.builtin(name, args, e, want);
+    if (BUILTINS.has(name)) try { return this.builtin(name, args, e, want); } catch (x) { if (x instanceof VgError && this.fns.has(name)) x.hint = `after a dot, \`${name}\` is the built-in one. Yours is called like this: \`${name}(...)\``; throw x; }
     if (this.find(name)) this.err(`\`${name}\` is a value, not a function`, e.pos);
     const g = near(name, [...this.fns.keys(), ...BUILTINS]); this.err(`there is no function called \`${name}\``, e.pos, g ? `did you mean \`${g}\`?` : undefined);
   }
@@ -885,7 +890,7 @@ export class Checker {
   // ---- effects: which columns does each function read and write, and through which rows?
   effects() {
     const list = [...this.insts.values()].filter(i => i.body);
-    for (const i of list) { i.eff = { reads: new Set(), writes: new Map(), news: new Set(), dels: new Map(), commits: i.commits, prints: false, rand: false, heap: false, loads: false, saves: false }; i.own = this.collect(i.body, i); if (this.ty.hasHeap(i.ret)) i.own.heap = true; }
+    for (const i of list) { i.eff = { reads: new Set(), writes: new Map(), news: new Set(), dels: new Map(), commits: i.commits, prints: false, rand: false, heap: false, loads: false, saves: false, draws: false, asks: false }; i.own = this.collect(i.body, i); if (this.ty.hasHeap(i.ret)) i.own.heap = true; }
     for (let ch = true; ch;) {
       ch = false;
       for (const i of list) {
@@ -894,9 +899,9 @@ export class Checker {
         if (size(e) !== before) ch = true;
       }
     }
-    function size(e) { let n = e.reads.size + e.news.size + e.prints + e.rand + e.heap + e.loads + e.saves; for (const s of e.writes.values()) n += s.size + 1; for (const s of e.dels.values()) n += s.size + 1; return n; }
+    function size(e) { let n = e.reads.size + e.news.size + e.prints + e.rand + e.heap + e.loads + e.saves + e.draws + e.asks; for (const s of e.writes.values()) n += s.size + 1; for (const s of e.dels.values()) n += s.size + 1; return n; }
     function apply(e, x) {
-      x.reads.forEach(f => e.reads.add(f)); x.news.forEach(t => e.news.add(t)); e.prints ||= x.prints; e.rand ||= x.rand; e.heap ||= x.heap; e.loads ||= x.loads; e.saves ||= x.saves;
+      x.reads.forEach(f => e.reads.add(f)); x.news.forEach(t => e.news.add(t)); e.prints ||= x.prints; e.rand ||= x.rand; e.heap ||= x.heap; e.loads ||= x.loads; e.saves ||= x.saves; e.draws ||= x.draws; e.asks ||= x.asks;
       for (const k of ['writes', 'dels']) for (const [f, s] of x[k]) { if (!e[k].has(f)) e[k].set(f, new Set()); s.forEach(r => e[k].get(f).add(r)); }
     }
     // which tables can ever lose rows?
@@ -919,12 +924,12 @@ export class Checker {
   // effects of one call seen from the caller: parameter rows become the caller's rows
   through(c, inst) {
     const e = c.fn.eff, map = s => { const r = new Set(); for (const k of s) r.add(typeof k === 'number' ? this.rowRoot(c.args[k]?.e) : k); return r; }, m = x => new Map([...x].map(([f, s]) => [f, map(s)]));
-    return { reads: e.reads, news: e.news, prints: e.prints, rand: e.rand, heap: e.heap, loads: e.loads, saves: e.saves, writes: m(e.writes), dels: m(e.dels) };
+    return { reads: e.reads, news: e.news, prints: e.prints, rand: e.rand, heap: e.heap, loads: e.loads, saves: e.saves, draws: e.draws, asks: e.asks, writes: m(e.writes), dels: m(e.dels) };
   }
   // a row reached directly through a parameter or loop variable, or '*' for "some other row"
   rowRoot(h) { return h?.h === 'Var' && !h.v.mut ? (h.v.param !== undefined ? h.v.param : h.v) : '*'; }
   collect(body, inst) {
-    const x = { reads: new Set(), writes: new Map(), news: new Set(), dels: new Map(), prints: false, rand: false, heap: false, loads: false, saves: false, calls: [], readVia: [], sets: [], resizes: [] };
+    const x = { reads: new Set(), writes: new Map(), news: new Set(), dels: new Map(), prints: false, rand: false, heap: false, loads: false, saves: false, draws: false, asks: false, calls: [], readVia: [], sets: [], resizes: [] };
     const wr = (m, f, r) => { if (!m.has(f)) m.set(f, new Set()); m.get(f).add(r); };
     const wrPlace = h => { const r = this.root(h); if (r.h === 'Col') return wr(x.writes, r.f, this.rowRoot(r.row)); x.sets.push(r.v); let p = h, ix = false; while (p !== r) { ix ||= p.h === 'Idx'; p = p.e; } if (ix) x.mem = true; else x.resizes.push(r.v); };
     const go = (h, lhs) => {
@@ -939,7 +944,7 @@ export class Checker {
       if (h.h === 'Print') x.prints = true;
       if (h.h === 'B' && ['rand', 'rand_int', 'seed', 'input', 'args'].includes(h.f)) x.rand = true;
       if (h.h === 'B' && h.f === 'read_file') x.loads = true; if (h.h === 'B' && (h.f === 'write_file' || h.f === 'append_file')) x.saves = true;
-      if (h.h === 'B' && /^draw_/.test(h.f)) x.prints = true;
+      if (h.h === 'B' && /^draw_/.test(h.f)) x.prints = x.draws = true; if (h.h === 'B' && h.f === 'input') x.asks = true;
       if (['Interp', 'Cat', 'ListCat', 'List', 'Comp', 'Fill'].includes(h.h) || (h.h === 'B' && (h.place || /^text_|^slice$|^join$|^input$|^args$|^read_file$/.test(h.f)))) x.heap = true;
       if ((h.s === 'Let' || h.s === 'LetElse' || h.cond || h.p === 'bind') && h.v && h.v.t && this.ty.hasHeap(h.v.t)) x.heap = true;
       if (h.h && h.t?.key && !['Var', 'Col', 'Fld', 'Idx', 'Text', 'None'].includes(h.h) && !['tableref', 'back', 'never', 'unit', 'none'].includes(h.t.k) && this.ty.hasHeap(h.t)) x.heap = true;
@@ -956,9 +961,9 @@ export class Checker {
   }
   effOf(node, inst) {
     // full effects of a piece of a function, calls included
-    const x = this.collect(node, inst), e = { reads: new Set(x.reads), writes: new Map(x.writes), news: new Set(x.news), dels: new Map(x.dels), prints: x.prints, rand: x.rand, heap: x.heap, loads: x.loads, saves: x.saves, commits: !!x.commit, sets: x.sets, resizes: x.resizes, mem: !!x.mem, readVia: [...x.readVia], calls: x.calls };
+    const x = this.collect(node, inst), e = { reads: new Set(x.reads), writes: new Map(x.writes), news: new Set(x.news), dels: new Map(x.dels), prints: x.prints, rand: x.rand, heap: x.heap, loads: x.loads, saves: x.saves, draws: x.draws, asks: x.asks, commits: !!x.commit, sets: x.sets, resizes: x.resizes, mem: !!x.mem, readVia: [...x.readVia], calls: x.calls };
     for (const c of x.calls) {
-      const y = this.through(c, inst); y.reads.forEach(f => { e.reads.add(f); }); y.news.forEach(t => e.news.add(t)); e.prints ||= y.prints; e.rand ||= y.rand; e.heap ||= y.heap; e.loads ||= y.loads; e.saves ||= y.saves; e.commits ||= c.fn.commits;
+      const y = this.through(c, inst); y.reads.forEach(f => { e.reads.add(f); }); y.news.forEach(t => e.news.add(t)); e.prints ||= y.prints; e.rand ||= y.rand; e.heap ||= y.heap; e.loads ||= y.loads; e.saves ||= y.saves; e.draws ||= y.draws; e.asks ||= y.asks; e.commits ||= c.fn.commits;
       for (const k of ['writes', 'dels']) for (const [f, s] of y[k]) { e[k].set(f, new Set([...(e[k].get(f) || []), ...s])); }
       for (const r of this.readsVia(c.fn)) e.readVia.push({ f: r.f, r: typeof r.r === 'number' ? this.rowRoot(c.args[r.r]?.e) : r.r, pos: c.pos });
     }
@@ -980,17 +985,17 @@ export class Checker {
       const visit = h => {
         if (Array.isArray(h)) return h.forEach(visit); if (!h || typeof h !== 'object' || !(h.s || h.h || h.blk || h.gen || h.cond || h.arg || h.arm)) return;
         if (h.s === 'For') this.guard(() => this.loopRules(h, i));
-        if (h.s === 'Attempt') this.guard(() => { const c = this.saver(h.a); if (c) this.err(`${c.h === 'Call' ? `\`${c.fn.name}\` writes a file, so it` : `\`${c.f}\``} can't run inside \`attempt\``, c.pos, 'a file on disk can\'t be rolled back: write it after the block'); });
+        if (h.s === 'Attempt') for (const [flag, test, does, why] of LASTING) this.guard(() => { const c = this.culprit(h.a, flag, test); if (c) this.err(`${c.h === 'Call' ? `\`${c.fn.name}\` ${does}, so it` : `\`${c.f}\``} can't run inside \`attempt\``, c.pos, why); });
         if (h.h === 'Call') for (const a of h.args) if (a.mut) { const r = this.root(a.e); if (r.h === 'Col' && (h.fn.eff.reads.has(r.f) || h.fn.eff.writes.has(r.f))) this.guard(() => this.err(`\`${h.fn.name}\` also uses \`${r.f.owner.name}.${r.f.name}\` directly, while changing it through \`mut\``, h.pos, 'copy the value to a `var`, call, and store it back')); }
         for (const k in h) if (!LINKS.has(k)) visit(h[k]);
       };
       visit(i.body);
     });
   }
-  // the first thing in here that writes a file
-  saver(h) {
-    if (!h || typeof h !== 'object') return null; if (h.h === 'B' && (h.f === 'write_file' || h.f === 'append_file')) return h; if (h.h === 'Call' && h.fn.eff.saves) return h;
-    for (const k in h) if (!LINKS.has(k)) { const r = this.saver(h[k]); if (r) return r; } return null;
+  // the first thing in here that does something an `attempt` could not take back
+  culprit(h, flag, test) {
+    if (!h || typeof h !== 'object') return null; if (h.h === 'B' && test.test(h.f)) return h; if (h.h === 'Call' && h.fn.eff[flag]) return h;
+    for (const k in h) if (!LINKS.has(k)) { const r = this.culprit(h[k], flag, test); if (r) return r; } return null;
   }
   // Can the rows of this table loop be processed in any order, or all at once?
   independent(h, inst) {
