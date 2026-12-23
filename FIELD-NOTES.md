@@ -639,7 +639,7 @@ game_world_end(w);
 
 I looked at a call that chooses the current world, and leaves all others as they are. That would change nothing for programs with one world. But a forgotten `game_world_use` would send `game_tick` to the wrong room without a word, and that is the kind of mistake this language is there to prevent.
 
-**This has to be decided before the C part is published.** Afterwards it would break every program that uses it. What is inside can still change later.
+**This should be decided soon,** because it changes every call. The guide says that the calls may still change. What is inside can change at any time.
 
 **Proposal, what is inside:** two ways, one after the other.
 

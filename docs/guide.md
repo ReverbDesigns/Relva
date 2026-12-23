@@ -406,6 +406,8 @@ shoot: `p`: this Player is gone
 * **`-o libgame.so` makes a shared library**, for engines and languages that load one while they run.
 * **`--paranoid` turns every memory detector on**, in your part too if you add `-fsanitize=address,undefined`. Then a text used after `game_world_tidy()` is found at once.
 
+**These calls are new and may still change.** Soon, each of them may name its world, so that one library can have several ([field note 42](../FIELD-NOTES.md)).
+
 A library needs `gcc` and works on Linux so far. It runs on every computer of the same kind, and it starts no threads: a `par for` takes its turns one after another. What `draw_...` draws isn't shown, `args()` is empty, and a function that changes a variable of its caller is left out, as the build tells you.
 
 A call takes 5 to 10 ns, reading a field 2 to 3 ns, and handing over 10,000 positions as a list about a hundredth of a millisecond.
