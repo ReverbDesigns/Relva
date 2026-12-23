@@ -1,6 +1,6 @@
 // sin, cos, tan, exp, ln, pow and atan2, part of rt.c.
 // We bring our own, because those of a C library, a browser and Node differ in the last digit, and then one program would print different numbers in different places.
-// These use nothing but float arithmetic, which every machine does exactly alike. A result is off by less than 0.9 of its last digit (tests/maths.mjs measures it).
+// These use nothing but float arithmetic, which every machine does exactly alike. A result is off by less than 0.9 of its last digit, and that of tan by less than 1: at most 0.95 in 18 million values (tests/maths.mjs measures it).
 typedef struct { f64 h, l; } rt_two; // stands for h + l: a float, and what was rounded off, so twice the digits
 typedef struct { f64 inv, h, l; } rt_ln_row;
 #include "tables.h"
