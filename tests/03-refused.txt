@@ -347,3 +347,14 @@ let x: int? = null
 print(x)
 //! there is nothing called `null` here
 //! use `none`
+=== maths functions still refuse a mixture and a whole number
+table B { a: f32, w: float, n: int }
+fn a(b: B) -> float = atan2(b.a, b.w)
+fn b(b: B) -> float = pow(b.w, b.n)
+fn c(b: B) -> float = sin(b.n)
+fn d(b: B) -> float = sin(b.a)
+//! line 2:31
+//! line 3:34
+//! `sin` needs a `float`, but this is `int`
+//! line 5:23
+//! expected `float`, found `f32`

@@ -192,7 +192,7 @@ A game that runs on two computers and only sends moves needs both to get the sam
 
 ### 18. `sin` and its relatives refuse an `f32`
 
-**Status:** open.
+**Status:** fixed here, for `cos`, `tan`, `exp`, `ln`, `pow` and `atan2` as well.
 
 **Tried:** `b.x = sin(b.angle) * 2.0`, with `f32` columns.
 

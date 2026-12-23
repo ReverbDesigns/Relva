@@ -821,11 +821,16 @@ export class Checker {
     if (n === 'seed') { need(1); return B('seed', [arg(0, INT)], UNIT); }
     if (DRAW[n]) { const sig = DRAW[n]; need(sig.length); return B(n, sig.map((t, i) => arg(i, t)), n === 'touching' ? BOOL : sig.length ? UNIT : FLOAT); }
     if (n === 'dot') { need(2); const a = this.ex(A[0]), v = this.ty.vecOf(a.t); if (!v) this.err('`dot` needs two structs made of numbers', pos); return B('dot', [a, arg(1, a.t)], v); }
-    if (n === 'pow' || n === 'atan2') { need(2); return B(n, [arg(0, FLOAT), arg(1, FLOAT)], FLOAT); }
+    const small = as => ({ h: 'Cast', e: B(n, as.map(e => ({ h: 'Cast', e, t: FLOAT })), FLOAT), t: F32 }); // computed as `float`, and rounded back
+    if (n === 'pow' || n === 'atan2') {
+      need(2); const as = this.level(this.ex(A[0], FLOAT), this.ex(A[1], FLOAT), pos);
+      return as.every(a => a.t === F32) ? small(as) : B(n, as.map((a, i) => this.fit(a, FLOAT, A[i].pos)), FLOAT);
+    }
     if (n === 'clamp') { need(3, '`clamp(x, low, high)`'); const x = this.ex(A[0], want); if (!isNum(x.t)) this.err('`clamp` needs numbers', pos); return B('clamp', [x, arg(1, x.t), arg(2, x.t)], x.t); }
     if (MATH1.has(n)) {
       need(1); let x = this.ex(A[0], n === 'abs' ? want : FLOAT); if (x.lit && n !== 'abs') x = this.adapt(x, FLOAT, pos);
-      if (n === 'abs' ? !isNum(x.t) : !(x.t === FLOAT || (x.t === F32 && ['sqrt', 'floor', 'ceil', 'round'].includes(n)))) this.err(`\`${n}\` needs a \`float\`, but this is \`${tstr(x.t)}\``, A[0].pos, isNum(x.t) ? 'convert it: `float(...)`' : undefined); return B(n, [x], x.t);
+      if (n === 'abs' ? !isNum(x.t) : !isFloat(x.t)) this.err(`\`${n}\` needs a \`float\`, but this is \`${tstr(x.t)}\``, A[0].pos, isNum(x.t) ? 'convert it: `float(...)`' : undefined);
+      return x.t === F32 && ['sin', 'cos', 'tan', 'exp', 'ln'].includes(n) ? small([x]) : B(n, [x], x.t);
     }
     if ((n === 'min' || n === 'max') && args.length === 2) {
       let a = this.ex(A[0], want), b = this.ex(A[1], want); [a, b] = this.level(a, b, pos);

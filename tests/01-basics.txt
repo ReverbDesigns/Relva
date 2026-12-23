@@ -490,3 +490,22 @@ match hits {
 //> yes
 //> empty
 //> again
+
+=== maths functions take an f32 and give one back
+struct V { x: f32, y: f32 }
+table Bead { at: V, angle: f32, wide: float = 0.5 }
+let b = new Bead(V(0, 0), 1.25)
+b.at.x = cos(b.angle) * 2.0
+b.at.y = sin(b.angle) * 2.0
+print(b.at, f32(cos(1.25) * 2.0) == b.at.x)
+print(tan(b.angle), exp(b.angle), ln(b.angle))
+b.angle = atan2(b.at.y, b.at.x)
+print(b.angle, atan2(1.0, b.angle), pow(b.angle, 2), pow(2.0, b.angle), pow(b.angle, b.angle))
+print(pow(b.wide, 2), pow(2, 10), f32(sin(b.wide)))
+par for x in Bead { x.at.x = sin(x.at.x) }
+print(b.at.x)
+//> V(x: 0.63064474, y: 1.8979692) true
+//> 3.0095696 3.4903429 0.22314355
+//> 1.25 0.67474097 1.5625 2.3784142 1.321714
+//> 0.25 1024.0 0.47942555
+//> 0.5896656
