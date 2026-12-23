@@ -4,13 +4,15 @@ const BIN = { add: '+', sub: '-', mul: '*', div: '/', and: '&', or: '|', xor: '^
 
 // How gcc turns the C into a program, fast or with every memory detector on. `-ffp-contract=off` keeps a * b + c in two steps, each with its own rounding,
 // as WebAssembly does it. Left to itself, gcc fuses them on computers that can, and then the same program gives other numbers there.
-export const gccOptions = paranoid => [...(paranoid ? ['-O1', '-g', '-DVG_ASAN', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-fno-sanitize=alignment'] : ['-O3', '-march=native', '-fopenmp']),
+// A library travels: it runs on every computer of the same kind, not only on one like this, and it brings no threads of its own. `-fexceptions` lets a C++ handler throw.
+export const gccOptions = (paranoid, lib) => [...(paranoid ? ['-O1', '-g', '-DVG_ASAN', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-fno-sanitize=alignment'] : lib ? ['-O3'] : ['-O3', '-march=native', '-fopenmp']), ...(lib ? ['-fPIC', '-fexceptions'] : []),
   '-w', '-fwrapv', '-fno-math-errno', '-ffp-contract=off', '-fstack-clash-protection'];
 
 const stT = S => S.cols.length > 1 ? 'T$' + S.name : WT[S.cols[0].w];
-export function emitC(prog, { runtime = 'rt.c', files = ['main.vg'], asan = false } = {}) {
-  const out = [], sigs = new Map(), w = s => out.push(s);
-  w(`#include "${runtime}"`);
+// `lib` is what emit_lib.js wrote: then there is no `main`, only doors for a program in C.
+export function emitC(prog, { runtime = 'rt.c', files = ['main.vg'], lib = null } = {}) {
+  const out = [], sigs = new Map(), w = s => out.push(s), again = lib ? circular(prog.funcs) : null, cn = lib ? n => n.replace(/\./g, '$') : n => n;
+  if (lib) w(`#define _GNU_SOURCE\n#define VG_LIB\n${lib.header}`); w(`#include "${runtime}"`);
   w(`#ifdef VG_ASAN
 #define HOIST(T, n)
 #define COL(n) n
@@ -24,7 +26,7 @@ static inline i64 vg_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__builtin
   for (const g of prog.globals) w(`static ${CT[g.t]} ${g.id};`);
   prog.texts.forEach((t, i) => { const b = new TextEncoder().encode(t); w(`static const struct { i32 rc, n; char b[${b.length + 1}]; } tx${i} = { -1, ${b.length}, "${[...b].map(x => x === 34 || x === 92 || x === 63 ? '\\' + String.fromCharCode(x) : x >= 32 && x < 127 ? String.fromCharCode(x) : '\\' + x.toString(8).padStart(3, '0')).join('')}" };`); });
   const ret = f => { if (!f.rets.length) return 'void'; if (f.rets.length === 1) return CT[f.rets[0]]; const k = 'R_' + f.rets.map(t => ({ i32: 'w', i64: 'i', f64: 'd', f32: 'f', r: 'r', p: 'p' })[t]).join(''); if (!sigs.has(k)) { sigs.set(k, 1); w(`typedef struct { ${f.rets.map((t, i) => `${CT[t]} v${i};`).join(' ')} } ${k};`); } return k; };
-  const heads = prog.funcs.map(f => { const cold = /\$(grow|rehash)$/.test(f.name) || f.name === 'vg_commit' || f.name === 'vg_fini'; return `static ${cold ? '__attribute__((noinline)) ' : ''}${ret(f)} ${f.name}(${f.params.map(p => `${CT[f.locals[p]]} l${p}`).join(', ') || 'void'})`; });
+  const heads = prog.funcs.map(f => { const cold = /\$(grow|rehash)$/.test(f.name) || f.name === 'vg_commit' || f.name === 'vg_fini'; return `static ${cold || lib && f.name.startsWith('js$') ? '__attribute__((noinline)) ' : ''}${ret(f)} ${cn(f.name)}(${f.params.map(p => `${CT[f.locals[p]]} l${p}`).join(', ') || 'void'})`; });
   heads.forEach(h => w(h + ';'));
   const fm = new Map(prog.funcs.map(f => [f.name, f]));
 
@@ -78,15 +80,15 @@ static inline i64 vg_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__builtin
         case 'gset': return p(`${s.id} = ${x(s.e)};`);
         case 'st': return p(`*(${WT[s.w]}${any} *)(${x(s.p)}${s.off ? ' + ' + s.off : ''}) = ${x(s.e)};`);
         case 'cst': return p(`${at(s.c, ix(s.i))} = ${x(s.e)};`);
-        case 'call': { const c = `${s.f}(${s.args.map(x).join(', ')})`, g = fm.get(s.f); if (!s.rets.length) return p(c + ';'); if (s.rets.length === 1) return p(`l${s.rets[0]} = ${c};`); return p(`{ ${ret(g)} t = ${c}; ${s.rets.map((r, i) => `l${r} = t.v${i};`).join(' ')} }`); }
+        case 'call': { const c = `${cn(s.f)}(${s.args.map(x).join(', ')})`, g = fm.get(s.f); if (!s.rets.length) return p(c + ';'); if (s.rets.length === 1) return p(`l${s.rets[0]} = ${c};`); return p(`{ ${ret(g)} t = ${c}; ${s.rets.map((r, i) => `l${r} = t.v${i};`).join(' ')} }`); }
         case 'if': { p(`if (${x(s.c)}) {`); const i = ind; ind += '  '; stmts(s.a); ind = i; if (s.b.length) { p('} else {'); ind += '  '; stmts(s.b); ind = i; } return p('}'); }
-        case 'blk': if (s.turn) { p('#pragma omp ordered'); p('{'); } stmts(s.body); if (s.turn) p('}'); if (used.has(s.lb)) p(`B${s.lb}:;`); return;
+        case 'blk': if (s.turn) { if (!lib) p('#pragma omp ordered'); p('{'); } stmts(s.body); if (s.turn) p('}'); if (used.has(s.lb)) p(`B${s.lb}:;`); return;
         case 'loop': { if (!used.has(s.lb)) return stmts(s.body); isTop.add(s.lb); p(`B${s.lb}:;`); return stmts(s.body); }
         case 'br': return p(`goto B${s.lb};`);
         case 'brif': return p(`if (${x(s.c)}) goto B${s.lb};`);
         case 'for': {
           const v = `ix${s.id}`, step = s.step || 1;
-          if (s.par) { const red = new Set([...s.red.map(r => r.id), ...(s.turns || [])]), pr = [...setsIn(s.body, new Set([s.id]))].filter(i => !red.has(i)); p(`#pragma omp parallel for ${s.turns ? 'schedule(static, 1) ordered' : 'schedule(static)'} if (${x(s.hi)} > ${s.turns ? 2 : 8192})${pr.length ? ` private(${pr.map(i => 'l' + i).join(',')})` : ''}${s.red.map(r => ` reduction(+:l${r.id})`).join('')}`); }
+          if (s.par && !lib) { const red = new Set([...s.red.map(r => r.id), ...(s.turns || [])]), pr = [...setsIn(s.body, new Set([s.id]))].filter(i => !red.has(i)); p(`#pragma omp parallel for ${s.turns ? 'schedule(static, 1) ordered' : 'schedule(static)'} if (${x(s.hi)} > ${s.turns ? 2 : 8192})${pr.length ? ` private(${pr.map(i => 'l' + i).join(',')})` : ''}${s.red.map(r => ` reduction(+:l${r.id})`).join('')}`); }
           else if (s.indep) p('#pragma GCC ivdep');
           p(`for (i64 ${v} = ${x(s.lo)}; ${v} < ${s.hi.t === 'i64' ? x(s.hi) : '(i64)' + x(s.hi)}; ${step === 1 ? v + '++' : `${v} += ${step}`}) {`); const i = ind; ind += '  ';
           if (s.t === 'r') alias.set(s.id, v); else p(`l${s.id} = (${CT[s.t]})${v};`); const uses = s.t === 'i32'; if (uses) alias.set(s.id, v);
@@ -107,10 +109,22 @@ static inline i64 vg_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__builtin
     // i32 list loops use the wide index for addressing but the plain local for values
     const lx = x; void lx; stmts(f.body);
     w(heads[fi] + ' {'); const ps = new Set(f.params), by = {}; f.locals.forEach((t, i) => { if (!ps.has(i)) (by[CT[t]] ??= []).push('l' + i); });
-    for (const t in by) w(`  ${t === 'P' ? 'P ' + by[t].join(', ') : t + ' ' + by[t].join(', ')};`); for (const c of cols) w(`  HOIST(${stT(c)}, ${c.name})`); body.forEach(w); w('}');
+    for (const t in by) w(`  ${t === 'P' ? 'P ' + by[t].join(', ') : t + ' ' + by[t].join(', ')};`); for (const c of cols) w(`  HOIST(${stT(c)}, ${c.name})`); if (again?.has(f.name)) w('  if (UNLIKELY((P)__builtin_frame_address(0) < rt_low)) rt_trap(T_STACK, 0, 0, 0);'); body.forEach(w); w('}');
   });
   w(`static const char *const vg_files[] = { ${files.map(f => '"' + [...new TextEncoder().encode(f)].map(b => '\\' + b.toString(8).padStart(3, '0')).join('') + '"').join(', ')} };`);
+  if (lib) {
+    if (fm.has('vg_fini')) w('#define VG_FINI'); w(`#define LIB_NAME "${lib.name}"\n#define LIB_TABLES ${lib.tables}\n#include "${runtime.replace(/rt\.c$/, 'lib.c')}"`);
+    w(`static void vg_begin(void) { ${prog.main}(); }\nstatic void vg_open(void) {\n  rt_files = vg_files;\n#ifndef VG_ASAN`); for (const S of prog.stores) w(`  ${S.name} = (${stT(S)} *)rt_col_reserve(sizeof(${stT(S)}));`);
+    w('#endif\n}\nstatic void vg_close(void) {\n#ifndef VG_ASAN'); for (const S of prog.stores) w(`  if (${S.name}) munmap(${S.name}, ((size_t)1 << 31) * sizeof(${stT(S)}));`); w('#endif'); for (const g of [...prog.stores.map(S => S.name), ...prog.globals.map(g => g.id)]) w(`  ${g} = 0;`);
+    w(`}\n${lib.doors}`); return out.join('\n') + '\n';
+  }
   w('int main(int argc, char **argv) {\n  rt_files = vg_files; rt_argc = argc; rt_argv = argv;'); if (out.some(l => l.includes('#pragma omp'))) w('  #pragma omp parallel'); w('  rt_guard();'); w('#ifndef VG_ASAN'); for (const S of prog.stores) w(`  ${S.name} = (${stT(S)} *)rt_col_reserve(sizeof(${stT(S)}));`); w('#endif');
   w(`  ${prog.main}();`); if (prog.frame) w(`  for (int i = 0; i < 60; i++) ${prog.frame}(i / 60.0);`); w('  rt_flush();'); if (fm.has('vg_fini')) w('  vg_fini(); if (rt_live) { fflush(stdout); fprintf(stderr, "LEAK: %lld blocks still held\\n", (long long)rt_live); return 99; }'); w('  return 0;\n}');
   return out.join('\n') + '\n';
+}
+// the functions that can end up calling themselves, straight away or through others
+function circular(funcs) {
+  const calls = new Map(funcs.map(f => { const to = new Set(), go = ss => { for (const s of ss) { if (s.s === 'call') to.add(s.f); for (const b of [s.body, s.a, s.b]) if (Array.isArray(b)) go(b); } }; go(f.body); return [f.name, to]; })), r = new Set();
+  for (const f of calls.keys()) { const seen = new Set(), todo = [...calls.get(f)]; while (todo.length) { const g = todo.pop(); if (g === f) { r.add(f); break; } if (!seen.has(g)) { seen.add(g); todo.push(...calls.get(g) ?? []); } } }
+  return r;
 }

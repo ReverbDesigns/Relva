@@ -34,9 +34,13 @@ export function check(src, { name = 'main.vg', load = null, js = false } = {}) {
     const last = files[files.length - 1], x = { name: home + path, path, text, base: last.base + last.text.length + 1 }; files.push(x); return x;
   }
 }
-// `js` keeps the functions that JavaScript may call, and describes them in `prog.js` for emit_js.js
-export function compile(src, { target = 'wasm', checked = false, leaks = false, runtime, name, load, sweeps, js } = {}) {
-  const r = check(src, { name, load, js }); if (!r.ok) return r;
+// `js` keeps the functions that JavaScript may call, and describes them in `prog.js` for emit_js.js. `lib` does the same for C. It comes from `asLib` in emit_lib.js, so that the page doesn't have to carry it
+export function compile(src, { target = 'wasm', checked = false, leaks = false, runtime, name, load, sweeps, js, lib } = {}) {
+  if (lib) { js = true; target = 'c'; } const r = check(src, { name, load, js }); if (!r.ok) return r;
   const prog = lower(r.ck, r.files, { ptr: target === 'c' ? 8 : 4, checked, leaks, sweeps });
+  if (lib) {
+    if (!prog.js) return { ...r, prog, lib: null }; const files = r.files.map(f => f.name.split(/[\\/]/).pop()), x = lib(prog.js, files[0]);
+    return { ...r, prog, lib: x, ...(x.error ? {} : { header: x.header, c: emitC(prog, { runtime, files, lib: x }) }) };
+  }
   return { ...r, prog, ...(target === 'c' ? { c: emitC(prog, { runtime, files: r.files.map(f => f.name) }) } : emitWasm(prog)) };
 }

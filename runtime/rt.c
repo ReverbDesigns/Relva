@@ -1,6 +1,7 @@
 // Verdigris runtime. One source for both worlds:
 //   native: included at the top of the generated C, so everything can be inlined
 //   browser: compiled once to WebAssembly and shared by every program
+//   library (VG_LIB): native, but inside somebody else's program. It never ends that program, takes no signals, and gives everything back. See lib.c
 // It holds the few things the language cannot express: memory blocks, text, number formatting, sorting.
 #if !defined(__wasm__) && !defined(_GNU_SOURCE)
 #define _GNU_SOURCE
@@ -45,6 +46,12 @@ static int memcmp_(const void *a, const void *b, size_t n) { const u8 *x = a, *y
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <ucontext.h>
+#ifdef VG_LIB
+#include <setjmp.h>
+#include <stdarg.h>
+#include <stdbool.h>
+#include <pthread.h>
+#endif
 #endif
 #define LIKELY(x) __builtin_expect(!!(x), 1)
 #define UNLIKELY(x) __builtin_expect(!!(x), 0)
@@ -52,9 +59,12 @@ static int memcmp_(const void *a, const void *b, size_t n) { const u8 *x = a, *y
 
 RT(rt_flush) void rt_flush(void);
 // ---------------------------------------------------------------- failures: always loud, never undefined
-enum { T_INDEX = 1, T_NONE, T_DIV, T_FAIL, T_ASSERT, T_DUP, T_OVERFLOW, T_MEM, T_RANGE };
+enum { T_INDEX = 1, T_NONE, T_DIV, T_FAIL, T_ASSERT, T_DUP, T_OVERFLOW, T_MEM, T_RANGE, T_STACK };
 #ifdef __wasm__
 COLD _Noreturn void rt_trap_(i32 code, i32 line, i64 a, i64 b) { rt_flush(); host_trap(code, line, a, b); __builtin_trap(); }
+#elif defined(VG_LIB)
+static const char *const *rt_files; static P rt_low; // functions that can call themselves stop when the stack gets below this
+static COLD _Noreturn void rt_trap_(i32 code, i32 line, i64 a, i64 b);
 #else
 // The top byte of a line number says which file it is in. The main file is number 0 and goes without a name.
 static const char *const *rt_files; static int rt_argc; static char **rt_argv;
@@ -103,9 +113,30 @@ void rt_trap(i32 code, i32 line, i64 a, i64 b) { rt_trap_(code, line, a, b); }
 // ---------------------------------------------------------------- memory blocks: power-of-two size classes, freed with their size
 static i64 rt_live;
 static inline int rt_class(u64 n) { return n <= 16 ? 4 : 64 - __builtin_clzll(n - 1); }
+#ifdef VG_LIB
+// A library knows all memory it has asked for, so that it can give it back after a stop too. Each piece has 16 bytes in front that tie it to the others.
+typedef struct Piece { struct Piece *prev, *next; } Piece;
+static Piece rt_pieces = { &rt_pieces, &rt_pieces };
 #ifdef VG_ASAN
-RT(rt_alloc) P rt_alloc(i64 n) { rt_live++; return malloc((size_t)n); }
-RT(rt_free) void rt_free(P p, i64 n) { (void)n; rt_live--; free(p); }
+#include <sanitizer/asan_interface.h>
+#define UNSEEN __attribute__((no_sanitize("address"), noinline)) // the ties are closed to everybody else, so running out of a block backwards is noticed
+#else
+#define ASAN_POISON_MEMORY_REGION(p, n)
+#define ASAN_UNPOISON_MEMORY_REGION(p, n)
+#define UNSEEN
+#endif
+static UNSEEN P rt_get(size_t n) {
+  Piece *q = malloc(n + sizeof(Piece)); if (!q) rt_trap_(T_MEM, 0, 0, 0);
+  q->prev = &rt_pieces; q->next = rt_pieces.next; rt_pieces.next->prev = q; rt_pieces.next = q; ASAN_POISON_MEMORY_REGION(q, sizeof(Piece)); return (P)(q + 1);
+}
+static UNSEEN void rt_give(P p) { Piece *q = (Piece *)p - 1; q->prev->next = q->next; q->next->prev = q->prev; ASAN_UNPOISON_MEMORY_REGION(q, sizeof(Piece)); free(q); }
+#else
+#define rt_get malloc
+#define rt_give free
+#endif
+#ifdef VG_ASAN
+RT(rt_alloc) P rt_alloc(i64 n) { rt_live++; return rt_get((size_t)n); }
+RT(rt_free) void rt_free(P p, i64 n) { (void)n; rt_live--; rt_give(p); }
 static inline u64 rt_room(u64 n) { return n; }
 #else
 static P rt_bins[64], rt_bump, rt_end;
@@ -119,7 +150,7 @@ static void rt_refill(u64 sz) {
   rt_end = (P)(u32)(at + (pages << 16));
 }
 #else
-static COLD void rt_refill(u64 sz) { u64 n = sz > (1 << 20) ? sz : (1 << 20); rt_bump = malloc(n); if (!rt_bump) rt_trap_(T_MEM, 0, 0, 0); rt_end = rt_bump + n; }
+static COLD void rt_refill(u64 sz) { u64 n = sz > (1 << 20) ? sz : (1 << 20); rt_bump = rt_get(n); if (!rt_bump) rt_trap_(T_MEM, 0, 0, 0); rt_end = rt_bump + n; }
 #endif
 #ifdef VG_CHECK // for the random tests: freed memory is overwritten and never handed out again, and freeing it twice stops the program
 RT(rt_alloc) P rt_alloc(i64 n) { u64 sz = rt_room((u64)n); rt_live++; if ((u64)(rt_end - rt_bump) < sz || !rt_bump) rt_refill(sz); P p = rt_bump; rt_bump += sz; memset(p, 0xCD, (size_t)sz); return p; }
@@ -128,7 +159,7 @@ RT(rt_free) void rt_free(P p, i64 n) { u64 v; memcpy(&v, p, 8); if (v == 0xDBDBD
 RT(rt_alloc) P rt_alloc(i64 n) {
   int c = rt_class((u64)n); rt_live++;
 #ifndef __wasm__
-  if (UNLIKELY(c > 16)) { P q = malloc((size_t)1 << c); if (!q) rt_trap_(T_MEM, 0, 0, 0); return q; }
+  if (UNLIKELY(c > 16)) { P q = rt_get((size_t)1 << c); if (!q) rt_trap_(T_MEM, 0, 0, 0); return q; }
 #endif
   P p = rt_bins[c]; if (LIKELY(p != 0)) { rt_bins[c] = *(P *)p; return p; }
   u64 sz = (u64)1 << c; if ((u64)(rt_end - rt_bump) < sz || !rt_bump) rt_refill(sz);
@@ -137,7 +168,7 @@ RT(rt_alloc) P rt_alloc(i64 n) {
 RT(rt_free) void rt_free(P p, i64 n) {
   int c = rt_class((u64)n); rt_live--;
 #ifndef __wasm__
-  if (UNLIKELY(c > 16)) { free(p); return; }
+  if (UNLIKELY(c > 16)) { rt_give(p); return; }
 #endif
   *(P *)p = rt_bins[c]; rt_bins[c] = p;
 }
@@ -152,8 +183,8 @@ RT(rt_col_grow) P rt_col_grow(P b, i32 w, i32 oldcap, i32 newcap) {
   P q = rt_alloc((i64)newcap * w); if (b) { memcpy(q, b, (size_t)oldcap * w); rt_free(b, (i64)oldcap * w); } rt_live -= b ? 0 : 1; return q;
 }
 #elif defined(VG_ASAN)
-static P rt_col_reserve(i32 w) { (void)w; return 0; }
-static P rt_col_grow(P b, i32 w, i32 oldcap, i32 newcap) { P q = malloc((size_t)newcap * w); if (b) { memcpy(q, b, (size_t)oldcap * w); free(b); } return q; }
+static __attribute__((unused)) P rt_col_reserve(i32 w) { (void)w; return 0; }
+static P rt_col_grow(P b, i32 w, i32 oldcap, i32 newcap) { P q = rt_get((size_t)newcap * w); if (b) { memcpy(q, b, (size_t)oldcap * w); rt_give(b); } return q; }
 #else
 // A column gets its whole address range up front and is backed with memory as it fills. It never moves and is never copied.
 static P rt_col_reserve(i32 w) {
@@ -179,6 +210,9 @@ RT(rt_next_cap) i32 rt_next_cap(i32 cap) {
 // ---------------------------------------------------------------- output and text building
 typedef struct { P p; i64 n, cap; } Buf;
 static Buf rt_out, rt_sb, *rt_cur = &rt_out; static i64 rt_mark; static i32 rt_held;
+#ifdef VG_LIB
+static void (*lib_print)(const char *);
+#endif
 static COLD void rt_more(Buf *b, i64 n) {
   i64 c = b->cap ? b->cap : 4096; while (c < b->n + n) c *= 2;
   P q = rt_alloc(c); if (b->p) { memcpy(q, b->p, (size_t)b->n); rt_free(b->p, b->cap); } else rt_live--; b->p = q; b->cap = c;
@@ -192,6 +226,9 @@ RT(rt_flush) void rt_flush(void) {
 #ifdef __wasm__
   host_write(rt_out.p, (i32)rt_out.n);
 #else
+#ifdef VG_LIB
+  if (lib_print) return; // the lines wait until the call is over, see lib_said
+#endif
   fwrite(rt_out.p, 1, (size_t)rt_out.n, stdout);
 #endif
   rt_out.n = 0;
@@ -444,7 +481,8 @@ RT(rt_sort) void rt_sort(P l, i32 kind) {
 }
 
 // ---------------------------------------------------------------- numbers, time, input
-static u64 rt_rng = 0x2545F4914F6CDD1Dull;
+#define RT_FIRST 0x2545F4914F6CDD1Dull
+static u64 rt_rng = RT_FIRST;
 RT(rt_seed) void rt_seed(i64 s) { rt_rng = (u64)s; }
 RT(rt_seed_now) i64 rt_seed_now(void) { return (i64)rt_rng; }
 RT(rt_next) i64 rt_next(void) { u64 z = (rt_rng += 0x9E3779B97F4A7C15ull); z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull; z = (z ^ (z >> 27)) * 0x94D049BB133111EBull; return (i64)(z ^ (z >> 31)); }
@@ -464,11 +502,14 @@ RT(rt_clock) f64 rt_clock(void) { return host_clock(); }
 RT(rt_input) P rt_input(void) { i32 n = host_input_len(); if (!n) return 0; P p = rt_text_make(n); host_input_read(p + 8); return p; }
 #else
 static f64 rt_clock(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (f64)t.tv_sec + (f64)t.tv_nsec * 1e-9; }
-static __attribute__((unused)) P rt_input(void) { rt_sb_begin(); char b[65536]; size_t n; while ((n = fread(b, 1, sizeof b, stdin)) > 0) rt_put(b, (i64)n); return rt_sb_end(); }
+static char rt_typed[65536]; // not on the stack: in a library, that belongs to somebody else and may be small
+static __attribute__((unused)) P rt_input(void) { rt_sb_begin(); char *b = rt_typed; size_t n; while ((n = fread(b, 1, sizeof rt_typed, stdin)) > 0) rt_put(b, (i64)n); return rt_sb_end(); }
 #endif
 RT(rt_fail) void rt_fail(P msg, i32 line) {
 #ifdef __wasm__
   rt_flush(); host_trap(T_FAIL, line, (i64)(u32)msg, TLEN(msg)); __builtin_trap();
+#elif defined(VG_LIB)
+  rt_trap_(T_FAIL, line, (i64)(intptr_t)(msg ? msg + 8 : ""), TLEN(msg));
 #else
   rt_flush(); fflush(stdout); fprintf(stderr, "stopped at %s: %.*s\n", rt_at(line), TLEN(msg), msg ? msg + 8 : ""); fflush(stderr); _exit(101);
 #endif
@@ -485,6 +526,9 @@ RT(rt_args) P rt_args(void) { // each one ends with a zero byte
   for (i32 i = 0; i < n; i++) if (!b[i]) { l = rt_ptrs_push(l, rt_text_of(b + a, i - a)); a = i + 1; } rt_free(b, n); return l;
 }
 #else
+#ifdef VG_LIB
+static const int rt_argc; static char **const rt_argv; // the words after a command belong to the program around it
+#endif
 static __attribute__((unused)) P rt_args(void) { P l = 0; for (int i = 1; i < rt_argc; i++) l = rt_ptrs_push(l, rt_text_of(rt_argv[i], (i64)strlen(rt_argv[i]))); return l; }
 static int rt_path(P t, char *o) { i32 n = TLEN(t); if (!n || n > 4000 || memchr(t + 8, 0, (size_t)n)) return 0; memcpy(o, t + 8, (size_t)n); o[n] = 0; return 1; }
 static __attribute__((unused)) P rt_file_read(P path) {

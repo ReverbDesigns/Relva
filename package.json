@@ -9,7 +9,7 @@
   "keywords": ["programming-language", "compiler", "webassembly", "rollback", "undo", "transactions", "memory-safety", "referential-integrity", "simulation", "game-development"],
   "files": ["bin/", "src/", "runtime/", "docs/guide.md", "CHANGELOG.md"],
   "scripts": {
-    "test": "node tests/run.mjs && node tests/disk.mjs && node tests/cost.mjs && node tests/docs.mjs && node tests/maths.mjs && node tests/js.mjs && node tests/moved.mjs && node tests/parallel.mjs && node tests/install.mjs",
+    "test": "node tests/run.mjs && node tests/disk.mjs && node tests/cost.mjs && node tests/docs.mjs && node tests/maths.mjs && node tests/js.mjs && node tests/lib.mjs && node tests/moved.mjs && node tests/parallel.mjs && node tests/install.mjs",
     "fuzz": "node tests/fuzz.mjs 1 1000 50",
     "build": "node web/pictures.mjs && node web/build.mjs"
   },
