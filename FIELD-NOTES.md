@@ -128,7 +128,7 @@ A game that runs on two computers and only sends moves needs both to get the sam
 
 ### 12. `first` doesn't work on a table
 
-**Status:** open.
+**Status:** fixed here. `last` still only works on lists.
 
 **Tried:** a table with a single row for the state of a game, and `first(Game)!` to get at it. Then `first(folder.files)` on a list of back-links.
 

@@ -360,3 +360,28 @@ for gen in 0..8 {
 }
 print([c.at for c in Cell order by c.at.y, c.at.x])
 //> [At(x: 3, y: 2), At(x: 4, y: 3), At(x: 2, y: 4), At(x: 3, y: 4), At(x: 4, y: 4)]
+=== the first row of a table and of a list of back-links
+table Game { turn: int = 0, name: text }
+table Dir { name: text, files: back File.dir }
+table File { name: text, dir: Dir? }
+fn next() { let g = first(Game)!; g.turn += 1 }
+print(first(Game) == none, Game.first()?.turn ?? -1)
+new Game(name: "chess"); new Game(5, "go")
+next(); next()
+print(first(Game)!.turn, first(Game)?.name ?? "none", Game.first())
+let a = new Dir("a"); let b = new Dir("b")
+new File("x", b); new File("y", a); new File("z", a)
+print(first(a.files)?.name ?? "none", b.files.first()?.name ?? "none", first(new Dir("c").files) == none)
+delete first(Game)!
+print(doomed(first(Game)!))
+commit
+print(first(Game)?.name ?? "none", first(a!.files)!.name)
+if let g = first(Game) { delete g }
+commit
+print(first(Game) == none, len(Game))
+//> true -1
+//> 2 chess Game#0
+//> y x true
+//> true
+//> go y
+//> true 0

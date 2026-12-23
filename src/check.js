@@ -832,6 +832,7 @@ export class Checker {
     }
     const x0 = A.length ? this.ex(A[0]) : this.err(`\`${n}\` needs a value to work on`, pos);
     if (x0.t.k === 'opt') this.err(`this might be \`none\`, so \`.${n}()\` can't be used yet`, pos, 'use `if let`, `??` or `!`');
+    if (n === 'first' && (x0.t.k === 'tableref' || x0.t.k === 'back')) { need(1); return this.eAgg({ op: n, body: { k: 'Name', n: 'it', pos }, gens: [{ vars: ['it'], src: A[0], where: null, order: [], pos }], pos }, want); }
     if (x0.t === TEXT && TEXTFN[n]) {
       const sig = TEXTFN[n]; need(sig.length + 1); const as = [x0, ...sig.map((t, i) => arg(i + 1, t))];
       return B('text_' + n, as, { contains: BOOL, starts_with: BOOL, ends_with: BOOL, find: this.ty.opt(INT), split: this.ty.list(TEXT), lines: this.ty.list(TEXT), words: this.ty.list(TEXT), chars: this.ty.list(TEXT), to_int: this.ty.opt(INT), to_float: this.ty.opt(FLOAT) }[n] || TEXT);
