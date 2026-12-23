@@ -9,6 +9,9 @@
 #include <stddef.h>
 typedef int32_t i32; typedef uint32_t u32; typedef int64_t i64; typedef uint64_t u64; typedef double f64; typedef float f32;
 typedef unsigned char u8; typedef char *P;
+// The same numbers where memory is copied in larger pieces than it was written in. Otherwise a C compiler may think that a copy of floats as integers has nothing to do with the floats, and move it to a place before they are written.
+#define ANY(T) typedef T __attribute__((may_alias)) T##_;
+ANY(i32) ANY(u32) ANY(i64) ANY(u64) ANY(f64) ANY(f32) ANY(P) typedef u8 u8_; typedef uint16_t __attribute__((may_alias)) u16_;
 
 #ifdef __wasm__
 #define RT(name) __attribute__((export_name(#name)))
@@ -427,16 +430,16 @@ static inline u64 rt_funkey(u64 u) { return u ^ ((u64)((i64)~u >> 63) | (1ull <<
 RT(rt_sort) void rt_sort(P l, i32 kind) {
   i32 n = LLEN(l); if (n < 2) return;
   if (kind <= 1) { // 64-bit keys: byte-wise radix, skipping bytes that never vary
-    u64 *a = (u64 *)(l + 8); if (kind) for (i32 i = 0; i < n; i++) a[i] = rt_fkey(a[i]); else for (i32 i = 0; i < n; i++) a[i] ^= 1ull << 63;
+    u64_ *a = (u64_ *)(l + 8); if (kind) for (i32 i = 0; i < n; i++) a[i] = rt_fkey(a[i]); else for (i32 i = 0; i < n; i++) a[i] ^= 1ull << 63;
     if (n < 64) { for (i32 i = 1; i < n; i++) { u64 v = a[i]; i32 j = i; while (j && a[j - 1] > v) { a[j] = a[j - 1]; j--; } a[j] = v; } }
-    else { P tb = rt_alloc((i64)n * 8), cb = rt_alloc(8 * 256 * 4); u64 *b = (u64 *)tb, *s = a, *d = b; u32 (*c)[256] = (u32 (*)[256])cb; memset(cb, 0, 8 * 256 * 4);
+    else { P tb = rt_alloc((i64)n * 8), cb = rt_alloc(8 * 256 * 4); u64_ *b = (u64_ *)tb, *s = a, *d = b; u32 (*c)[256] = (u32 (*)[256])cb; memset(cb, 0, 8 * 256 * 4);
       for (i32 i = 0; i < n; i++) { u64 v = a[i]; for (int k = 0; k < 8; k++) c[k][(v >> (8 * k)) & 255]++; }
-      for (int k = 0; k < 8; k++) { u32 *h = c[k]; if (h[(s[0] >> (8 * k)) & 255] == (u32)n) continue; u32 t = 0; for (int i = 0; i < 256; i++) { u32 x = h[i]; h[i] = t; t += x; } for (i32 i = 0; i < n; i++) { u64 v = s[i]; d[h[(v >> (8 * k)) & 255]++] = v; } u64 *x = s; s = d; d = x; }
+      for (int k = 0; k < 8; k++) { u32 *h = c[k]; if (h[(s[0] >> (8 * k)) & 255] == (u32)n) continue; u32 t = 0; for (int i = 0; i < 256; i++) { u32 x = h[i]; h[i] = t; t += x; } for (i32 i = 0; i < n; i++) { u64 v = s[i]; d[h[(v >> (8 * k)) & 255]++] = v; } u64_ *x = s; s = d; d = x; }
       if (s != a) memcpy(a, s, (size_t)n * 8); rt_free(tb, (i64)n * 8); rt_free(cb, 8 * 256 * 4); }
     if (kind) for (i32 i = 0; i < n; i++) a[i] = rt_funkey(a[i]); else for (i32 i = 0; i < n; i++) a[i] ^= 1ull << 63; return;
   }
   i32 w = kind == 5 ? (i32)sizeof(P) : kind == 4 ? 1 : 4; P perm = rt_sort_perm(0, l, kind, 0), t = rt_alloc((i64)n * w); memcpy(t, l + 8, (size_t)n * w); u32 *p = (u32 *)(perm + 8);
-  if (w == 1) for (i32 i = 0; i < n; i++) ((u8 *)(l + 8))[i] = ((u8 *)t)[p[i]]; else if (w == 4) for (i32 i = 0; i < n; i++) ((u32 *)(l + 8))[i] = ((u32 *)t)[p[i]]; else for (i32 i = 0; i < n; i++) ((P *)(l + 8))[i] = ((P *)t)[p[i]];
+  if (w == 1) for (i32 i = 0; i < n; i++) ((u8 *)(l + 8))[i] = ((u8 *)t)[p[i]]; else if (w == 4) for (i32 i = 0; i < n; i++) ((u32_ *)(l + 8))[i] = ((u32_ *)t)[p[i]]; else for (i32 i = 0; i < n; i++) ((P *)(l + 8))[i] = ((P *)t)[p[i]];
   rt_free(t, (i64)n * w); rt_list_free(perm, 4);
 }
 
@@ -519,7 +522,7 @@ RT(rt_compact) void rt_compact(P b, i32 w, P holes, i32 nd, i32 n) { // slide th
   u32 *h = (u32 *)holes; i64 to = h[0];
   if (w <= 8 && (w & (w - 1)) == 0 && nd > n / 24) { // many small runs: move item by item
 #define RUNS(T) { T *a = (T *)b; for (i32 k = 0; k < nd; k++) { i64 z = k + 1 < nd ? h[k + 1] : n; for (i64 i = (i64)h[k] + 1; i < z; i++) a[to++] = a[i]; } return; }
-    if (w == 8) RUNS(u64) if (w == 4) RUNS(u32) if (w == 2) RUNS(uint16_t) RUNS(u8)
+    if (w == 8) RUNS(u64_) if (w == 4) RUNS(u32_) if (w == 2) RUNS(u16_) RUNS(u8)
   }
   for (i32 k = 0; k < nd; k++) { i64 a = (i64)h[k] + 1, z = k + 1 < nd ? h[k + 1] : n; if (z > a) { memmove(b + to * w, b + a * w, (size_t)((z - a) * w)); to += z - a; } }
 }
