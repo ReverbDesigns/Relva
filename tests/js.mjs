@@ -10,6 +10,33 @@ const load = async (src, runtime = 'normal', more = {}) => {
 };
 let n = 0, bad = 0; const test = async (name, f) => { for (const runtime of Object.keys(RUNTIMES)) { n++; try { await f((src, more) => load(src, runtime, more)); } catch (e) { bad++; console.log(`FAIL ${name} [${runtime} runtime]\n${String(e.stack).split('\n').slice(0, 14).join('\n')}\n`); break; } } }, says = (f, kind, text) => assert.throws(f, e => { if (e.name === kind && e.message.includes(text)) return true; throw new Error(`wanted ${kind} with "${text}", got ${e.name}: ${e.message}`); });
 
+await test('the short way for plain values says and does the same as the long one', async load => {
+  const { start } = await load(`pub table Cat { name: text, age: int }
+table Mouse { of: Cat? }
+pub fn cat(age: int) -> Cat { let c = new Cat("Tom", age); new Mouse(c); return c }
+pub fn age(c: Cat) -> int = c.age
+pub fn older(c: Cat, by: int) -> int { c.age += by; return c.age }
+pub fn mix(a: int, b: float, c: bool, d: i32, e: byte, f: f32) -> float = float(a) + b + (if c { 1.0 } else { 0.0 }) + float(d) + float(e) + float(f)
+pub fn pair(c: Cat, a: int) -> Two = Two(a, c.age > a)
+struct Two { n: int, old: bool }
+pub fn away(c: Cat) { delete c; commit }
+pub fn first_goes() -> bool { if let c = first(Cat) { delete c; commit; return true }; return false }
+pub fn say(n: int) -> int { print("say {n}"); return n }
+pub fn half(n: int) -> int { print("before"); assert(n % 2 == 0); return n / 2 }
+pub fn deep(n: int) -> int { if n == 0 { return 0 }; return deep(n - 1) + 1 }`), out = []; let again = null; const w = await start({ print: l => { out.push(l); again?.(); } }), a = w.cat(3), b = w.cat(5);
+  for (let i = 0; i < 300; i++) { assert.equal(w.age(a), 3); assert.equal(w.age(b), 5); } assert.equal(w.mix(1, 2.5, true, -4, 200, 0.5), 201); assert.deepEqual(w.pair(b, 4), { n: 4, old: true });
+  assert.ok(Object.is(w.older(a, -0), 3)); assert.equal(w.older(a, 1n), 4); assert.equal(w.older(a, -(2 ** 40)), 4 - 2 ** 40); assert.equal(w.older(a, 2 ** 40 - 1), 3);
+  says(() => w.older(b, 9007199254740989), 'RangeError', '9007199254740994 is too large for a JavaScript number'); assert.equal(w.older(b, -9007199254740989), 5); // the number did change, and the message has every digit
+  says(() => w.age(a, 1), 'TypeError', '`age` takes 1 value, but got 2'); says(() => w.age(), 'TypeError', 'age: `c` needs a Cat, but got undefined'); says(() => w.older(a, 1.5), 'TypeError', 'older: `by` needs a whole number, but got 1.5'); says(() => w.older(a, '1'), 'TypeError', 'older: `by` needs a whole number, but got "1"');
+  says(() => w.mix(1, 2, 1, 1, 1, 1), 'TypeError', 'mix: `c` needs true or false, but got 1'); says(() => w.mix(1, 2, true, 1, 256, 1), 'TypeError', 'mix: `e` needs a whole number from 0 to 255, but got 256'); says(() => w.age({ name: 'Tom', age: 3 }), 'TypeError', 'age: `c` needs a Cat, but got an object');
+  for (let c = a.constructor; typeof c === 'function' && c !== Function.prototype; c = Object.getPrototypeOf(c)) assert.deepEqual(Object.getOwnPropertyNames(c).filter(k => !['length', 'name', 'prototype'].includes(k)), []); says(() => w.age(new a.constructor()), 'TypeError', 'age: `c` needs a Cat, but got an object'); // no page gets behind a row, or makes one
+  const other = await start(); says(() => other.age(a), 'TypeError', 'age: `c` needs a Cat, but got a Cat of another world');
+  assert.equal(w.first_goes(), true); assert.equal(a.gone, true); assert.equal(b.gone, false); assert.equal(w.age(b), 5); assert.equal(b.age, 5); says(() => w.age(a), 'Gone', 'age: `c`: this Cat is gone'); assert.equal(w.cat(8).age, 8); assert.equal(w.age(b), 5); // the rows moved
+  again = () => { again = null; w.away(b); }; assert.equal(w.say(7), 7); assert.equal(b.gone, true); assert.deepEqual(out, ['say 7']); // a print that calls the program again
+  assert.equal(w.deep(1000), 1000); assert.equal(w.half(4), 2); says(() => w.half(3), 'Stopped', 'this assert is false (line 12 of main.vg)'); assert.deepEqual(out, ['say 7', 'before', 'before']); says(() => w.say(1), 'Stopped', 'this world stopped earlier, so it takes no more calls: this assert is false (line 12 of main.vg)');
+  says(() => other.deep(1e8), 'Stopped', 'too much recursion: a function kept calling itself'); says(() => other.deep(1), 'Stopped', 'this world stopped earlier, so it takes no more calls: too much recursion: a function kept calling itself');
+});
+
 await test('values of every kind, there and back', async load => {
   const { start } = await load(`struct Spot { x: float, y: float }
 enum Color { Red, Green }

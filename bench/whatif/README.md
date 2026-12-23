@@ -18,20 +18,21 @@ Five versions get the same questions, in turns. The run stops if one of them giv
 
 ## Speed
 
-The middle of 21 rounds for one question, with version 0.4:
+The middle of 21 to 25 rounds for one question:
 
 | | Late, Node 22 | Late, Chromium 159 | Cancelled, Node 22 | Cancelled, Chromium 159 |
 |---|---|---|---|---|
 | JavaScript, only calculates | 25 ns | 26 ns | 854 ns | 820 ns |
 | JavaScript, undo by hand | 49 ns | 52 ns | 1,229 ns | 1,020 ns |
 | JavaScript, copies everything | 614 µs | 576 µs | 627 µs | 576 µs |
-| Verdigris, one call for all | 110 ns | 56 ns | 1,242 ns | 1,180 ns |
-| Verdigris, one call for each | 226 ns | 192 ns | 1,387 ns | 1,340 ns |
+| Verdigris, one call for all | 67 ns | 64 ns | 1,270 ns | 1,760 ns |
+| Verdigris, one call for each | 66 ns | 52 ns | 1,258 ns | 1,440 ns |
+| Verdigris 0.4, one call for each | 226 ns | 192 ns | 1,387 ns | 1,340 ns |
 
 Measured on a shared cloud server with an Intel Xeon at 2.1 GHz. The times vary by a third from run to run, so small differences mean nothing.
 
 * **Working the answer out directly is always fastest.** If a question is as simple as the first one, do that.
-* **Undo is not what costs time.** Inside the program, a question about a late flight takes about 46 ns with `attempt` and 32 ns with undo by hand. Most of the rest is the border between JavaScript and the program: a call costs about 90 ns, even if it does nothing. So hand many small questions over in one list.
+* **Undo is not what costs time.** Inside the program, a question about a late flight takes about 46 ns with `attempt` and 32 ns with undo by hand. The rest is the border between JavaScript and the program. In 0.4 a call cost about 90 ns, even if it did nothing. Now it is about 15 ([field note 28](../../FIELD-NOTES.md)).
 * **Copying is what `attempt` replaces**, because it is the way that can't go wrong. It pays for everything that stays the same: here 240 flights and 1,440 bookings, for every question.
 
 ## Mistakes

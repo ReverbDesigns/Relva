@@ -376,7 +376,7 @@ o...o...
 
 ### 28. Small questions cost more at the border than in the program
 
-**Status:** open. There is a finished change that has not been handed in, see below.
+**Status:** fixed, with the four things below.
 
 **Tried:** 50,000 what-if questions from JavaScript, one call for each, as in [`bench/whatif`](bench/whatif). Somebody else measured such a program too and found it 4.6 times as slow as undo by hand in JavaScript.
 
@@ -384,7 +384,7 @@ o...o...
 
 **Expected:** a call with ordinary values costs little more than what it does.
 
-**Proposal:** four things, and none changes what a program means. Together they brought 193 ns down to 57, and an empty call from 88 to 15. The tests of the border pass with them, with 1,500 random programs.
+**What was done:** four things, and none changes what a program means. Together they brought 193 ns down to 57, and an empty call from 88 to 15. The tests of the border pass with them, with 1,500 random programs.
 
 1. Rows move only when a function commits. So JavaScript can remember the number of a row until the next commit, instead of asking the runtime at every use.
 2. What a row knows about itself can stand in private fields of its class instead of a `WeakMap`.

@@ -2152,9 +2152,15 @@ class Lower {
         const rets = some ? mts(i.ret).map(t => this.loc(t)) : []; this.emit({ s: 'call', f, args: a, rets: rets.map(r => r.id) }); let k = 0;
         for (const p of i.params) { const n = mts(p.t).length; if (this.heap(p.t) && !this.passOwned(i, p.t)) this.drop(p.t, a.slice(k, k + n)); k += n; } if (some) this.ret(rets); // what JavaScript passed belongs to nobody any more
       });
-      doors.push({ name: i.name, door: name, params: i.params.map(p => [p.name, type(p.t)]), ret: some ? type(i.ret) : null, done: some ? done(name, i.ret) : null, commits: !!i.commits });
+      const simple = p => ['int', 'float', 'bool', 'i32', 'byte', 'f32', 'link'].includes(p.t.k), whole = some && i.ret.k === 'int', quick = i.params.every(simple) && !(some && this.heap(i.ret)); // values without a list, a text or a choice in them
+      if (quick) this.func(name + '$quick', i.params.flatMap(p => p.t.k === 'int' ? ['f64'] : mts(p.t)), some ? whole ? ['f64'] : mts(i.ret) : [], a => {
+        const rets = some ? mts(i.ret).map(t => this.loc(t)) : [], given = i.params.map((p, k) => p.t.k === 'int' ? this.tmp(U('f2i', 'i64', a[k])) : a[k]); this.emit({ s: 'call', f, args: given, rets: rets.map(r => r.id) });
+        if (whole) { this.gset(this.global('js_whole', 'i64'), rets[0]); this.ret([this.tmp(U('i2f', 'f64', rets[0]))]); } else if (some) this.ret(rets);
+      });
+      doors.push({ name: i.name, door: name, quick: quick ? name + '$quick' : null, prints: !!i.eff.prints, params: i.params.map(p => [p.name, type(p.t)]), ret: some ? type(i.ret) : null, done: some ? done(name, i.ret) : null, commits: !!i.commits });
     }
-    return { types, rows, doors, exports: [...doors.flatMap(d => [d.door, d.done]), ...rows.flatMap(t => t.fields.flatMap(f => [f[1], f[3]]))].filter(Boolean) };
+    if (doors.some(d => d.quick && d.ret !== null && types[d.ret][0] === 'int')) this.func('js$whole', [], ['i64'], () => this.ret([this.tmp(this.global('js_whole', 'i64'))])); // the exact digits, for the message that says a number is too large
+    return { types, rows, doors, exports: [...(doors.some(d => d.quick && d.ret !== null && types[d.ret][0] === 'int') ? ['js$whole'] : []), ...doors.flatMap(d => [d.door, d.quick, d.done]), ...rows.flatMap(t => t.fields.flatMap(f => [f[1], f[3]]))].filter(Boolean) };
   }
 
   // ---- functions
