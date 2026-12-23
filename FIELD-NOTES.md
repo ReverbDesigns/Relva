@@ -202,7 +202,7 @@ A game that runs on two computers and only sends moves needs both to get the sam
 
 ### 19. A rejected `attempt` can't give an answer
 
-**Status:** open. It would add to the language, so this is only a proposal.
+**Status:** fixed, as proposed at the end of this note.
 
 **Tried:** asking "what would happen if": play a move inside `attempt`, look at the result, take the move back.
 
@@ -228,7 +228,7 @@ A number, such as how good a move is, can't come out at all. Looking ahead is wh
 
 **Seen again with note 26 fixed:** the game for two compiles in 0.4, but this search still doesn't, because it also draws each future it tries. A block may draw only if it always ends in `reject`, and to get its answer out this one has to be able to succeed. A form that always takes everything back and hands out one value would fall under the rule of note 26 as it stands, so the search could draw as well. Until then it can look ahead twice: once to draw, and once for the answer.
 
-**Seen again in 0.4:** [`bench/whatif`](bench/whatif) asks an airline what would happen if a flight left late. The answer people want is a number, the minutes lost, and it can't come out. So the program can only ask whether they are more than 200, with one block inside another. Its test leaves out one line at a time, and 4 of 48 slips spoil the data without a word. All 4 are in that double block. With the form proposed below there would be no such block, and no way to forget its last `reject`.
+**Seen again in 0.4:** [`bench/whatif`](bench/whatif) asks an airline what would happen if a flight left late. The answer people want is a number, the minutes lost, and it can't come out. So the program can only ask whether they are more than 200, with one block inside another. Its test leaves out one line at a time, and 4 of 48 slips spoil the data without a word. All 4 are in that double block. With the form proposed below there is no such block, and no way to forget its last `reject`: now it is none of 36.
 
 **Proposal:** `reject` may carry a value, and then the `attempt` is an expression with that value.
 
@@ -246,6 +246,8 @@ fn worth(m: Move) -> int = attempt {
 2. The value is worked out before anything is taken back, and then it is copied out. Numbers, texts, lists, structs and enums can come out.
 3. A link can come out only if the block adds no rows to that table. Otherwise the row might be one that is about to vanish. The compiler knows which tables a block adds rows to, also through the functions it calls.
 4. A `reject` with a value in an `attempt` that nobody asks for a value is refused, and so is one without a value where one is needed.
+
+**What was built:** exactly this. The form may stand wherever a value can, also in the middle of a line and inside another `attempt`. The search from note 26 compiles again with it, and draws. Without the drawing, it takes the same path in 400 frames as with the two blocks. The random programs about `attempt` use it too: as a number, a text, a list or a row that may be missing. While preparing it I found notes 30 and 31.
 
 ### 20. `where` can't open something that may be `none`
 

@@ -426,3 +426,71 @@ fn f(mut n: int) -> int { first(T)!.n = 7; n += 1; return n }
 let t = new T(1)
 print("{f(mut t.n)}")
 //! `f` also uses `T.n` directly
+=== an attempt that owes an answer
+table T { n: int }
+let t = new T(1)
+let a = attempt { t.n = 2 }
+let b = attempt { if t.n == 1 { reject 2 } }
+let c = attempt { if t.n == 1 { reject }; reject 2 }
+let d = attempt { reject fail("x") }
+let e = attempt { reject 5 } else { fail("x") }
+//! line 3:9
+//! this `attempt` has to give an answer, but no `reject` in it carries one
+//! line 4:9
+//! this `attempt` can reach its end without giving an answer
+//! line 5:33
+//! this `reject` needs a value, because its `attempt` has to give an answer
+//! this `attempt` never gets as far as an answer
+//! an `attempt` that gives an answer always ends in `reject`, so it needs no `else`
+=== an answer that nobody asks for
+var n = 1
+attempt { n = 2; reject n }
+fn f(k: int) { attempt { if k == 1 { reject 5 } } else { print(k) } }
+//! line 2:18
+//! nobody asks this `attempt` for an answer
+//! keep it, as in `let answer = attempt { ... }`
+//! line 3:38
+=== answers of two types
+let a = attempt { if clock() > 5.0 { reject "a" }; reject 2 }
+//! expected `text`, found `int`
+=== leaving an attempt that owes an answer
+fn f() -> int = attempt { return 5 }
+for i in 0..3 { let x = attempt { if i == 1 { break }; reject 1 } }
+//! `return` can't leave an `attempt` block
+//! `break` can't leave an `attempt` block
+//! its answer goes after `reject`, as in `reject 0`
+//0 finish the block first
+=== an answer that would be gone
+table T { n: int key, up: T? = none }
+struct Two { a: int, xs: [T] }
+fn add(n: int) -> T = new T(n)
+let a = attempt { let t = new T(1); reject t }
+let b = attempt { reject add(2) }
+let c = attempt { add(3); reject Two(1, [t for t in T]) }
+let d = attempt { add(4); reject first(T) }
+let e = attempt { add(5); reject first(t.n for t in T) }
+//! the answer could be a row of `T` that this `attempt` adds, and that row is gone when it ends
+//! line 4:9
+//! line 5:9
+//! line 6:9
+//! line 7:9
+//! answer with something from the row instead, such as its key
+//0 line 8
+=== what an answer may not do on the way
+let a = attempt { if append_file("a", "b") { reject 1 }; reject 2 }
+let b = attempt { let x = input(); reject x }
+//! `append_file` can't run inside `attempt`
+//! `input` can't run inside `attempt`
+=== a commit on the way to an answer
+let c = attempt { commit; reject 1 }
+//! `commit` can't run inside `attempt`
+=== mistakes on the way to an answer
+let a = attempt { zork(1); reject 5 }
+let b = attempt { reject zork2 }
+let c = attempt { print(1); reject print(2) }
+print(a + 1, b, c)
+//! no function called `zork`
+//! nothing called `zork2`
+//! this has no value to give as an answer
+//0 has to give an answer
+//0 nothing called `a`

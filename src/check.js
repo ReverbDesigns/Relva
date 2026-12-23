@@ -257,8 +257,9 @@ export class Checker {
       ss.forEach((s, i) => this.recover(s, () => {
         if (this.fx.dead && !this.fx.warned) { this.fx.warned = true; this.err('this line can never run', s.pos); }
         const full = e => !!e.els && (e.els.length !== 1 || e.els[0].k !== 'ExprS' || e.els[0].e.k !== 'If' || full(e.els[0].e));
-        if (i === ss.length - 1 && needVal && s.k === 'ExprS' && (s.e.k !== 'If' || full(s.e))) {
-          this.fx.okCall = s.e; val = this.ex(s.e, want || undefined); if (want) val = this.fit(val, want, s.e.pos); t = val.t; if (t === NEVER) this.fx.dead = true;
+        const e = i < ss.length - 1 || !needVal ? null : s.k === 'ExprS' && (s.e.k !== 'If' || full(s.e)) ? s.e : s.k === 'Attempt' && s.says && !s.els ? s : null;
+        if (e) {
+          this.fx.okCall = e; val = this.ex(e, want || undefined); if (want) val = this.fit(val, want, e.pos); t = val.t; if (t === NEVER) this.fx.dead = true;
         } else out.push(this.stmt(s));
       }));
       const dead = this.fx.dead; if (dead) t = NEVER;
@@ -274,7 +275,7 @@ export class Checker {
     this.fx.okCall = s.init;
     let e = this.ex(s.init, s.els && want ? this.ty.opt(want) : want);
     if (s.els) {
-      if (e.t.k !== 'opt') this.err(`\`let ... else\` needs something that can be \`none\`, but this is \`${tstr(e.t)}\``, s.init.pos);
+      if (e.t.k !== 'opt') this.err(`\`let ... else\` needs something that can be \`none\`, but this is \`${tstr(e.t)}\``, s.init.pos, s.init.k === 'Attempt' ? 'an `attempt` that gives an answer always ends in `reject`, so it needs no `else`' : undefined);
       const st = this.save(), b = this.block(s.els, null, false);
       if (!b.dead) this.err('the `else` part has to leave: use `return`, `break`, `continue` or `fail(...)`', s.pos);
       this.load(st);
@@ -384,7 +385,7 @@ export class Checker {
   }
   sReturn(s) {
     const inst = this.fx.inst; let e = null;
-    if (this.fx.loops.some(l => l.attempt)) this.err('`return` can\'t leave an `attempt` block', s.pos, 'finish the block first, or `reject` it');
+    const tried = this.fx.loops.filter(l => l.attempt).pop(); if (tried) this.err('`return` can\'t leave an `attempt` block', s.pos, tried.answers ? 'its answer goes after `reject`, as in `reject 0`' : 'finish the block first, or `reject` it');
     if (s.e) {
       this.fx.okCall = s.e; e = this.ex(s.e, inst.ret || undefined);
       if (inst.decl.top) this.err('top-level code has nobody to return a value to', s.pos);
@@ -400,7 +401,7 @@ export class Checker {
   jump(k, s) {
     const l = this.fx.loops.filter(x => !x.expr).pop();
     if (!l) this.err(`\`${k.toLowerCase()}\` only makes sense inside a loop`, s.pos);
-    if (l.attempt) this.err(`\`${k.toLowerCase()}\` can't leave an \`attempt\` block`, s.pos, 'finish the block first, or `reject` it');
+    if (l.attempt) this.err(`\`${k.toLowerCase()}\` can't leave an \`attempt\` block`, s.pos, l.answers ? 'its answer goes after `reject`, as in `reject 0`' : 'finish the block first, or `reject` it');
     this.fx.dead = true; return { s: k, pos: s.pos };
   }
   sDelete(s) {
@@ -419,9 +420,23 @@ export class Checker {
     const b = s.els ? this.block(s.els, null, false) : null; this.join(after, this.save());
     return { s: 'Attempt', a, b };
   }
+  // `attempt { ... reject value }` as a value: takes everything back, and only the answer comes out
+  eAttempt(e, want) {
+    const st = this.save(), before = this.errors.length, l = { attempt: true, want, answers: [], pos: [] };
+    this.fx.loops.push(l); const b = this.block(e.body, null, false); this.fx.loops.pop();
+    if (this.errors.length > before) this.echo(); // the answer may be what was wrong
+    if (!l.answers.length) this.err('this `attempt` has to give an answer, but no `reject` in it carries one', e.pos, 'end it with `reject` and a value. Without an answer, it needs a line of its own');
+    if (!b.dead) this.err('this `attempt` can reach its end without giving an answer', e.pos, 'end every way through it with `reject` and a value');
+    const t = this.merge(l.answers, want, l.pos); this.load(st);
+    if (t === NEVER) this.err('this `attempt` never gets as far as an answer', e.pos);
+    return { h: 'Ahead', b, t };
+  }
   sReject(s) {
-    if (!this.fx.loops.some(l => l.attempt)) this.err('`reject` only makes sense inside an `attempt` block', s.pos);
-    this.fx.dead = true; return { s: 'Reject' };
+    const l = this.fx.loops.filter(l => l.attempt).pop(); if (!l) this.err('`reject` only makes sense inside an `attempt` block', s.pos);
+    if (!s.e) { if (l.answers) this.err('this `reject` needs a value, because its `attempt` has to give an answer', s.pos, 'write the answer after it, as in `reject 0`'); this.fx.dead = true; return { s: 'Reject' }; }
+    if (!l.answers) this.err('nobody asks this `attempt` for an answer', s.pos, 'keep it, as in `let answer = attempt { ... }`, or write `reject` without a value');
+    const val = this.ex(s.e, l.want); if (val.t === UNIT || val.t.k === 'tableref' || val.t.k === 'back') this.err('this has no value to give as an answer', s.e.pos, val.t.k === 'back' ? 'copy the rows with `[x for x in ...]`' : undefined);
+    const r = { s: 'Reject', val, t: val.t }; l.answers.push(r); l.pos.push(s.e.pos); this.fx.dead = true; return r;
   }
 
   // ---- fitting a value to an expected type
@@ -962,7 +977,7 @@ export class Checker {
       if (h.h === 'Call') { x.calls.push(h); if (h.args.some(a => a.mut && this.ty.hasHeap(a.e.t))) x.mem = true; for (const a of h.args) if (a.mut) wrPlace(a.e); }
       if (h.h === 'B' && h.place) { wrPlace(h.place); }
       if (h.s === 'Assign') { wrPlace(h.place); go(h.e); if (h.op) go(h.place); else { let p = h.place; while (p.h === 'Fld' || p.h === 'Idx') { if (p.h === 'Idx') go(p.i); p = p.e; } if (p.h === 'Col') { go(p.row); } } return; }
-      if (h.s === 'Commit') x.commit = true; if (h.s === 'Attempt') x.heap = true;
+      if (h.s === 'Commit') x.commit = true; if (h.s === 'Attempt' || h.h === 'Ahead') x.heap = true;
       if (h.s === 'Delete') wr(x.dels, h.e.t.table, this.rowRoot(h.e));
       if (h.s === 'Clear') wr(x.dels, h.table, '*');
       for (const k in h) if (!LINKS.has(k)) go(h[k]);
@@ -996,7 +1011,9 @@ export class Checker {
       const visit = h => {
         if (Array.isArray(h)) return h.forEach(visit); if (!h || typeof h !== 'object' || !(h.s || h.h || h.blk || h.gen || h.cond || h.arg || h.arm || (h.e && h.fmt !== undefined))) return; // the last one is a value in a text
         if (h.s === 'For') this.guard(() => this.loopRules(h, i));
-        if (h.s === 'Attempt') for (const [flag, test, does, why] of LASTING) if (flag !== 'draws' || !h.a.dead) this.guard(() => { const c = this.culprit(h.a, flag, test); if (c) this.err(`${c.h === 'Call' ? `\`${c.fn.name}\` ${does}, so it` : `\`${c.f}\``} can't run inside \`attempt\``, c.pos, why); });
+        if (h.h === 'Ahead') { const T = this.ty.rowsIn(h.t), made = [...this.effOf(h.b, i).news].find(t => T.has(t)); if (made) this.guard(() => this.err(`the answer could be a row of \`${made.name}\` that this \`attempt\` adds, and that row is gone when it ends`, h.pos, 'answer with something from the row instead, such as its key')); }
+        const tried = h.s === 'Attempt' ? h.a : h.h === 'Ahead' ? h.b : null;
+        if (tried) for (const [flag, test, does, why] of LASTING) if (flag !== 'draws' || !tried.dead) this.guard(() => { const c = this.culprit(tried, flag, test); if (c) this.err(`${c.h === 'Call' ? `\`${c.fn.name}\` ${does}, so it` : `\`${c.f}\``} can't run inside \`attempt\``, c.pos, why); });
         if (h.h === 'Call') for (const a of h.args) if (a.mut) { const r = this.root(a.e); if (r.h === 'Col' && (h.fn.eff.reads.has(r.f) || h.fn.eff.writes.has(r.f))) this.guard(() => this.err(`\`${h.fn.name}\` also uses \`${r.f.owner.name}.${r.f.name}\` directly, while changing it through \`mut\``, h.pos, 'copy the value to a `var`, call, and store it back')); }
         for (const k in h) if (!LINKS.has(k)) visit(h[k]);
       };

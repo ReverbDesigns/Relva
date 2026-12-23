@@ -1,5 +1,14 @@
 # What changed
 
+## After 0.4
+
+* **An `attempt` can answer a question.** `let lost = attempt { delay(f, 80); reject minutes_lost(f) }` changes the real data, works the answer out, and takes everything back. Only the answer comes out: a number, a text, a list, or anything else you can keep in a variable. Before, not even a yes or no came out without two blocks inside each other. [The guide](docs/guide.md#what-if) has the rules.
+* **An `attempt` can stand in an arm of a `match`** without braces around it.
+* **Calls from JavaScript are three times as fast** if they pass plain values and rows.
+* **A `reject` forgot some changes to a list.** If a block added to a list and also emptied it inside the value of `[value; n]`, the list stayed empty afterwards.
+* **Writing a file inside `attempt` is refused inside a text as well**, as in `print("{...}")`. The compiler didn't look there.
+* **`npm install --save-dev github:ReverbDesigns/verdigris-lang`** brings only what is needed, 0.6 MB in place of 5.2.
+
 ## 0.4
 
 **Please update if you have an older version and use `par for`.** The compiler accepted three kinds of parallel loops that it should have refused, in 0.1, 0.2 and 0.3. As native programs they gave wrong answers without any error:

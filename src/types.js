@@ -68,6 +68,8 @@ export class Types {
     if (seen.size === 1 || r) t.hl = r;
     return r;
   }
+  // the tables whose rows the value can name, also inside lists
+  rowsIn(t, seen = new Set(), out = new Set()) { if (!seen.has(t)) { seen.add(t); for (const l of this.leaves(t)) if (l.kind === 'link') out.add(l.table); else if (l.kind === 'list') this.rowsIn(l.elem, seen, out); } return out; }
   // would the value itself be lost if a row it names were deleted?
   fragile(t) {
     if (t.k === 'link') return true;

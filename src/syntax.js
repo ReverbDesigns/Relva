@@ -111,7 +111,7 @@ const show = t => NAMES[t.k] ? (t.k === 'id' ? `\`${t.v}\`` : NAMES[t.k]) : `\`$
 const upper = s => /^[A-Z]/.test(s);
 
 class Parser {
-  constructor(toks) { this.t = toks; this.i = 0; this.depth = 0; }
+  constructor(toks) { this.t = toks; this.i = 0; this.depth = 0; this.says = false; }
   get p() { return this.t[this.i]; }
   at(k) { return this.t[this.i].k === k; }
   word(w) { const t = this.p; return t.k === 'id' && t.v === w; }
@@ -236,10 +236,11 @@ class Parser {
       case 'par': { this.i++; if (!this.at('for')) this.fail('`par` goes in front of `for`'); return this.for(true, pos); }
       case 'for': return this.for(false, pos);
       case 'return': { this.i++; const e = this.p.nl || this.at('}') || this.at(';') ? null : this.expr(); this.end(); return { k: 'Return', e, pos }; }
-      case 'break': case 'continue': case 'reject': case 'commit':
+      case 'break': case 'continue': case 'commit':
         this.i++; this.end(); return { k: t.k[0].toUpperCase() + t.k.slice(1), pos };
+      case 'reject': { this.i++; const e = this.p.nl || ['}', ';', ',', 'eof'].includes(this.p.k) ? null : this.expr(); if (e) this.says = true; this.end(); return { k: 'Reject', e, pos }; }
       case 'delete': { this.i++; const e = this.expr(), gens = this.gens(); this.end(); return { k: 'Delete', e, gens, pos }; }
-      case 'attempt': { this.i++; const body = this.block(); return { k: 'Attempt', body, els: this.eat('else') ? this.block() : null, pos }; }
+      case 'attempt': { const a = this.attempt(); if (this.eat('else')) a.els = this.block(); return a; }
       case '{': return { k: 'Block', body: this.block(), pos };
       case 'fn': case 'table': case 'struct': case 'enum': this.fail(`\`${t.k}\` belongs at the top level of the file`);
     }
@@ -248,6 +249,8 @@ class Parser {
     if (ASSIGN.has(this.p.k) && !this.p.nl) { const op = this.t[this.i++].k; const v = this.expr(); this.end(); return { k: 'Assign', place: e, op: op.slice(0, -1), e: v, pos }; }
     this.end(); return { k: 'ExprS', e, pos };
   }
+  // `says`: does it give an answer, that is, does one of its own `reject`s carry a value?
+  attempt() { const pos = this.need('attempt').pos, up = this.says; this.says = false; const body = this.block(), says = this.says; this.says = up; return { k: 'Attempt', body, els: null, says, pos }; }
   for(par, pos) {
     this.need('for'); const g = this.gen();
     return { k: 'For', par, gen: g, body: this.block(), pos };
@@ -356,11 +359,12 @@ class Parser {
       case 'str': return { k: 'Str', pos, parts: t.parts.map(p => {
         if (typeof p === 'string') return p;
         const q = new Parser(lex(p.src, p.base)); q.depth = 1; const e = q.expr();
-        if (!q.at('eof')) q.fail(`I didn't expect ${show(q.p)} here`);
+        if (!q.at('eof')) q.fail(`I didn't expect ${show(q.p)} here`); if (q.says) this.says = true;
         return { e, fmt: p.fmt };
       }) };
       case '(': { this.depth++; const e = this.expr(); this.depth--; this.need(')'); return e.k === 'Bin' ? { ...e, paren: true } : e; }
       case '[': return this.list(pos);
+      case 'attempt': this.i--; return this.attempt();
       case 'new': { const n = this.cap('a table name'); return { k: 'New', table: n.v, args: this.at('(') ? this.args() : [], pos }; }
       case 'if': {
         const conds = this.conds(), then = this.block();
@@ -387,7 +391,7 @@ class Parser {
   }
   stmtNoEnd() {
     const t = this.p;
-    if (['return', 'break', 'continue', 'reject', 'delete', 'commit', 'let', 'var', 'for', 'while', 'if', 'match'].includes(t.k)) {
+    if (['return', 'break', 'continue', 'reject', 'delete', 'commit', 'attempt', 'let', 'var', 'for', 'while', 'if', 'match'].includes(t.k)) {
       const save = this.end; this.end = () => { this.eat(';'); }; const s = this.stmt(); this.end = save; return s;
     }
     const e = this.expr();
