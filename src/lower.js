@@ -56,7 +56,7 @@ export class Lower {
     const store = cs => { const S = { id: this.stores.length, table: T, cols: [...cs].sort((a, b) => sz(b) - sz(a) || a.id - b.id) }; let o = 0; for (const c of S.cols) { c.store = S; c.off = o; o += sz(c); } const al = sz(S.cols[0]); S.size = Math.ceil(o / al) * al; S.name = cs.length === 1 ? cs[0].name : `${T.name}$group${S.id}`; this.stores.push(S); T.stores.push(S); };
     T.stores = []; for (const g of this.plan.get(d) || []) { let cs = g.map(k => at.get(k)).filter(Boolean); while (cs.length) { const part = []; let o = 0; while (cs.length && o + sz(cs[0]) <= 64) { o += sz(cs[0]); part.push(cs.shift()); } store(part); } }
     for (const c of T.cols) if (!c.store) store([c]);
-    if (d.keys.length) { T.h = this.global('h$' + d.sym, 'p'); T.hc = this.global('hc$' + d.sym, 'i32'); }
+    if (d.keys.length) { T.h = this.global('h$' + d.sym, 'p'); T.hc = this.global('hc$' + d.sym, 'i32'); const t = this.ty.leaves(d.keys[0].t)[0].mt; if (d.keys.length === 1 && ['i32', 'i64'].includes(t) && isInt(d.keys[0].t)) T.guess = this.global('gs$' + d.sym, t); } // `guess`: a key minus this is probably its row
     return T;
   }
 
@@ -721,7 +721,7 @@ export class Lower {
   inOrder(vals, order) { const ix = [...order, ...vals.map((_, i) => i).filter(i => !order.includes(i))], r = this.takeAll(ix.map(i => vals[i])), out = []; ix.forEach((i, k) => { out[i] = r[k]; }); return out; }
   eStruct(h) { return { l: this.inOrder(h.vals, h.order).flat(), own: true }; }
   eVariant(h) { const a = this.inOrder(h.args, h.order), l = this.zeros(h.t); l[0] = I(h.vr.tag); a.forEach((ls, i) => ls.forEach((e, k) => { l[h.t.slots[h.vr.tag][i][k]] = e; })); return { l, own: true }; }
-  eNew(h) { const T = this.tmap.get(h.table); this.usesTable(T); T.usedNew = true; const a = this.inOrder(h.vals, h.order).flat(), u = this.trail && T.d.fields.some(f => f.chain); if (u) T.usedNewU = true; return { l: [this.call(`tb$${T.name}$new${u ? '$u' : ''}`, 'r', T.d.keys.length ? [...a, I(this.line(h.pos))] : a)] }; }
+  eNew(h) { const T = this.tmap.get(h.table); this.usesTable(T); T.usedNew = true; const a = this.inOrder(h.vals, h.order).flat(), u = this.trail && (T.d.fields.some(f => f.chain) || !!T.guess); if (u) T.usedNewU = true; return { l: [this.call(`tb$${T.name}$new${u ? '$u' : ''}`, 'r', T.d.keys.length ? [...a, I(this.line(h.pos))] : a)] }; }
   eFind(h) { const T = this.tmap.get(h.table); this.usesTable(T); T.usedFind = true; return { l: [this.call(`tb$${T.name}$find`, 'r', this.evs(h.args).flatMap(v => this.use(v)))] }; }
   eCall(h) {
     const f = h.fn, name = this.need(f, this.trail && f.eff.writes.size + f.eff.news.size + f.eff.dels.size > 0), pl = new Map(), vs = [], n = h.args.length, hz = []; let acc = null;
@@ -909,7 +909,8 @@ export class Lower {
         for (const f of d.fields) if (f.back) { const b = T.f.get(f); this.cst(b.head, r, NIL); this.cst(b.tail, r, NIL); this.cst(b.cnt, r, I(0)); }
         this.gset(T.n, B('add', 'i32', n, I(1)));
         if (keyed) {
-          this.iff(cmp('gt', B('mul', 'i64', this.ext(this.tmp(T.n)), J(2)), this.ext(T.hc)), () => this.callv(`tb$${N}$rehash`, [n]));
+          if (T.guess && T.usedFind) this.iff(this.not(n), () => this.gset(T.guess, this.keyCols(T).map(c => CO(c, r))[0]));
+          this.iff(cmp('gt', B('mul', 'i64', this.ext(this.tmp(T.n)), J(2)), this.ext(T.hc)), () => { this.callv(`tb$${N}$rehash`, [n]); if (T.guess && T.usedFind && !u) this.callv(`tb$${N}$guess`, [T.n]); }); // not inside an `attempt`: its rows may go again
           const ks = this.keyCols(T).map(c => this.tmp(CO(c, r))), h = this.hash(T, ks); this.blk(ok => this.probe(T, h, q => this.iff(this.keyEq(T, q, ks), () => this.callv('rt_trap', [I(6), ps[ps.length - 1], J(0), J(0)])), i => { this.st('i64', this.slotAt(T, i), 0, this.packed(h, r)); this.br(ok); }));
         }
         for (const f of d.fields) if (f.chain) this.callv(this.chainFn(f), [r, CO(T.f.get(f)[0], r)]);
@@ -922,11 +923,20 @@ export class Lower {
       const sz = this.tmp(B('mul', 'i64', this.ext(c), J(8))); this.gset(T.h, this.call('rt_alloc', 'p', [sz])); this.gset(T.hc, c); this.emit({ s: 'fill', p: T.h, v: 255, n: sz });
       this.forN(n, r => { const h = this.hash(T, this.keyCols(T).map(x => this.tmp(CO(x, r)))); this.blk(ok => this.probe(T, h, null, i => { this.st('i64', this.slotAt(T, i), 0, this.packed(h, r)); this.br(ok); })); });
     });
+    if (T.guess && T.usedFind) this.func(`tb$${N}$guess`, ['i32'], [], ([n]) => { // look at up to 64 rows and take the difference between key and row that comes up most often in a row. A deletion near the start moves all rows behind it, but by the same number
+      const wide = kl[0].mt === 'i64', t = kl[0].mt, num = v => wide ? J(v) : I(v), none = wide ? J(-(2n ** 63n)) : I(-(2 ** 31)), few = this.tmp(cmp('lt', n, I(64))), m = this.tmp({ k: 'sel', t: 'i32', c: few, a: n, b: I(64) }), best = this.loc('i32'), run = this.loc('i32'), last = this.loc(t), to = this.loc(t);
+      this.set(best, I(0)); this.set(run, I(0)); this.set(last, num(0)); this.set(to, none);
+      this.forN(m, j => {
+        const at = this.tmp({ k: 'sel', t: 'i32', c: few, a: j, b: U('wrap', 'i32', B('shru', 'i64', B('mul', 'i64', this.ext(j), this.ext(n)), J(6))) }), by = this.tmp(B('sub', t, CO(this.keyCols(T)[0], U('w2r', 'r', at)), wide ? this.ext(at) : at));
+        this.iff(cmp('eq', by, last), () => this.set(run, B('add', 'i32', run, I(1))), () => { this.set(run, I(1)); this.set(last, by); }); this.iff(cmp('gt', run, best), () => { this.set(best, run); this.set(to, by); });
+      }, 'i32');
+      this.iff(cmp('lt', B('mul', 'i32', best, I(8)), m), () => this.set(to, none)); this.gset(T.guess, to); // a wrong guess costs a look for nothing. When fewer than one in eight would be right, no key gets past the first comparison
+    });
     if (T.usedFind) this.func(`tb$${N}$find`, kl.map(l => l.mt), ['r'], ks => {
-      const wide = kl[0].mt === 'i64', n = this.tmp(T.n); if (kl.length === 1 && (wide || kl[0].mt === 'i32')) this.iff(n, () => { // whole numbers often go up by one from row to row. Then the first key tells the row, and one look shows whether it is the right one
-        const key = this.keyCols(T)[0], i = this.tmp(B('sub', kl[0].mt, ks[0], CO(key, C('r', 0)))); // it may wrap around: the look comes after it
-        this.iff(B('and', 'i32', cmp('ge', i, wide ? J(0) : I(0)), cmp('lt', i, wide ? this.ext(n) : n)), () => { const r = this.tmp(U(wide ? 'i2r' : 'w2r', 'r', i)); this.iff(cmp('eq', CO(key, r), ks[0]), () => this.ret([r])); });
-      });
+      if (T.guess) { // whole numbers often go up by one from row to row. Then the row is known, and one look shows whether it is the right one
+        const wide = kl[0].mt === 'i64', key = this.keyCols(T)[0], i = this.tmp(B('sub', kl[0].mt, ks[0], T.guess)); // it may wrap around: the look comes after it
+        this.iff(cmp('ge', i, wide ? J(0) : I(0)), () => this.iff(cmp('lt', i, wide ? this.ext(T.n) : T.n), () => { const r = this.tmp(U(wide ? 'i2r' : 'w2r', 'r', i)); this.iff(cmp('eq', CO(key, r), ks[0]), () => this.ret([r])); }));
+      }
       this.iff(this.not(T.hc), () => this.ret([NIL])); const h = this.hash(T, ks); this.probe(T, h, q => this.iff(this.keyEq(T, q, ks), () => this.ret([q])), () => this.ret([NIL])); });
   }
   // the functions that keep back-links up to date, each with a version for use inside `attempt`
@@ -1033,7 +1043,7 @@ export class Lower {
         this.gset(T.n, B('sub', 'i32', n, T.nd));
       });
       // 7. rebuild key indexes that involve a table that changed
-      for (const T of all) if (T.d.keys.length) { const deps = new Set(T.mortal ? [T] : []); T.d.keys.forEach(k => this.ty.leaves(k.t).forEach(l => { if (l.kind === 'link' && this.mortal.has(l.table)) deps.add(this.tmap.get(l.table)); })); const ds = [...deps].filter(x => x.used); if (ds.length) this.iff(ds.map(x => cmp('ne', x.nd, I(0))).reduce((x, y) => B('or', 'i32', x, y)), () => this.callv(`tb$${T.name}$rehash`, [T.n])); }
+      for (const T of all) if (T.d.keys.length) { const deps = new Set(T.mortal ? [T] : []); T.d.keys.forEach(k => this.ty.leaves(k.t).forEach(l => { if (l.kind === 'link' && this.mortal.has(l.table)) deps.add(this.tmap.get(l.table)); })); const ds = [...deps].filter(x => x.used); if (ds.length) this.iff(ds.map(x => cmp('ne', x.nd, I(0))).reduce((x, y) => B('or', 'i32', x, y)), () => { this.callv(`tb$${T.name}$rehash`, [T.n]); if (T.guess && T.usedFind) this.callv(`tb$${T.name}$guess`, [T.n]); }); }
       for (const T of M) this.iff(T.nd, () => { this.callv('rt_free', [T.ho, B('mul', 'i64', this.ext(T.nd), J(4))]); this.callv('rt_free', [T.rm, B('mul', 'i64', this.ext(B('add', 'i32', T.n, T.nd)), J(4))]); this.gset(T.rm, NULL); this.gset(T.nd, I(0)); });
       this.gset(dead, I(0));
     });

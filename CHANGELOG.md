@@ -3,6 +3,7 @@
 ## After 0.5
 
 * **A loop up to the largest number runs.** `for i in top - 2..=top`, where `top` is the largest `int`, ran no round at all and said nothing. The end plus one had wrapped around to the smallest number.
+* **One early deletion no longer makes `T[5]` slower.** Every row behind the gap moves by one, and 0.5 then looked in the wrong place first, each time. Finding rows took about 10% longer than in 0.4. Now it takes about a third of that. With many scattered gaps, the index is asked straight away.
 * **The compiler knows who wants to call a program.** When C asks, the reasons for leaving a function out speak of C, and a function called `then` may stay.
 
 ## 0.5

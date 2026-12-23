@@ -465,6 +465,18 @@ An outside review measured `field-fixes` and made four suggestions. One was note
 
 The review also tried to save single cells in place of blocks. That was faster for a few changes and three times slower for many, so it stays at blocks.
 
+### 37. One deletion made every later lookup by number slower
+
+**Status:** fixed. An outside evaluation of 0.5 found it.
+
+**Tried:** 100,000 rows with the numbers 0 to 99,999. Delete number 1, `commit`, then find each remaining row by its number.
+
+**Happened:** it took about 10% longer than in 0.4, and over four times as long as without the deletion. Since 0.5, the row is guessed: the number minus the first number (note 32). Behind the gap, every guess was off by one, so each lookup looked in the wrong place first and asked the index afterwards.
+
+**Expected:** a deletion that moves all rows by the same distance shouldn't matter.
+
+Now the guess is made anew whenever the index is: a look at up to 64 rows shows which distance between number and row is the most common. If fewer than one row in eight has it, no guess is made. Rows that an `attempt` adds don't change the guess, because they may go again.
+
 ### 34. A search doesn't use the back-links that would answer it
 
 **Status:** open. This is only a proposal.

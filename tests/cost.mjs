@@ -37,6 +37,19 @@ var a = 1e9
 var b = 1e9
 for r in 0..7 { var t = clock(); let x = up(200_000); a = min(a, clock() - t); t = clock(); let y = mixed(200_000); b = min(b, clock() - t); assert(x == y) }
 print(a / b * 100.0)`, '%'],
+  ['the same after the second row was deleted, so that every row behind it moved by one', 50, 0, `
+table Up { id: int key, n: int }
+table Mixed { id: int key, n: int }
+for i in 0..500_000 { new Up(i, i % 10); new Mixed(i * 7919 % 1_000_003, i % 10) }
+delete Up[1]!
+delete Mixed[7919]!
+commit
+fn up(m: int) -> int { var k = 1; var s = 0; for i in 0..m { k = (k * 1103515245 + 12345) % 2147483648; s += Up[k / 64 % 499_998 + 2]!.n }; return s }
+fn mixed(m: int) -> int { var k = 1; var s = 0; for i in 0..m { k = (k * 1103515245 + 12345) % 2147483648; s += Mixed[(k / 64 % 499_998 + 2) * 7919 % 1_000_003]!.n }; return s }
+var a = 1e9
+var b = 1e9
+for r in 0..7 { var t = clock(); let x = up(200_000); a = min(a, clock() - t); t = clock(); let y = mixed(200_000); b = min(b, clock() - t); assert(x == y) }
+print(a / b * 100.0)`, '%'],
   ['a step of a whole table that is taken back, next to the same step without `attempt`', 370, 0, `
 table Unit { x: float, y: float, vx: float, vy: float, hp: int }
 fn step() { for u in Unit { u.x += u.vx * 0.01; u.y += u.vy * 0.01; u.hp -= 1 } }
