@@ -377,7 +377,7 @@ export class Checker {
     const l = this.fx.loops.filter(x => !x.expr).pop();
     if (!l) this.err(`\`${k.toLowerCase()}\` only makes sense inside a loop`, s.pos);
     if (l.attempt) this.err(`\`${k.toLowerCase()}\` can't leave an \`attempt\` block`, s.pos, 'finish the block first, or `reject` it');
-    this.fx.dead = true; return { s: k };
+    this.fx.dead = true; return { s: k, pos: s.pos };
   }
   sDelete(s) {
     const one = () => { const e = this.ex(s.e); if (e.t.k !== 'link') this.err(`\`delete\` needs a row, but this is \`${tstr(e.t)}\``, s.e.pos, e.t.k === 'opt' && e.t.of.k === 'link' ? 'check it first with `if let`' : 'other values clean up after themselves'); return { s: 'Delete', e }; };
@@ -459,7 +459,7 @@ export class Checker {
       if (this.fns.has(n) || BUILTINS.has(n)) this.err(`\`${n}\` is a function`, e.pos, `call it: \`${n}(...)\``);
       const names = [...this.fx.scopes.flatMap(s => [...s.keys()]), ...this.consts.keys()], g = near(n, names);
       if (this.mod === this.files[0] && this.ast.top.some(s => s.name === n && /^Let/.test(s.k)) && !this.fx.inst?.decl?.top) this.err(`\`${n}\` belongs to the main program`, e.pos, 'a function sees its parameters, constants and tables: pass it in, or keep it in a table');
-      this.err(`there is nothing called \`${n}\` here`, e.pos, g ? `did you mean \`${g}\`?` : `create it with \`let ${n} = ...\``);
+      this.err(`there is nothing called \`${n}\` here`, e.pos, n === 'null' || n === 'nil' ? 'use `none`' : g ? `did you mean \`${g}\`?` : `create it with \`let ${n} = ...\``);
     }
     const vs = this.pickVariant(n, want, e.pos, true);
     if (vs) { if (vs.fields.length) this.err(`\`${n}\` carries values: \`${n}(${vs.fields.map(f => f.name).join(', ')})\``, e.pos); return { h: 'Variant', vr: vs, args: [], order: [], t: this.ty.enum(vs.en) }; }
@@ -503,7 +503,7 @@ export class Checker {
       else if (e.op === 'min' || e.op === 'max') { t = b.t; if (!isNum(t) && t !== TEXT) this.err(`I can't compare \`${tstr(t)}\``, p); t = this.ty.opt(t); }
       else if (e.op === 'any' || e.op === 'all') { b = this.fit(b, BOOL, p); t = BOOL; }
       else if (e.op === 'first') { if (b.t.k === 'opt') this.err('`first` of something optional is confusing', p, 'filter with `where` instead'); this.storable(b.t, p); t = this.ty.opt(b.t); }
-      else { if (!isNum(b.t)) this.err(`\`${e.op}\` needs a number to compare`, p); t = this.ty.opt(gs[0].v.t); if (gs[0].v.t.k === 'opt') this.err(`\`${e.op}\` over optional items is not supported`, p); }
+      else { if (!isNum(b.t)) this.err(`\`${e.op}\` needs a number to compare`, p, `put it in front, as in \`${e.op}(${gs[0].v.name}.size for ${gs[0].v.name} in ...)\`: the answer is still the \`${gs[0].v.name}\``); t = this.ty.opt(gs[0].v.t); if (gs[0].v.t.k === 'opt') this.err(`\`${e.op}\` over optional items is not supported`, p); }
       return { h: 'Agg', op: e.op, gs, body: b, t };
     });
   }
@@ -809,7 +809,13 @@ export class Checker {
     if (n === 'fail') { need(1); return { h: 'Fail', e: arg(0, TEXT), t: NEVER, pos }; }
     if (n === 'assert') { if (args.length < 1 || args.length > 2) need(1); return { h: 'Assert', c: arg(0, BOOL), e: args[1] ? arg(1, TEXT) : null, t: UNIT, pos }; }
     if (n === 'len') { need(1); const x = this.ex(A[0]); if (!(x.t.k === 'list' || x.t === TEXT || x.t.k === 'back' || x.t.k === 'tableref')) this.err(`\`${tstr(x.t)}\` has no length`, pos); return this.len(x); }
-    if (n === 'doomed') { need(1, '`doomed(row)` is true once the row was deleted but not yet committed'); const x = this.ex(A[0]); if (x.t.k !== 'link') this.err('`doomed` needs a row', pos); return { h: 'Doomed', e: x, t: BOOL }; }
+    if (n === 'doomed') { need(1, '`doomed(row)` is true once the row was deleted but not yet committed'); const x = this.ex(A[0]);
+      if (x.weak) this.fit(x, x.t.of, A[0].pos); // the row may be gone already, and this says so
+      if (x.t.k === 'opt' && x.t.of.k === 'link') { // an empty link is not doomed
+        const v = this.scoped(() => this.declare('_opt', x.t.of, pos)), is = val => ({ blk: 1, ss: [], val, t: BOOL });
+        return { h: 'If', conds: [{ cond: 1, v, e: x }], then: is({ h: 'Doomed', e: { h: 'Var', v, t: v.t }, t: BOOL }), els: is({ h: 'Const', v: 0, t: BOOL }), t: BOOL };
+      }
+      if (x.t.k !== 'link') this.err('`doomed` needs a row', pos); return { h: 'Doomed', e: x, t: BOOL }; }
     if (n === 'clock') { need(0); return B('clock', [], FLOAT); }
     if (n === 'input') { need(0); return B('input', [], TEXT); }
     if (n === 'args') { need(0); return B('args', [], this.ty.list(TEXT)); }
@@ -820,11 +826,16 @@ export class Checker {
     if (n === 'seed') { need(1); return B('seed', [arg(0, INT)], UNIT); }
     if (DRAW[n]) { const sig = DRAW[n]; need(sig.length); return B(n, sig.map((t, i) => arg(i, t)), n === 'touching' ? BOOL : sig.length ? UNIT : FLOAT); }
     if (n === 'dot') { need(2); const a = this.ex(A[0]), v = this.ty.vecOf(a.t); if (!v) this.err('`dot` needs two structs made of numbers', pos); return B('dot', [a, arg(1, a.t)], v); }
-    if (n === 'pow' || n === 'atan2') { need(2); return B(n, [arg(0, FLOAT), arg(1, FLOAT)], FLOAT); }
+    const small = as => ({ h: 'Cast', e: B(n, as.map(e => ({ h: 'Cast', e, t: FLOAT })), FLOAT), t: F32 }); // computed as `float`, and rounded back
+    if (n === 'pow' || n === 'atan2') {
+      need(2); const as = this.level(this.ex(A[0], FLOAT), this.ex(A[1], FLOAT), pos);
+      return as.every(a => a.t === F32) ? small(as) : B(n, as.map((a, i) => this.fit(a, FLOAT, A[i].pos)), FLOAT);
+    }
     if (n === 'clamp') { need(3, '`clamp(x, low, high)`'); const x = this.ex(A[0], want); if (!isNum(x.t)) this.err('`clamp` needs numbers', pos); return B('clamp', [x, arg(1, x.t), arg(2, x.t)], x.t); }
     if (MATH1.has(n)) {
       need(1); let x = this.ex(A[0], n === 'abs' ? want : FLOAT); if (x.lit && n !== 'abs') x = this.adapt(x, FLOAT, pos);
-      if (n === 'abs' ? !isNum(x.t) : !(x.t === FLOAT || (x.t === F32 && ['sqrt', 'floor', 'ceil', 'round'].includes(n)))) this.err(`\`${n}\` needs a \`float\`, but this is \`${tstr(x.t)}\``, A[0].pos, isNum(x.t) ? 'convert it: `float(...)`' : undefined); return B(n, [x], x.t);
+      if (n === 'abs' ? !isNum(x.t) : !isFloat(x.t)) this.err(`\`${n}\` needs a \`float\`, but this is \`${tstr(x.t)}\``, A[0].pos, isNum(x.t) ? 'convert it: `float(...)`' : undefined);
+      return x.t === F32 && ['sin', 'cos', 'tan', 'exp', 'ln'].includes(n) ? small([x]) : B(n, [x], x.t);
     }
     if ((n === 'min' || n === 'max') && args.length === 2) {
       let a = this.ex(A[0], want), b = this.ex(A[1], want); [a, b] = this.level(a, b, pos);
@@ -837,6 +848,7 @@ export class Checker {
     }
     const x0 = A.length ? this.ex(A[0]) : this.err(`\`${n}\` needs a value to work on`, pos);
     if (x0.t.k === 'opt') this.err(`this might be \`none\`, so \`.${n}()\` can't be used yet`, pos, 'use `if let`, `??` or `!`');
+    if (n === 'first' && (x0.t.k === 'tableref' || x0.t.k === 'back')) { need(1); return this.eAgg({ op: n, body: { k: 'Name', n: 'it', pos }, gens: [{ vars: ['it'], src: A[0], where: null, order: [], pos }], pos }, want); }
     if (x0.t === TEXT && TEXTFN[n]) {
       const sig = TEXTFN[n]; need(sig.length + 1); const as = [x0, ...sig.map((t, i) => arg(i + 1, t))];
       return B('text_' + n, as, { contains: BOOL, starts_with: BOOL, ends_with: BOOL, find: this.ty.opt(INT), split: this.ty.list(TEXT), lines: this.ty.list(TEXT), words: this.ty.list(TEXT), chars: this.ty.list(TEXT), to_int: this.ty.opt(INT), to_float: this.ty.opt(FLOAT) }[n] || TEXT);
@@ -913,6 +925,7 @@ export class Checker {
       if (!(h.h || h.s || h.p || h.gen || h.blk || h.cond || h.arg || h.arm || (h.e && h.fmt !== undefined))) return;
       if (h.h === 'Col') { x.reads.add(h.f); x.readVia.push({ f: h.f, r: this.rowRoot(h.row), pos: h.pos }); go(h.row); return; }
       if (h.h === 'Back' || h.h === 'BackLen' || (h.gen && h.kind === 'back')) { x.reads.add(h.f.link); x.readVia.push({ f: h.f.link, r: '*', pos: h.pos }); }
+      if (h.h === 'Doomed') x.readVia.push({ f: h.e.t.table, r: this.rowRoot(h.e), pos: h.pos }); // the mark of a row belongs to its table, not to a field
       if (h.h === 'Find') h.table.keys.forEach(k => x.reads.add(k));
       if (h.h === 'New') { x.news.add(h.table); }
       if (h.h === 'Print') x.prints = true;
@@ -983,7 +996,10 @@ export class Checker {
       if (f.chain) return bad(`it re-links \`${f.owner.name}.${f.name}\`, which has back-links`); if (!f.t || this.ty.hasHeap(f.t)) return bad(`it changes text or lists in \`${f.owner.name}.${f.name}\``);
       const r = e.readVia.find(q => q.f === f && q.r !== v); if (r) return bad(`it changes \`${f.owner.name}.${f.name}\` while also reading it from other rows`, r.pos, 'the answer would depend on timing: write to a second field, then copy it over in another loop');
     }
-    for (const [t, s] of e.dels) if ([...s].some(r => r !== v)) return bad(`it deletes rows other than \`${v.name}\``);
+    for (const [t, s] of e.dels) {
+      if ([...s].some(r => r !== v)) return bad(`it deletes rows other than \`${v.name}\``);
+      const r = e.readVia.find(q => q.f === t && q.r !== v); if (r) return bad(`it deletes rows of \`${t.name}\` while also asking whether other rows are doomed`, r.pos, 'the answer would depend on timing: ask in one loop, and delete in another');
+    }
     return { ok: true, eff: e };
   }
   loopRules(h, inst) {
@@ -993,18 +1009,18 @@ export class Checker {
     if (!h.par) return;
     if (!r.ok) this.err(`this loop can't run in parallel: ${r.why}`, r.pos, r.hint);
     // outer variables may only be folded into with += min= style updates
-    const inner = new Set(); const decl = x => { if (Array.isArray(x)) return x.forEach(decl); if (!x || typeof x !== 'object') return; if ((x.s === 'Let' || x.s === 'LetElse') || x.cond || x.gen || x.p === 'bind') { if (x.v) inner.add(x.v); if (x.iv) inner.add(x.iv); } for (const k in x) if (!LINKS.has(k)) decl(x[k]); }; decl(h.b); inner.add(h.g.v);
-    const red = new Map(), reads = new Set();
+    const inner = new Set(); const decl = x => { if (Array.isArray(x)) return x.forEach(decl); if (!x || typeof x !== 'object') return; if ((x.s === 'Let' || x.s === 'LetElse') || x.cond || x.gen || x.p === 'bind') { if (x.v) inner.add(x.v); if (x.iv) inner.add(x.iv); } for (const k in x) if (!LINKS.has(k)) decl(x[k]); }; decl([h.b, h.g.where]); inner.add(h.g.v);
+    const red = new Map(), reads = new Set(); let deep = 0;
     const scan = x => {
       if (Array.isArray(x)) return x.forEach(scan); if (!x || typeof x !== 'object' || !(x.s || x.h || x.blk || x.gen || x.cond || x.arg || x.arm || x.p)) return;
-      if (x.s === 'Break') this.err('`break` can\'t be used in a `par for`', x.pos, 'other workers would already be past that point'); if (x.s === 'Return') this.err('`return` can\'t be used in a `par for`', x.pos);
-      if (x.s === 'While' || x.s === 'For') { const b = x; for (const k in b) if (!LINKS.has(k)) scanIn(b[k]); return; }
+      if (x.s === 'Break' && !deep) this.err('`break` can\'t be used in a `par for`', x.pos, 'other workers would already be past that point'); if (x.s === 'Return') this.err('`return` can\'t be used in a `par for`', x.pos);
+      if (x.s === 'While' || x.s === 'For') { deep++; for (const k in x) if (!LINKS.has(k)) scan(x[k]); deep--; return; } // a `break` in here only leaves this loop
       if (x.s === 'Assign' && this.root(x.place).h === 'Var') { const v = this.root(x.place).v; if (!inner.has(v)) { if (x.place.h !== 'Var' || x.op !== '+' || !(isNum(v.t))) this.err(`workers can't share \`${v.name}\``, x.pos, `the only shared update allowed is \`${v.name} += ...\``); red.set(v, '+'); scan(x.e); return; } }
+      if (x.arg && x.mut) { const r = this.root(x.e); if (r.h === 'Var' && !inner.has(r.v)) this.err(`workers can't share \`${r.v.name}\``, x.e.pos, isNum(r.v.t) ? `the only shared update allowed is \`${r.v.name} += ...\`, written in the loop itself` : 'keep it in a field of the row, and add it up after the loop'); }
       if (x.h === 'Var' && !inner.has(x.v)) reads.add(x.v);
       for (const k in x) if (!LINKS.has(k)) scan(x[k]);
     };
-    const scanIn = x => { const E = this.err; scan(x); };
-    scan(h.b); for (const v of red.keys()) if (reads.has(v)) this.err(`workers can't read \`${v.name}\` while they are adding to it`, h.pos);
+    scan([h.b, h.g.where]); for (const v of red.keys()) if (reads.has(v)) this.err(`workers can't read \`${v.name}\` while they are adding to it`, h.pos);
     h.red = [...red.keys()];
   }
 }

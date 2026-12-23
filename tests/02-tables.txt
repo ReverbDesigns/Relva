@@ -267,7 +267,10 @@ table Node { v: int, next: Node?, prev: Node? }
 table List { head: Node?, tail: Node? }
 fn push(l: List, v: int) -> Node { let n = new Node(v, prev: l.tail); if let t = l.tail { t.next = n } else { l.head = n }; l.tail = n; return n }
 fn unlink(l: List, n: Node) { if let p = n.prev { p.next = n.next } else { l.head = n.next }; if let q = n.next { q.prev = n.prev } else { l.tail = n.prev }; delete n }
-//! `push` is built in
+let l = new List()
+push(l, 1)
+l.push(2)
+//! after a dot, `push` is the built-in one. Yours is called like this: `push(...)`
 === doubly linked list works
 table Node { v: int, next: Node?, prev: Node? }
 table List { head: Node?, tail: Node? }
@@ -360,3 +363,66 @@ for gen in 0..8 {
 }
 print([c.at for c in Cell order by c.at.y, c.at.x])
 //> [At(x: 3, y: 2), At(x: 4, y: 3), At(x: 2, y: 4), At(x: 3, y: 4), At(x: 4, y: 4)]
+=== the first row of a table and of a list of back-links
+table Game { turn: int = 0, name: text }
+table Dir { name: text, files: back File.dir }
+table File { name: text, dir: Dir? }
+fn next() { let g = first(Game)!; g.turn += 1 }
+print(first(Game) == none, Game.first()?.turn ?? -1)
+new Game(name: "chess"); new Game(5, "go")
+next(); next()
+print(first(Game)!.turn, first(Game)?.name ?? "none", Game.first())
+let a = new Dir("a"); let b = new Dir("b")
+new File("x", b); new File("y", a); new File("z", a)
+print(first(a.files)?.name ?? "none", b.files.first()?.name ?? "none", first(new Dir("c").files) == none)
+delete first(Game)!
+print(doomed(first(Game)!))
+commit
+print(first(Game)?.name ?? "none", first(a!.files)!.name)
+if let g = first(Game) { delete g }
+commit
+print(first(Game) == none, len(Game))
+//> true -1
+//> 2 chess Game#0
+//> y x true
+//> true
+//> go y
+//> true 0
+=== doomed takes a link that can be empty
+struct Tie { to: Bead? }
+table Bead { n: int, ahead: Bead?, tie: Tie = Tie(none) }
+table Pin { id: int key, bead: Bead? }
+fn cut(b: Bead?) -> bool = doomed(b)
+var last: Bead? = none
+for n in 0..6 { last = new Bead(n, last) }
+for b in Bead where b.n > 0 { b.tie = Tie(b.ahead) }
+new Pin(1, last)
+delete b for b in Bead where b.n % 3 == 1
+print([b.n for b in Bead where doomed(b.ahead)], count(b for b in Bead where doomed(b.tie.to) and not doomed(b)))
+print(doomed(last), cut(none), doomed(Pin[1]?.bead), doomed(Pin[2]?.bead), doomed(Pin[1]), doomed(first(b for b in Bead where b.n == 1)))
+attempt { delete last!; assert(doomed(last) and doomed(Pin[1]?.bead)); reject }
+print(doomed(last))
+commit
+print([b.n for b in Bead], [b.n for b in Bead where doomed(b.ahead)], doomed(Pin[1]?.bead))
+//> [2, 5] 2
+//> false false false false false true
+//> false
+//> [0, 2, 3, 5] [] false
+
+=== break in a loop inside a par for
+table P { x: int, n: int = 0, qs: back Q.of }
+table Q { x: int, of: P }
+for i in 0..20000 { let p = new P(i); for k in 0..i % 5 { new Q(k, p) } }
+par for p in P { for i in 0..10 { if i > p.x % 7 { break }; p.n += 1 } }
+print(sum(p.n for p in P))
+par for p in P { for q in Q { if q.x > p.x % 3 { break }; p.n += q.x + 1 } }
+print(sum(p.n for p in P))
+par for p in P { for q in p.qs { if q.x == 2 { break }; p.n += 100 } }
+print(sum(p.n for p in P))
+var steps = 0
+par for p in P { var k = p.x; while true { if k % 2 == 1 or k == 0 { break }; k = k / 2; for i in 0..9 { if i == 2 { break }; steps += 1 } } }
+print(steps)
+//> 79997
+//> 246656
+//> 3046656
+//> 39980

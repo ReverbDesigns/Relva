@@ -122,7 +122,8 @@ Not enough, still 100
 | `if let`, `let ... else`, `while let`, `??`, `?.`, `!` | dealing with what may be missing |
 | `for x in T where ... order by ... desc` | loops over tables, lists, ranges and back links |
 | `[x.a for x in T where ...]` | the same, as a list |
-| `sum count min max any all first argmin argmax` | the same, as one answer |
+| `sum count min max any all first argmin argmax` | the same, as one answer; `argmin(x.a for x in T)` is the row with the smallest `a` |
+| `first(T)`, `len(T)` | the first row of a table, or `none`, and how many rows it has |
 | `fn f(a: int) -> int { }`, `fn f(a: int) -> int = a + 1` | functions; leave the types out and it works for any type that fits |
 | `fn f(mut a: int)`, called as `f(mut x)` | the function may change your variable, and both sides say so |
 | `pure fn` | promises to touch nothing, and the compiler checks it |

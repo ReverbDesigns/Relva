@@ -4,11 +4,45 @@ Problems met while using Verdigris 0.3 for real programs: a simulation of 230,00
 
 Two things that also came up are being worked on elsewhere, so they are not listed here: output inside `attempt`, and calling Verdigris from JavaScript.
 
-What held up: 20,778 of the test programs and examples with one to three random mistakes in them, and 60,000 copies of the drawing program with one. The compiler threw an exception four times, always the one in note 1. No program that compiled crashed, and none gave a different result on the runtime that never reuses freed memory. The compiler also gave an answer, and never an exception, for 45,789 programs that stop in the middle, as they do while someone is typing.
+What held up: 20,778 of the test programs and examples with one to three random mistakes in them, and 60,000 copies of the drawing program with one. The compiler threw an exception four times, always the one in note 4. No program that compiled crashed, and none gave a different result on the runtime that never reuses freed memory. The compiler also gave an answer, and never an exception, for 45,789 programs that stop in the middle, as they do while someone is typing.
+
+## Wrong answers without a message
+
+`par for` is only allowed "if the compiler can prove that is safe". These three programs compiled, and their answers depended on the number of cores or on timing.
+
+### 1. A `par for` could ask whether other rows are doomed while it deletes rows
+
+**Status:** fixed here. The loop is refused, also when a function does the asking.
+
+**Tried:** `par for b in Bead { if let a = b.ahead { if doomed(a) { delete b } } }`, on a chain of 400,000 beads whose first one is doomed.
+
+**Happened:** 400,000 or 200,000 on two cores, different from one run to the next, and 100,000 on four. The same loop with an ordinary field in place of the mark is refused.
+
+**Expected:** "this loop can't run in parallel".
+
+### 2. A `par for` lost what a function adds to a shared variable
+
+**Status:** fixed here. The loop is refused.
+
+**Tried:** `fn add(mut t: int, x: int) { t += x }`, and `par for p in P { add(mut total, p.x) }`.
+
+**Happened:** `total` stays 0 in a native program, on any number of cores. In WebAssembly, where the loop runs row by row, it is 4,999,950,000.
+
+**Expected:** "workers can't share `total`", as for `total = total + p.x`.
+
+### 3. The `where` of a `par for` could read the sum it is adding to
+
+**Status:** fixed here. The loop is refused.
+
+**Tried:** `par for p in P where p.x > top * 2 { top += 1 }`.
+
+**Happened:** 50,000 on one core, 75,000 on two and 87,500 on four.
+
+**Expected:** "workers can't read `top` while they are adding to it", as in the body of the loop.
 
 ## Crashes
 
-### 1. The compiler throws on a `back` field whose other end has an unknown type
+### 4. The compiler throws on a `back` field whose other end has an unknown type
 
 **Status:** fixed here.
 
@@ -22,7 +56,7 @@ What held up: 20,778 of the test programs and examples with one to three random 
 
 A game that runs on two computers and only sends moves needs both to get the same numbers, down to the last bit.
 
-### 2. Plain arithmetic gives different numbers natively and in WebAssembly
+### 5. Plain arithmetic gives different numbers natively and in WebAssembly
 
 **Status:** fixed here. `nbody` takes about 12% longer without the fused instruction; on the other six benchmarks the difference is lost in the noise. The time for `nbody` in the README was measured with it, so it needs measuring again.
 
@@ -32,17 +66,17 @@ A game that runs on two computers and only sends moves needs both to get the sam
 
 **Expected:** the same numbers from both.
 
-### 3. The maths functions differ in the last digit
+### 6. The maths functions differ in the last digit
 
 **Status:** open.
 
 **Tried:** printing `sin(x)` for 20,000 values of `x`, natively and as WebAssembly, and the same for the other functions.
 
-**Happened:** natively they come from the C library, and in WebAssembly from the `Math` object of the browser or Node. With note 2 out of the way, this many of the 20,000 lines still differ: `atan2` 119, `ln` 380, `cos` 657, `sin` 688, `tan` 719, `exp` 1,825, `pow` 1,880. Two browsers can differ in the same way. `sqrt` and plain arithmetic are exact.
+**Happened:** natively they come from the C library, and in WebAssembly from the `Math` object of the browser or Node. With note 5 out of the way, this many of the 20,000 lines still differ: `atan2` 119, `ln` 380, `cos` 657, `sin` 688, `tan` 719, `exp` 1,825, `pow` 1,880. Two browsers can differ in the same way. `sqrt` and plain arithmetic are exact.
 
 **Expected:** the same digits everywhere. That would take versions of the seven functions in `runtime/rt.c`, compiled the same way for both.
 
-### 4. A sum of floats in a `par for` depends on the number of cores
+### 7. A sum of floats in a `par for` depends on the number of cores
 
 **Status:** open.
 
@@ -52,7 +86,7 @@ A game that runs on two computers and only sends moves needs both to get the sam
 
 **Expected:** one answer. The language refuses other parallel loops because "the answer would depend on timing".
 
-### 5. `rand()` goes on after a `reject`
+### 8. `rand()` goes on after a `reject`
 
 **Status:** open. The change belongs in `sAttempt`, which is being changed elsewhere.
 
@@ -64,7 +98,7 @@ A game that runs on two computers and only sends moves needs both to get the sam
 
 ## Messages that lead nowhere
 
-### 6. The advice for `+=` on a small number column goes in a circle
+### 9. The advice for `+=` on a small number column goes in a circle
 
 **Status:** fixed here. When the place is a whole number and the rest isn't, the advice is to write it out: `n = int(float(n) * ...)`.
 
@@ -74,7 +108,7 @@ A game that runs on two computers and only sends moves needs both to get the sam
 
 **Expected:** "write `f32(...)`".
 
-### 7. A plain number is blamed for a missing conversion
+### 10. A plain number is blamed for a missing conversion
 
 **Status:** fixed here.
 
@@ -84,7 +118,7 @@ A game that runs on two computers and only sends moves needs both to get the sam
 
 **Expected:** "expected `f32`, found `float`", with the advice to write `f32(...)`.
 
-### 8. No advice when a struct meets the wrong kind of number
+### 11. No advice when a struct meets the wrong kind of number
 
 **Status:** fixed here, for `min` and `max` as well.
 
@@ -94,9 +128,9 @@ A game that runs on two computers and only sends moves needs both to get the sam
 
 **Expected:** the advice that two plain numbers get: "write `f32(...)`".
 
-### 9. `argmin` doesn't say how it wants to be asked
+### 12. `argmin` doesn't say how it wants to be asked
 
-**Status:** open.
+**Status:** fixed here, and the guide says it too.
 
 **Tried:** `argmin(s for s in Scrap by distance(s))`, and then `argmin(s for s in Scrap)`.
 
@@ -104,9 +138,9 @@ A game that runs on two computers and only sends moves needs both to get the sam
 
 **Expected:** a hint that the thing to compare goes in front, `argmin(distance(s) for s in Scrap)`, and that the answer is still the row.
 
-### 10. Habits from other languages get puzzling answers
+### 13. Habits from other languages get puzzling answers
 
-**Status:** open.
+**Status:** fixed here, together with `n--`, `#` and `null`. Words such as `def`, `class` and `switch` still get "expected a new line before ...".
 
 **Tried:** `a && b`, `a || b`, `elif`, `n++` and `/* a note */`.
 
@@ -114,7 +148,7 @@ A game that runs on two computers and only sends moves needs both to get the sam
 
 **Expected:** how it is written here, as `!a` already does: "use `not` to negate".
 
-### 11. Only the first mistake in a function is shown
+### 14. Only the first mistake in a function is shown
 
 **Status:** open.
 
@@ -126,9 +160,9 @@ A game that runs on two computers and only sends moves needs both to get the sam
 
 ## Things I wanted to write
 
-### 12. `first` doesn't work on a table
+### 15. `first` doesn't work on a table
 
-**Status:** open.
+**Status:** fixed here. `last` still only works on lists.
 
 **Tried:** a table with a single row for the state of a game, and `first(Game)!` to get at it. Then `first(folder.files)` on a list of back-links.
 
@@ -136,9 +170,9 @@ A game that runs on two computers and only sends moves needs both to get the sam
 
 **Expected:** the first row, or `none`.
 
-### 13. `doomed` refuses a link that can be empty
+### 16. `doomed` refuses a link that can be empty
 
-**Status:** open.
+**Status:** fixed here.
 
 **Tried:** `count(b for b in Bead where doomed(b.ahead))`, to see how many beads just lost the one ahead.
 
@@ -146,9 +180,9 @@ A game that runs on two computers and only sends moves needs both to get the sam
 
 **Expected:** an empty link is not doomed, so the answer is `false`.
 
-### 14. A `match` can't stand on one line
+### 17. A `match` can't stand on one line
 
-**Status:** open.
+**Status:** fixed here.
 
 **Tried:** `match n { 1 => "one", 2 => "two", _ => "many" }`
 
@@ -156,9 +190,9 @@ A game that runs on two computers and only sends moves needs both to get the sam
 
 **Expected:** a comma separates arms as well as a new line does.
 
-### 15. `sin` and its relatives refuse an `f32`
+### 18. `sin` and its relatives refuse an `f32`
 
-**Status:** open.
+**Status:** fixed here, for `cos`, `tan`, `exp`, `ln`, `pow` and `atan2` as well.
 
 **Tried:** `b.x = sin(b.angle) * 2.0`, with `f32` columns.
 
@@ -166,7 +200,7 @@ A game that runs on two computers and only sends moves needs both to get the sam
 
 **Expected:** an `f32` in, an `f32` out.
 
-### 16. A rejected `attempt` can't give an answer
+### 19. A rejected `attempt` can't give an answer
 
 **Status:** open. It would change `sAttempt` too.
 
@@ -192,7 +226,7 @@ A number, such as how good a move is, can't come out at all. Looking ahead is wh
 
 **Expected:** a way to take everything back except one value, for example `let safe = attempt { fly(s, turn); reject not doomed(s) }`.
 
-### 17. `where` can't open something that may be `none`
+### 20. `where` can't open something that may be `none`
 
 **Status:** open.
 
@@ -202,7 +236,7 @@ A number, such as how good a move is, can't come out at all. Looking ahead is wh
 
 **Expected:** the same conditions as in an `if`.
 
-### 18. What a deletion takes along can't be seen before the `commit`
+### 21. What a deletion takes along can't be seen before the `commit`
 
 **Status:** open.
 
@@ -212,7 +246,7 @@ A number, such as how good a move is, can't come out at all. Looking ahead is wh
 
 **Expected:** a way to ask, or a way to mark everything that will go.
 
-### 19. Counting in steps
+### 22. Counting in steps
 
 **Status:** open.
 
@@ -222,9 +256,19 @@ A number, such as how good a move is, can't come out at all. Looking ahead is wh
 
 **Expected:** some way to do both, or a hint to use `while`.
 
+### 23. `break` is refused in a loop inside a `par for`
+
+**Status:** fixed here.
+
+**Tried:** `par for p in P { for i in 0..10 { if i > p.x { break }; p.n += 1 } }`
+
+**Happened:** "`break` can't be used in a `par for`: other workers would already be past that point". This `break` only leaves the small loop, and no other worker is in there.
+
+**Expected:** it compiles.
+
 ## Speed
 
-### 20. A busy loop at the top level runs 2.4 to 3.8 times slower than it could as WebAssembly
+### 24. A busy loop at the top level runs 2.4 to 3.8 times slower than it could as WebAssembly
 
 **Status:** open.
 
@@ -234,12 +278,12 @@ A number, such as how good a move is, can't come out at all. Looking ahead is wh
 
 **Expected:** the fast code from the start. In Node, `v8.setFlagsFromString('--no-liftoff')` before the program is compiled does that. In a browser, the compiler would have to put the body of a busy top-level loop into a function of its own. No test in `tests/*.txt` can show this, so it is not fixed here.
 
-### 21. A function that calls itself 10,000 deep stops in WebAssembly
+### 25. A function that calls itself 10,000 deep stops in WebAssembly
 
 **Status:** open.
 
 **Tried:** a depth-first walk along a chain of 20,000 rows.
 
-**Happened:** "too much recursion: a function kept calling itself". 8,000 deep works and 10,000 doesn't, while the native program has no trouble with 100,000. The fast code of note 20 needs less room and gets to 20,000.
+**Happened:** "too much recursion: a function kept calling itself". 8,000 deep works and 10,000 doesn't, while the native program has no trouble with 100,000. The fast code of note 24 needs less room and gets to 20,000.
 
 **Expected:** a deeper stack, or a message that says the program may be right and the walk is too deep for WebAssembly.

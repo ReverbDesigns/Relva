@@ -268,3 +268,103 @@ print(p.join(2))
 === the names of functions that aren't written after a dot stay reserved
 fn print(n: int) { }
 //! `print` is built in
+=== a par for can't ask about the marks it is making
+table Bead { n: int, ahead: Bead?, gone: bool = false }
+fn loose(b: Bead) -> bool = if let a = b.ahead { doomed(a) } else { false }
+fn one() { par for b in Bead { if let a = b.ahead { if doomed(a) { delete b } } } }
+fn two() { par for b in Bead { if loose(b) { delete b } } }
+fn three() { par for b in Bead { if count(x for x in Bead where doomed(x)) < b.n { delete b } } }
+fn fine() { par for b in Bead { b.gone = loose(b) }; par for b in Bead { if b.gone and not doomed(b) { delete b } } }
+one(); two(); three(); fine()
+//! line 3:56
+//! line 4:35
+//! line 5:65
+//! this loop can't run in parallel: it deletes rows of `Bead` while also asking whether other rows are doomed
+//! ask in one loop, and delete in another
+=== a par for can't hand a shared variable to a function that changes it
+struct V { x: int, y: int }
+table P { x: int, at: V }
+fn add(mut t: int, x: int) { t += x }
+fn one() -> int { var total = 0; par for p in P { add(mut total, p.x) }; return total }
+fn two() -> int { var v = V(0, 0); par for p in P { for i in 0..2 { add(mut v.y, p.x) } }; return v.y }
+fn fine() { par for p in P { add(mut p.x, 1); add(mut p.at.y, 2); var own = 0; add(mut own, 3); p.x += own } }
+print(one(), two()); fine()
+//! line 4:59
+//! workers can't share `total`
+//! line 5:79
+//! workers can't share `v`
+=== the where of a par for can't read the sum the loop is adding to
+table P { x: int, y: int = 0 }
+table Q { x: int }
+fn one() -> int { var top = 0; par for p in P where p.x > top * 2 { top += 1 }; return top }
+fn fine() -> int { let low = 3; var n = 0; par for p in P where p.x > low and count(q for q in Q where q.x < p.x) > 2 { n += 1 }; return n }
+print(one(), fine())
+//! line 3:32
+//! workers can't read `top` while they are adding to it
+=== argmin says how it wants to be asked
+table Scrap { size: int }
+fn a() -> Scrap? = argmin(s for s in Scrap)
+fn b(names: [text]) -> text? = argmax(n for n in names)
+//! `argmin` needs a number to compare
+//! put it in front, as in `argmin(s.size for s in ...)`: the answer is still the `s`
+//! as in `argmax(n.size for n in ...)`
+=== argmin with by behind it
+table Scrap { size: int }
+print(argmin(s for s in Scrap by s.size))
+//! line 2:31
+//! `by` needs `order` in front of it
+//! as in `argmin(s.size for s in ...)`
+=== habits: &&
+let a = true; let b = false
+if a && b { print(1) }
+//! line 2:6
+//! there is no `&&` in Verdigris
+//! use `and`
+=== habits: ||
+let a = true; let b = false
+if a || b { print(1) }
+//! use `or`
+=== habits: elif
+let x = 1
+if x > 2 { print(1) } elif x > 1 { print(2) }
+//! there is no `elif` in Verdigris
+//! use `else if`
+=== habits: elif on a line of its own
+let x = 1
+if x > 2 { print(1) }
+elif x > 1 { print(2) }
+//! line 3:1
+//! use `else if`
+=== habits: ++
+var n = 1
+n++
+print(n)
+//! there is no `++` in Verdigris
+//! write `n += 1`
+=== habits: --
+var n = 1
+n--
+print(n)
+//! there is no `--` in Verdigris
+//! write `n -= 1`
+=== habits: /*
+/* a note */
+print(1)
+//! there is no `/*` in Verdigris
+//! a comment starts with `//`
+=== habits: null
+let x: int? = null
+print(x)
+//! there is nothing called `null` here
+//! use `none`
+=== maths functions still refuse a mixture and a whole number
+table B { a: f32, w: float, n: int }
+fn a(b: B) -> float = atan2(b.a, b.w)
+fn b(b: B) -> float = pow(b.w, b.n)
+fn c(b: B) -> float = sin(b.n)
+fn d(b: B) -> float = sin(b.a)
+//! line 2:31
+//! line 3:34
+//! `sin` needs a `float`, but this is `int`
+//! line 5:23
+//! expected `float`, found `f32`
