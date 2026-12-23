@@ -1,0 +1,371 @@
+# Field notes
+
+Problems met while using Verdigris 0.3 for real programs: a simulation of 230,000 linked beads, a search that plays moves out inside `attempt`, a two-player game that guesses ahead and takes the guess back, and a small drawing program that is changed at random. Each note says what I tried, what happened and what I expected.
+
+Two things that also came up are not listed, because 0.4 was already about them: a `reject` now takes back what the block printed, and JavaScript can call a program. A test that looks at the state halfway through a rejected attempt has to use `assert`, not `print`.
+
+What held up: 20,778 of the test programs and examples with one to three random mistakes in them, and 60,000 copies of the drawing program with one. The compiler threw an exception four times, always the one in note 4. No program that compiled crashed, and none gave a different result on the runtime that never reuses freed memory. The compiler also gave an answer, and never an exception, for 45,789 programs that stop in the middle, as they do while someone is typing.
+
+## Wrong answers without a message
+
+`par for` is only allowed "if the compiler can prove that is safe". These three programs compiled, and their answers depended on the number of cores or on timing.
+
+### 1. A `par for` could ask whether other rows are doomed while it deletes rows
+
+**Status:** fixed in 0.4. The loop is refused, also when a function does the asking.
+
+**Tried:** `par for b in Bead { if let a = b.ahead { if doomed(a) { delete b } } }`, on a chain of 400,000 beads whose first one is doomed.
+
+**Happened:** 400,000 or 200,000 on two cores, different from one run to the next, and 100,000 on four. The same loop with an ordinary field in place of the mark is refused.
+
+**Expected:** "this loop can't run in parallel".
+
+### 2. A `par for` lost what a function adds to a shared variable
+
+**Status:** fixed in 0.4. The loop is refused.
+
+**Tried:** `fn add(mut t: int, x: int) { t += x }`, and `par for p in P { add(mut total, p.x) }`.
+
+**Happened:** `total` stays 0 in a native program, on any number of cores. In WebAssembly, where the loop runs row by row, it is 4,999,950,000.
+
+**Expected:** "workers can't share `total`", as for `total = total + p.x`.
+
+### 3. The `where` of a `par for` could read the sum it is adding to
+
+**Status:** fixed in 0.4. The loop is refused.
+
+**Tried:** `par for p in P where p.x > top * 2 { top += 1 }`.
+
+**Happened:** 50,000 on one core, 75,000 on two and 87,500 on four.
+
+**Expected:** "workers can't read `top` while they are adding to it", as in the body of the loop.
+
+## Crashes
+
+### 4. The compiler throws on a `back` field whose other end has an unknown type
+
+**Status:** fixed in 0.4.
+
+**Tried:** `table Team { players: back Player.team }` with a typing mistake in `table Player { team: Taem }`.
+
+**Happened:** `TypeError: Cannot read properties of undefined (reading 'k')`, with no line and no message about the program.
+
+**Expected:** "there is no type called `Taem`".
+
+## The same answer everywhere
+
+A game that runs on two computers and only sends moves needs both to get the same numbers, down to the last bit.
+
+### 5. Plain arithmetic gives different numbers natively and in WebAssembly
+
+**Status:** fixed in 0.4. `nbody` takes about 12% longer without the fused instruction; on the other six benchmarks the difference is lost in the noise. The time for `nbody` in the README was measured with it, so it needs measuring again.
+
+**Tried:** `var x = 0.4`, then 200 times `x = 3.9 * x - 3.9 * x * x`.
+
+**Happened:** after 80 steps the native program has 0.5778 and the WebAssembly one 0.9617. `gcc -march=native` fuses `a * b + c` into one instruction that rounds once instead of twice. A computer without that instruction gives yet another answer. The tests never saw it, because they print few floats.
+
+**Expected:** the same numbers from both.
+
+### 6. The maths functions differ in the last digit
+
+**Status:** fixed in 0.4. `sin`, `cos`, `tan`, `exp`, `ln`, `pow` and `atan2` are now our own, in `runtime/maths.c`, compiled the same way for both. `tests/maths.mjs` compares hundreds of thousands of values bit for bit, and measures the error against a library with twice the digits: it is always less than 0.9 of the last digit.
+
+**Tried:** printing `sin(x)` for 20,000 values of `x`, natively and as WebAssembly, and the same for the other functions.
+
+**Happened:** natively they come from the C library, and in WebAssembly from the `Math` object of the browser or Node. With note 5 out of the way, this many of the 20,000 lines still differ: `atan2` 119, `ln` 380, `cos` 657, `sin` 688, `tan` 719, `exp` 1,825, `pow` 1,880. Two browsers can differ in the same way. `sqrt` and plain arithmetic are exact.
+
+**Expected:** the same digits everywhere. That would take versions of the seven functions in `runtime/rt.c`, compiled the same way for both.
+
+### 7. A sum of floats in a `par for` depends on the number of cores
+
+**Status:** fixed in 0.4. Blocks of 4,096 rows are added up on their own and then joined in order, natively and in WebAssembly. A plain `for` adds row by row, so it can still differ from a `par for` in the last digits.
+
+**Tried:** `par for p in P { total += p.x }` over 300,000 rows.
+
+**Happened:** five different answers with 1, 2, 3, 4 and 8 threads, from 1143872.39999835 to 1143872.400000148. Each thread adds up its own share, and the shares depend on the number of threads. Whole numbers are not affected.
+
+**Expected:** one answer. The language refuses other parallel loops because "the answer would depend on timing".
+
+### 8. `rand()` goes on after a `reject`
+
+**Status:** fixed in 0.4. The numbers go on after a `reject`, on purpose: in `while not placed { attempt { ... } }` another try would otherwise meet the same bad luck for ever. The guide says so now. For a guess about the future, `let here = seed()` notes where the numbers are, and `seed(here)` goes back there.
+
+**Tried:** guessing a few turns of a game ahead inside `attempt`, with `rand()` in the rules, and then `reject`.
+
+**Happened:** rows and variables come back, but the random numbers don't: `seed(5)`, a rejected attempt that calls `rand()`, then `rand()` gives another number than without the attempt. The two players' games drift apart. I kept my own generator in a row instead.
+
+**Expected:** "all of the block happens, or none of it", as the guide says, or a line in the guide about the exception.
+
+## Messages that lead nowhere
+
+### 9. The advice for `+=` on a small number column goes in a circle
+
+**Status:** fixed in 0.4. When the place is a whole number and the rest isn't, the advice is to write it out: `n = int(float(n) * ...)`.
+
+**Tried:** `b.x += rand()`, where `x` is an `f32`.
+
+**Happened:** "numbers never convert silently: write `float(...)`". So I wrote `b.x += float(rand())`, and got the same message again. It is the same for `t.n += len(xs)` with an `i32`, and for `n *= 0.5` with an `int`.
+
+**Expected:** "write `f32(...)`".
+
+### 10. A plain number is blamed for a missing conversion
+
+**Status:** fixed in 0.4.
+
+**Tried:** `b.x = rand() * 0.5`, where `x` is an `f32`.
+
+**Happened:** "I can't use `*` between `float` and `f32`", though the line has no `f32` in it. The 0.5 had quietly become one, because of the column on the left.
+
+**Expected:** "expected `f32`, found `float`", with the advice to write `f32(...)`.
+
+### 11. No advice when a struct meets the wrong kind of number
+
+**Status:** fixed in 0.4, for `min` and `max` as well.
+
+**Tried:** `V(1, 0) * rand()`, where `V` is made of `f32` fields, and `V(1, 2) * n` with a whole number `n`.
+
+**Happened:** "I can't use `*` between `V` and `float`", and nothing else. It looks as if a struct could not be scaled at all.
+
+**Expected:** the advice that two plain numbers get: "write `f32(...)`".
+
+### 12. `argmin` doesn't say how it wants to be asked
+
+**Status:** fixed in 0.4, and the guide says it too.
+
+**Tried:** `argmin(s for s in Scrap by distance(s))`, and then `argmin(s for s in Scrap)`.
+
+**Happened:** "expected `,` or `)` here, found `by`", and "`argmin` needs a number to compare".
+
+**Expected:** a hint that the thing to compare goes in front, `argmin(distance(s) for s in Scrap)`, and that the answer is still the row.
+
+### 13. Habits from other languages get puzzling answers
+
+**Status:** fixed in 0.4, together with `n--`, `#` and `null`. Words such as `def`, `class` and `switch` still get "expected a new line before ...".
+
+**Tried:** `a && b`, `a || b`, `elif`, `n++` and `/* a note */`.
+
+**Happened:** `&&` says "there are no references in Verdigris". The others say that a value or a new line was expected.
+
+**Expected:** how it is written here, as `!a` already does: "use `not` to negate".
+
+### 14. Only the first mistake in a function is shown
+
+**Status:** fixed in 0.4. After a mistake the compiler goes on with the next statement. A name that the broken statement would have made is unknown from there on, and lines that only use it stay out of the list.
+
+**Tried:** a program with three unrelated mistakes, one after the other.
+
+**Happened:** one message per run. The top level of a program counts as one function, so a small program shows its mistakes one at a time.
+
+**Expected:** all three, at least when a later line doesn't use what an earlier one failed to make.
+
+## Things I wanted to write
+
+### 15. `first` doesn't work on a table
+
+**Status:** fixed in 0.4. `last` still only works on lists.
+
+**Tried:** a table with a single row for the state of a game, and `first(Game)!` to get at it. Then `first(folder.files)` on a list of back-links.
+
+**Happened:** "`first` doesn't work on `the table Game`". `len(Game)` and `count(Game)` do. Every program I wrote ended up with a made-up `id: int key` so that `Game[0]!` works.
+
+**Expected:** the first row, or `none`.
+
+### 16. `doomed` refuses a link that can be empty
+
+**Status:** fixed in 0.4.
+
+**Tried:** `count(b for b in Bead where doomed(b.ahead))`, to see how many beads just lost the one ahead.
+
+**Happened:** "`doomed` needs a row". I had to write `where if let a = b.ahead { doomed(a) } else { false }`.
+
+**Expected:** an empty link is not doomed, so the answer is `false`.
+
+### 17. A `match` can't stand on one line
+
+**Status:** fixed in 0.4.
+
+**Tried:** `match n { 1 => "one", 2 => "two", _ => "many" }`
+
+**Happened:** "start each `match` arm on a new line". The commas are accepted and then not enough.
+
+**Expected:** a comma separates arms as well as a new line does.
+
+### 18. `sin` and its relatives refuse an `f32`
+
+**Status:** fixed in 0.4, for `cos`, `tan`, `exp`, `ln`, `pow` and `atan2` as well.
+
+**Tried:** `b.x = sin(b.angle) * 2.0`, with `f32` columns.
+
+**Happened:** "`sin` needs a `float`, but this is `f32`", and it takes two conversions: `f32(sin(float(b.angle)) * 2.0)`. `sqrt`, `floor`, `ceil`, `round`, `abs`, `min`, `max` and `clamp` take an `f32` as it is.
+
+**Expected:** an `f32` in, an `f32` out.
+
+### 19. A rejected `attempt` can't give an answer
+
+**Status:** open. It would add to the language, so this is only a proposal.
+
+**Tried:** asking "what would happen if": play a move inside `attempt`, look at the result, take the move back.
+
+**Happened:** `reject` takes back the variables too, so the answer has to come out through which branch ran. Even a yes or no takes two blocks, one inside the other:
+
+```
+fn survives(s: Swallow, turn: float) -> bool {
+  var safe = false
+  attempt {
+    attempt {
+      fly(s, turn)
+      if not doomed(s) { reject }    // yes: take it back, and say so
+    } else { safe = true }
+    if not safe { reject }           // no: take that back as well
+  }
+  return safe
+}
+```
+
+A number, such as how good a move is, can't come out at all. Looking ahead is what `attempt` is best at in a game, and there the answer is the whole point.
+
+**Expected:** a way to take everything back except one value, for example `let safe = attempt { fly(s, turn); reject not doomed(s) }`.
+
+**Seen again with note 26 fixed:** the game for two compiles in 0.4, but this search still doesn't, because it also draws each future it tries. A block may draw only if it always ends in `reject`, and to get its answer out this one has to be able to succeed. A form that always takes everything back and hands out one value would fall under the rule of note 26 as it stands, so the search could draw as well. Until then it can look ahead twice: once to draw, and once for the answer.
+
+**Proposal:** `reject` may carry a value, and then the `attempt` is an expression with that value.
+
+```
+let safe = attempt { fly(s, turn); reject not doomed(s) }
+
+fn worth(m: Move) -> int = attempt {
+  play(m)
+  if lost() { reject -1000 }
+  reject count(s for s in Stone where s.mine)
+}
+```
+
+1. Every way through such a block has to end in a `reject` with a value, and all these values need the same type. So it is a look ahead that never succeeds. It needs no `else`, and it may draw.
+2. The value is worked out before anything is taken back, and then it is copied out. Numbers, texts, lists, structs and enums can come out.
+3. A link can come out only if the block adds no rows to that table. Otherwise the row might be one that is about to vanish. The compiler knows which tables a block adds rows to, also through the functions it calls.
+4. A `reject` with a value in an `attempt` that nobody asks for a value is refused, and so is one without a value where one is needed.
+
+### 20. `where` can't open something that may be `none`
+
+**Status:** open. It would add to the language, so this is only a proposal.
+
+**Tried:** `for j in Joint where let a = j.ahead and a.n > 3 { ... }`
+
+**Happened:** "expected a value here, found `let`". `if` and `while` allow it.
+
+**Expected:** the same conditions as in an `if`.
+
+**Proposal:** after `where`, allow what `if` allows: conditions joined by `and`, where each is a question or a `let name = something that may be none`. The name is known in `order by`, in the body, and in what a list or a sum collects.
+
+```
+for j in Joint where let a = j.ahead and a.n > 3 order by a.n { print(a.n) }
+let owners = [o.name for p in Pet where let o = p.owner]
+```
+
+Today `let` after `where` is always an error, so no program would change its meaning. `for x in xs where C { B }` means the same as `for x in xs { if C { B } }`, and the checker already knows everything about the second form, also inside a `par for`. As in an `if`, `let` would not be allowed under `or` and `not`.
+
+### 21. What a deletion takes along can't be seen before the `commit`
+
+**Status:** open. It would add to the language, so this is only a proposal. One step can be asked today: `doomed(arm.body)`.
+
+**Tried:** `delete body`, and then `doomed(arm)` for a row that needs that body.
+
+**Happened:** `false`. The arm only goes at the `commit`. Inside an `attempt` there is no `commit`, so a guess about the future still has arms without a body.
+
+**Expected:** a way to ask, or a way to mark everything that will go.
+
+**Proposal:** `doomed()` without a row. It works out everything the next `commit` would remove, marks it, and gives the number of marked rows. From then on `doomed(arm)` is true.
+
+```
+attempt {
+  delete body
+  let n = doomed()
+  // look only at what is left
+  reject
+}
+```
+
+A `commit` starts with this work anyway, so only its first step has to become a function of its own. No row moves and none is removed, so it can be allowed inside an `attempt`, where `reject` takes the marks back, and inside loops over tables. In a `par for` it has to be refused.
+
+`doomed(arm)` should not find out by itself. It would have to search all tables again after each `delete`, and a loop that asks and deletes would pay for a `commit` in every round.
+
+### 22. Counting in steps
+
+**Status:** open. It would add to the language, so this is only a proposal. Both can be done today: `for i in 0..10 where i % 2 == 0`, and `for i in 1..=5 order by i desc` for 5, 4, 3, 2, 1.
+
+**Tried:** `for i in 0..10 step 2`, and counting down from 5 to 1.
+
+**Happened:** "expected `{` here, found `step`". `5..1` is empty, without a word.
+
+**Expected:** some way to do both, or a hint to use `while`.
+
+**Proposal**, in three parts that don't need each other:
+
+1. **Counting down needs no new word**, only a faster way to do it. `order by i desc` collects the numbers in a list and sorts them: 298 ms for three million rounds, where a `while` takes 20. If a loop over a range is ordered by its own variable and by nothing else, the compiler can simply count down.
+2. **Steps:** `for i in 3..100 by 7`. `by` is a word of the language already, and right after a range it is always an error today, so no program would change its meaning. A step has to be at least 1: a smaller constant is refused, and a smaller number that comes up while the program runs stops it. `order by i desc` gives the same numbers backwards. If the compiler counts the rounds and works out `i` from that, nothing can overflow at the end of the range, and `par for` works as it does now.
+3. **A range of two constants that is always empty**, like `5..1`, is surely a mistake. Refuse it, and say "to count down, write `for i in 1..=5 order by i desc`". The same advice helps after `step`, `downto`, `reversed` and `range(5, 0, -1)`, which people will bring from other languages.
+
+### 23. `break` is refused in a loop inside a `par for`
+
+**Status:** fixed in 0.4.
+
+**Tried:** `par for p in P { for i in 0..10 { if i > p.x { break }; p.n += 1 } }`
+
+**Happened:** "`break` can't be used in a `par for`: other workers would already be past that point". This `break` only leaves the small loop, and no other worker is in there.
+
+**Expected:** it compiles.
+
+## Speed
+
+### 24. A busy loop at the top level runs 2.4 to 3.8 times slower than it could as WebAssembly
+
+**Status:** fixed in 0.4, for browsers as well. In WebAssembly, a loop in code that runs once is now a function of its own, which is called for 1 round, then for 2, 4, 8 and so on, so the fast code gets its chance early. In Chromium `nbody` went from 2,240 to 524 ms, `particles` from 1,626 to 498 and `sieve` from 1,718 to 961; in Node the gain is as large. `tests/cost.mjs` compares such a loop with the same loop in a function.
+
+**Tried:** the benchmarks with `vg run --wasm`, which is also what happens on a computer without `gcc`.
+
+**Happened:** `nbody` takes 1,275 ms instead of 334, `particles` 1,055 instead of 291, `sieve` 995 instead of 407. Node and Chrome first compile quickly and swap in the fast code later, but only at the next call of a function. The main program is called once. The same loop inside a function ran in 308 ms instead of 1,142.
+
+**Expected:** the fast code from the start. In Node, `v8.setFlagsFromString('--no-liftoff')` before the program is compiled does that. In a browser, the compiler would have to put the body of a busy top-level loop into a function of its own. No program in `tests/*.txt` can show this, because the clock stands still there.
+
+### 25. A function that calls itself 10,000 deep stops in WebAssembly
+
+**Status:** fixed in 0.4 for `vg run --wasm`. A program with recursion now runs on a thread with a stack of 256 MB, which has room for millions of calls. Other programs start as before. In a browser the size of the stack can't be changed, so there the limit stays; the guide now says so.
+
+**Tried:** a depth-first walk along a chain of 20,000 rows.
+
+**Happened:** "too much recursion: a function kept calling itself". 8,000 deep works and 10,000 doesn't, while the native program has no trouble with 100,000. The fast code of note 24 needs less room and gets to 20,000.
+
+**Expected:** a deeper stack, or a message that says the program may be right and the walk is too deep for WebAssembly.
+
+## Met on the way to 0.4
+
+### 26. A guess about the future can't be drawn any more
+
+**Status:** fixed in 0.4. A block that always ends in `reject` may draw now. A block that may also succeed still can't, because the picture of a rejected try would stay on the screen. Printed text stays held back in both, so a block that only looks ahead prints nothing.
+
+**Tried:** what a game for two does to hide a slow line. Each frame starts from the state both sides agree on, plays ahead with the moves that are still on their way, draws the result, and takes everything back:
+
+```
+attempt { for i in 0..12 { step() }; show(); reject }
+```
+
+**Happened:** 0.3 draws it. The first draft of 0.4 said "`show` draws, so it can't run inside `attempt`" and "draw it after the block". But after the block the guess is gone, and nothing can be handed out of a rejected `attempt` (note 19). A search that draws every future it tries has the same trouble.
+
+**Expected:** drawing stays possible in a block that can only end in `reject`. Such a block is a look ahead, so there is no "all or nothing" to break, and the guide can say that a picture stays. Otherwise note 19 has to come first, with an answer that can hold a list of what to draw.
+
+### 27. A text over several lines only says that a quote is missing
+
+**Status:** fixed in 0.4. The message now says how to write it.
+
+**Tried:** the holes of a music box as a small picture, eight lines between one pair of quotes:
+
+```
+const strip = "
+o...o...
+..o...o.
+"
+```
+
+**Happened:** "this text is missing its closing quote", although the quote is there, eight lines further down. Nothing said that a text has to end on the line where it starts.
+
+**Expected:** the message says so, and shows `\n`. For a picture like this one, a list of texts reads better than one long text, and a list may run over several lines.

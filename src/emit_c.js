@@ -2,6 +2,11 @@
 const CT = { i32: 'i32', i64: 'i64', f64: 'f64', f32: 'f32', r: 'u32', p: 'P' }, WT = { ...CT, u8: 'u8' }, SZ = { u8: 1, i32: 4, f32: 4, r: 4, i64: 8, f64: 8, p: 8 };
 const BIN = { add: '+', sub: '-', mul: '*', div: '/', and: '&', or: '|', xor: '^', eq: '==', ne: '!=', lt: '<', le: '<=', gt: '>', ge: '>=' };
 
+// How gcc turns the C into a program, fast or with every memory detector on. `-ffp-contract=off` keeps a * b + c in two steps, each with its own rounding,
+// as WebAssembly does it. Left to itself, gcc fuses them on computers that can, and then the same program gives other numbers there.
+export const gccOptions = paranoid => [...(paranoid ? ['-O1', '-g', '-DVG_ASAN', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-fno-sanitize=alignment'] : ['-O3', '-march=native', '-fopenmp']),
+  '-w', '-fwrapv', '-fno-math-errno', '-ffp-contract=off', '-fstack-clash-protection'];
+
 const stT = S => S.cols.length > 1 ? 'T$' + S.name : WT[S.cols[0].w];
 export function emitC(prog, { runtime = 'rt.c', files = ['main.vg'], asan = false } = {}) {
   const out = [], sigs = new Map(), w = s => out.push(s);
@@ -14,14 +19,7 @@ export function emitC(prog, { runtime = 'rt.c', files = ['main.vg'], asan = fals
 #define COL(n) l_##n
 #endif
 static inline i64 vg_add(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__builtin_add_overflow(a, b, &r))) rt_trap(T_OVERFLOW, line, 0, 0); return r; }
-static inline i64 vg_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__builtin_sub_overflow(a, b, &r))) rt_trap(T_OVERFLOW, line, 0, 0); return r; }
-#define m_sin sin
-#define m_cos cos
-#define m_tan tan
-#define m_exp exp
-#define m_log log
-#define m_pow pow
-#define m_atan2 atan2`);
+static inline i64 vg_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__builtin_sub_overflow(a, b, &r))) rt_trap(T_OVERFLOW, line, 0, 0); return r; }`);
   for (const S of prog.stores) { if (S.cols.length > 1) w(`typedef struct { ${S.cols.map(c => `${WT[c.w]} c${c.id};`).join(' ')} } T$${S.name}; // ${S.cols.map(c => c.name).join(', ')}`); w(`static ${stT(S)} *${S.name};`); }
   for (const g of prog.globals) w(`static ${CT[g.t]} ${g.id};`);
   prog.texts.forEach((t, i) => { const b = new TextEncoder().encode(t); w(`static const struct { i32 rc, n; char b[${b.length + 1}]; } tx${i} = { -1, ${b.length}, "${[...b].map(x => x === 34 || x === 92 || x === 63 ? '\\' + String.fromCharCode(x) : x >= 32 && x < 127 ? String.fromCharCode(x) : '\\' + x.toString(8).padStart(3, '0')).join('')}" };`); });
@@ -81,13 +79,13 @@ static inline i64 vg_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__builtin
         case 'cst': return p(`${at(s.c, ix(s.i))} = ${x(s.e)};`);
         case 'call': { const c = `${s.f}(${s.args.map(x).join(', ')})`, g = fm.get(s.f); if (!s.rets.length) return p(c + ';'); if (s.rets.length === 1) return p(`l${s.rets[0]} = ${c};`); return p(`{ ${ret(g)} t = ${c}; ${s.rets.map((r, i) => `l${r} = t.v${i};`).join(' ')} }`); }
         case 'if': { p(`if (${x(s.c)}) {`); const i = ind; ind += '  '; stmts(s.a); ind = i; if (s.b.length) { p('} else {'); ind += '  '; stmts(s.b); ind = i; } return p('}'); }
-        case 'blk': stmts(s.body); if (used.has(s.lb)) p(`B${s.lb}:;`); return;
+        case 'blk': if (s.turn) { p('#pragma omp ordered'); p('{'); } stmts(s.body); if (s.turn) p('}'); if (used.has(s.lb)) p(`B${s.lb}:;`); return;
         case 'loop': { if (!used.has(s.lb)) return stmts(s.body); isTop.add(s.lb); p(`B${s.lb}:;`); return stmts(s.body); }
         case 'br': return p(`goto B${s.lb};`);
         case 'brif': return p(`if (${x(s.c)}) goto B${s.lb};`);
         case 'for': {
           const v = `ix${s.id}`, step = s.step || 1;
-          if (s.par) { const red = new Set(s.red.map(r => r.id)), pr = [...setsIn(s.body, new Set([s.id]))].filter(i => !red.has(i)); p(`#pragma omp parallel for schedule(static) if (${x(s.hi)} > 8192)${pr.length ? ` private(${pr.map(i => 'l' + i).join(',')})` : ''}${s.red.map(r => ` reduction(+:l${r.id})`).join('')}`); }
+          if (s.par) { const red = new Set([...s.red.map(r => r.id), ...(s.turns || [])]), pr = [...setsIn(s.body, new Set([s.id]))].filter(i => !red.has(i)); p(`#pragma omp parallel for ${s.turns ? 'schedule(static, 1) ordered' : 'schedule(static)'} if (${x(s.hi)} > ${s.turns ? 2 : 8192})${pr.length ? ` private(${pr.map(i => 'l' + i).join(',')})` : ''}${s.red.map(r => ` reduction(+:l${r.id})`).join('')}`); }
           else if (s.indep) p('#pragma GCC ivdep');
           p(`for (i64 ${v} = ${x(s.lo)}; ${v} < ${s.hi.t === 'i64' ? x(s.hi) : '(i64)' + x(s.hi)}; ${step === 1 ? v + '++' : `${v} += ${step}`}) {`); const i = ind; ind += '  ';
           if (s.t === 'r') alias.set(s.id, v); else p(`l${s.id} = (${CT[s.t]})${v};`); const uses = s.t === 'i32'; if (uses) alias.set(s.id, v);

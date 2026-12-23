@@ -22,20 +22,20 @@ const HK = 0xD6E8FEB86659FD93n, HS = 0x9E3779B97F4A7C15n, s64 = v => BigInt.asIn
 export class Lower {
   constructor(ck, files, opt) {
     this.ck = ck; this.ty = ck.ty; this.files = files; this.ptr = opt.ptr; this.checked = !!opt.checked; this.leaks = !!opt.leaks; this.sweeps = opt.sweeps ?? 16; this.undos = [];
-    this.funcs = new Map(); this.todo = []; this.texts = new Map(); this.globals = new Map(); this.cols = []; this.listIds = new Map(); this.rootKinds = new Map(); this.imports = new Set();
+    this.funcs = new Map(); this.todo = []; this.texts = new Map(); this.globals = new Map(); this.cols = []; this.listIds = new Map(); this.rootKinds = new Map();
     this.lb = 0; this.vmap = new Map();
   }
   run() {
     const ck = this.ck; this.mortal = ck.mortal;
-    this.plan = planLayout(ck, [ck.main, ck.frame].filter(Boolean)); this.stores = []; this.tables = ck.tables.map(t => this.table(t)); this.tmap = new Map(this.tables.map(t => [t.d, t]));
+    this.plan = planLayout(ck, [ck.main, ck.frame, ...ck.exports].filter(Boolean)); this.stores = []; this.tables = ck.tables.map(t => this.table(t)); this.tmap = new Map(this.tables.map(t => [t.d, t]));
     if (this.mortal.size) this.global('vg_dead', 'i32');
-    this.main = this.need(ck.main); this.frame = ck.frame ? this.need(ck.frame) : null;
+    this.main = this.need(ck.main); this.frame = ck.frame ? this.need(ck.frame) : null; const js = ck.exports.length ? this.border(ck.exports) : null;
     while (this.todo.length) this.todo.shift()();
     for (const t of this.tables) if (t.usedNew || t.used) this.tableFns(t);
     while (this.todo.length) this.todo.shift()();
     if (this.usesCommit) { this.genCommit(); while (this.todo.length) this.todo.shift()(); }
     if (this.leaks) { this.genFini(); while (this.todo.length) this.todo.shift()(); }
-    return { funcs: [...this.funcs.values()], globals: [...this.globals.values()], cols: this.cols, stores: this.stores, texts: [...this.texts.keys()], main: this.main, frame: this.frame, tables: this.tables };
+    return { funcs: [...this.funcs.values()], globals: [...this.globals.values()], cols: this.cols, stores: this.stores, texts: [...this.texts.keys()], main: this.main, frame: this.frame, tables: this.tables, js };
   }
   line(pos) { if (pos === undefined) return 0; const i = fileAt(this.files, pos), f = this.files[i]; return i << 24 | lineCol(f.text, pos - f.base).line; } // the top byte says which file
   global(id, t, init = 0) { if (!this.globals.has(id)) this.globals.set(id, { id, t, init }); return G(t, id); }
@@ -159,6 +159,43 @@ export class Lower {
       }, 'i32'); this.st('i32', p, 0, j);
     });
     throw new Error(kind);
+  }
+
+  // ---- the border to JavaScript: a door for every function it may call, and one for every field of the rows it can hold.
+  // Machine values go through; glue.js turns them into JavaScript values with the help of `types`. A `done` door frees a result after it was copied.
+  border(insts) {
+    const types = [], ids = new Map(), rows = [], rid = new Map(), doors = [], raw = l => l.kind === 'link' ? -1 : l.mt === 'i64' ? 0n : 0, mts = t => this.ty.leaves(t).map(l => l.mt);
+    const done = (name, t) => this.heap(t) ? this.func(name + '$done', mts(t), [], ls => this.drop(t, ls)) : null;
+    const type = t => {
+      if (ids.has(t)) return ids.get(t); const i = types.length, lv = this.ty.leaves(t); ids.set(t, i); types.push(null);
+      types[i] = t.k === 'link' ? ['row', table(t)] : t.k === 'opt' ? ['opt', type(t.of), lv.map(raw)] : t.k === 'list' ? (y => ['list', type(t.of), y.stride, y.off, y.lv.map(l => l.w)])(this.layout(t.of))
+        : t.k === 'struct' ? ['struct', t.d.name, t.d.fields.map((f, j) => [f.name, type(f.t), t.off[j], this.ty.leaves(f.t).length])]
+        : t.k === 'enum' ? ['enum', t.d.name, t.d.variants.map((v, k) => [v.name, v.fields.map((f, j) => [f.name, type(f.t), t.slots[k][j]])]), lv.map(raw)] : [t.k];
+      return i;
+    };
+    const table = link => {
+      const d = link.table; if (rid.has(d)) return rid.get(d); const T = this.tmap.get(d), i = rows.length, open = !!d.ast.pub, x = { name: d.name, kind: T.mortal ? this.rootKind(this.ty.leaves(link)[0]) : 0, fields: [], hidden: open ? [] : d.fields.map(f => f.name) };
+      this.usesTable(T); rid.set(d, i); rows.push(x); if (open) for (const f of d.fields) {
+        const name = `js.${d.sym}.${f.name}`; if (!f.back) { x.fields.push([f.name, this.func(name, ['r'], mts(f.t), ([r]) => this.ret(T.f.get(f).map(c => this.tmp(CO(c, r))))), type(f.t), null]); continue; }
+        const R = this.tmap.get(f.link.owner), el = this.ty.link(R.d), all = this.ty.list(el), next = R.lk.get(f).next; this.usesTable(R);
+        x.fields.push([f.name, this.func(name, ['r'], ['p'], ([r]) => {
+          const p = this.loc('p'), x = this.loc('r'); this.set(p, NULL); this.set(x, CO(T.f.get(f).head, r)); this.blk(end => this.loop(top => {
+            this.brif(cmp('eq', x, NIL), end); const n = this.tmp(LEN(p)); this.iff({ k: 'full', t: 'i32', p, n }, () => this.set(p, this.call('rt_list_grow', 'p', [p, J(this.layout(el).stride), B('add', 'i64', B('mul', 'i64', this.ext(n), J(2)), J(1))])));
+            this.storeAt(el, this.tmp(this.elem(p, n, el)), [x]); this.st('i32', p, 0, B('add', 'i32', n, I(1))); this.set(x, CO(next, x)); this.br(top);
+          })); this.ret([p]);
+        }), type(all), done(name, all)]);
+      }
+      return i;
+    };
+    for (const i of insts) {
+      const f = this.need(i), name = `js$${i.name}`, some = i.ret.k !== 'unit' && i.ret.k !== 'never';
+      this.func(name, i.params.flatMap(p => mts(p.t)), some ? mts(i.ret) : [], a => {
+        const rets = some ? mts(i.ret).map(t => this.loc(t)) : []; this.emit({ s: 'call', f, args: a, rets: rets.map(r => r.id) }); let k = 0;
+        for (const p of i.params) { const n = mts(p.t).length; if (this.heap(p.t) && !this.passOwned(i, p.t)) this.drop(p.t, a.slice(k, k + n)); k += n; } if (some) this.ret(rets); // what JavaScript passed belongs to nobody any more
+      });
+      doors.push({ name: i.name, door: name, params: i.params.map(p => [p.name, type(p.t)]), ret: some ? type(i.ret) : null, done: some ? done(name, i.ret) : null, commits: !!i.commits });
+    }
+    return { types, rows, doors, exports: [...doors.flatMap(d => [d.door, d.done]), ...rows.flatMap(t => t.fields.flatMap(f => [f[1], f[3]]))].filter(Boolean) };
   }
 
   // ---- functions
@@ -377,7 +414,7 @@ export class Lower {
     const cols = new Set([...[...eff.writes.keys()].flatMap(f => this.tmap.get(f.owner).f.get(f)), ...dels.map(T => T.dead)]);
     for (const R of this.tables) for (const f of R.d.fields) if (f.chain && (news.includes(R) || eff.writes.has(f))) { const T = this.tmap.get(f.chain.owner), a = T.f.get(f.chain), b = R.lk.get(f.chain); for (const c of [a.head, a.tail, a.cnt, b.next, b.prev]) cols.add(c); }
     const tabs = new Set([...news, ...[...cols].map(c => c.table)]); for (const T of tabs) this.usesTable(T);
-    this.push(); const outer = nested && tabs.size ? this.tmp(this.now()) : null, last = tabs.size ? this.global('vg_attempts', 'i64') : null; if (last) { this.gset(last, B('add', 'i64', last, J(1))); this.gset(this.now(), last); }
+    this.push(); const printed = eff.prints ? this.tmp(this.call('rt_hold', 'i64', [])) : null, outer = nested && tabs.size ? this.tmp(this.now()) : null, last = tabs.size ? this.global('vg_attempts', 'i64') : null; if (last) { this.gset(last, B('add', 'i64', last, J(1))); this.gset(this.now(), last); }
     const at = [...tabs].map(T => { const was = nested ? this.tmp(this.since(T)) : null, n = this.tmp(T.n); this.gset(this.since(T), n); return { T, was, n }; }), n0 = new Map(at.map(x => [x.T, x.n]));
     const logs = [...cols].map(c => { const u = this.undoOf(c); this.iff(cmp('ge', this.blockOf(u, c.table.n), LEN(u.stamp)), () => this.callv(this.roomFn(c), [])); return { c, u, m: nested ? this.tmp(LEN(u.log)) : I(0) }; });
     const nd = dels.map(T => [T, this.tmp(T.nd)]), dead = dels.length ? this.tmp(G('i32', 'vg_dead')) : null;
@@ -388,7 +425,7 @@ export class Lower {
         this.rejects = [...(this.rejects || []), { lb: rej, depth: this.frames.length }]; this.trail = true; this.block(s.a); this.trail = nested; this.rejects.pop();
         if (!this.dead) {
           leave(); for (const { c, u, m } of logs) this.iff(cmp('gt', LEN(u.log), m), () => { if (nested) this.callv(this.mergeFn(c), [m, outer]); else if (u.heap) this.callv(this.doneFn(c), []); else this.st('i32', u.log, 0, I(0)); });
-          for (const x of vs) if (x.l) this.drop(x.v.t, x.l); this.br(done);
+          for (const x of vs) if (x.l) this.drop(x.v.t, x.l); if (printed) this.callv('rt_unhold', [J(-1)]); this.br(done);
         }
       });
       for (const T of news) {
@@ -396,7 +433,7 @@ export class Lower {
         for (const c of T.cols) if (c.kind === 'text' || c.kind === 'list') { const r = this.loc('r'), x = this.into(() => this.dropLeaf(c.leaf, this.tmp(CO(c, r)))); this.emit({ s: 'for', id: r.id, t: 'r', lo, hi: n, body: x.r }); } this.gset(T.n, lo);
       }
       for (const { c, u, m } of logs) this.iff(cmp('gt', LEN(u.log), m), () => this.callv(this.backFn(c), [m]));
-      leave(); for (const [T, n] of nd) this.gset(T.nd, n); if (dead) this.gset(G('i32', 'vg_dead'), dead);
+      if (printed) this.callv('rt_unhold', [printed]); leave(); for (const [T, n] of nd) this.gset(T.nd, n); if (dead) this.gset(G('i32', 'vg_dead'), dead);
       for (const x of vs) {
         if (x.l) { this.drop(x.v.t, x.m.l); x.m.l.forEach((e, i) => this.set(e, x.l[i])); }
         else { const p = x.m.l[0], el = x.v.t.of; this.iff(cmp('gt', LEN(p), x.len), () => { if (this.heap(el)) { const i = this.loc('i32'), y = this.into(() => this.drop(el, this.loadAt(el, this.tmp(this.elem(p, i, el))))); this.emit({ s: 'for', id: i.id, t: 'i32', lo: x.len, hi: this.tmp(LEN(p)), body: y.r }); } this.st('i32', p, 0, x.len); }); }
@@ -435,7 +472,17 @@ export class Lower {
       const T = this.tmap.get(g.table); this.usesTable(T); const n = this.loc('i32'); this.set(n, T.n); const par = s?.par, red = [], pd = new Map(), save = this.parDel;
       if (par) { for (const v of s.red) { const m = this.vmap.get(v); red.push({ id: m.l[0].id, op: '+' }); } for (const t of eff.dels.keys()) { const l = this.loc('i32'); this.set(l, I(0)); red.push({ id: l.id, op: '+' }); pd.set(this.tmap.get(t), l); } this.parDel = pd; }
       const trail = this.trail; if (trail && s && (par || (s.indep && !g.where && this.busy(s.b)))) { for (const f of eff.writes.keys()) for (const c of this.tmap.get(f.owner).f.get(f)) this.callv(this.saveAll(c), []); for (const t of eff.dels.keys()) this.callv(this.saveAll(this.tmap.get(t).dead), []); this.trail = false; }
-      this.forN(n, r => { this.vmap.set(g.v, { l: [r], own: false }); this.weakFlag(g.v); run(body); }, 'r', { indep: !!s?.indep && !this.trail, par, red }); this.parDel = save; this.trail = trail;
+      const each = r => { this.vmap.set(g.v, { l: [r], own: false }); this.weakFlag(g.v); run(body); }, sums = par ? s.red.filter(v => isFloat(v.t)).map(v => [v, this.vmap.get(v)]) : [];
+      if (sums.length) { // a sum of floats depends on the order: add up blocks of 4096 rows, and then the blocks from first to last, whoever computed them
+        const last = B('ne', 'i32', B('and', 'i32', n, I(4095)), I(0)), ids = new Set(sums.map(([, m]) => m.l[0].id));
+        this.forN(this.tmp(B('add', 'i32', B('shr', 'i32', n, I(12)), last)), b => {
+          const lo = this.tmp(B('shl', 'i32', b, I(12))), k = this.tmp(B('sub', 'i32', n, lo)), hi = this.tmp(B('add', 'i32', lo, { k: 'sel', t: 'i32', c: cmp('lt', k, I(4096)), a: k, b: I(4096) }));
+          const parts = sums.map(([v, m]) => { const t = m.l[0].t, l = this.loc(t); this.set(l, C(t, 0)); this.vmap.set(v, { ...m, l: [l] }); return l; });
+          const r = this.loc('r'), x = this.into(() => each(r)); this.emit({ s: 'for', id: r.id, t: 'r', lo, hi, body: x.r });
+          const y = this.into(() => sums.forEach(([v, m], i) => { this.set(m.l[0], B('add', m.l[0].t, m.l[0], parts[i])); this.vmap.set(v, m); })); this.emit({ s: 'blk', lb: ++this.lb, body: y.r, turn: true });
+        }, 'i32', { par, red: red.filter(r => !ids.has(r.id)), turns: [...ids] });
+      } else this.forN(n, each, 'r', { indep: !!s?.indep && !this.trail, par, red });
+      this.parDel = save; this.trail = trail;
       for (const [T2, l] of pd) { const d = G('i32', 'vg_dead'); this.gset(T2.nd, B('add', 'i32', T2.nd, l)); this.gset(d, B('add', 'i32', d, l)); }
       return;
     }
@@ -781,8 +828,8 @@ export class Lower {
       case 'min': case 'max': { const x = this.atom(a[0]), y = this.atom(a[1]); return one({ k: 'sel', t: mt, c: cmp(f === 'min' ? 'lt' : 'gt', x, y), a: x, b: y }); }
       case 'clamp': { const x = this.atom(a[0]), lo = this.atom(a[1]), hi = this.atom(a[2]), m = this.tmp({ k: 'sel', t: mt, c: cmp('lt', x, lo), a: lo, b: x }); return one({ k: 'sel', t: mt, c: cmp('gt', m, hi), a: hi, b: m }); }
       case 'dot': return one(vs[0].l.map((x, i) => B('mul', mt, x, vs[1].l[i])).reduce((x, y) => B('add', mt, x, y)));
-      case 'sin': case 'cos': case 'tan': case 'exp': case 'ln': case 'pow': case 'atan2': { const n = 'm_' + (f === 'ln' ? 'log' : f); this.imports.add(n); return { l: [this.call(n, 'f64', a)] }; }
-      case 'rand': return { l: [this.call('rt_rand', 'f64', [])] }; case 'rand_int': return { l: [this.call('rt_rand_int', 'i64', [a[0], ln])] }; case 'seed': this.callv('rt_seed', a); return { l: [] };
+      case 'sin': case 'cos': case 'tan': case 'exp': case 'ln': case 'pow': case 'atan2': return { l: [this.call('rt_' + f, 'f64', a)] };
+      case 'rand': return { l: [this.call('rt_rand', 'f64', [])] }; case 'rand_int': return { l: [this.call('rt_rand_int', 'i64', [a[0], ln])] }; case 'seed': this.callv('rt_seed', a); return { l: [] }; case 'seed_now': return { l: [this.call('rt_seed_now', 'i64', [])] };
       case 'clock': return { l: [this.call('rt_clock', 'f64', [])] }; case 'input': return txt('rt_input'); case 'args': return txt('rt_args');
       case 'read_file': { const r = this.call('rt_file_read', 'p', a); return { l: [this.call('rt_ok', 'i32', []), r], own: true }; }
       case 'write_file': case 'append_file': return { l: [this.call('rt_file_write', 'i32', [...a, I(f === 'append_file' ? 1 : 0)])] };
@@ -960,4 +1007,4 @@ export class Lower {
   }
   genFini() { this.func('vg_fini', [], [], () => { for (const T of this.tables) if (T.used) { for (const c of T.cols) if (!c.hid && (c.kind === 'text' || c.kind === 'list')) this.forN(this.tmp(T.n), r => this.dropLeaf(c.leaf, this.tmp(CO(c, r)))); if (T.h) this.iff(T.hc, () => this.callv('rt_free', [T.h, B('mul', 'i64', this.ext(T.hc), J(8))])); } for (const { undo: u } of this.undos) { this.iff(LEN(u.log), () => this.emit({ s: 'unreachable' })); this.callv('rt_list_free', [u.log, J(u.size)]); this.callv('rt_list_free', [u.stamp, J(8)]); } }); }
 }
-export function lower(ck, src, opt) { const l = new Lower(ck, src, opt), p = l.run(); p.imports = l.imports; return p; }
+export function lower(ck, src, opt) { return new Lower(ck, src, opt).run(); }

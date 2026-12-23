@@ -70,12 +70,12 @@ export function makeLinks(seed) {
     if (body.includes('commit') || body.some(b => /^f\d+\(/.test(b) && fns[+/^f(\d+)/.exec(b)[1]].commits)) { fns[+name.slice(1)] = { commits: true }; } else { fns[+name.slice(1)] = {}; scopes[scopes.length - 1].forEach((v, i) => { v.weak = before[i]; }); }
     fns[+name.slice(1)].text = `fn ${name}(${ps.map(p => `${p.name}: ${tn(p)}`).join(', ')}) {\n${ind(body)}\n}\n`; return `${name}(${as.join(', ')})`;
   };
-  const attempt = depth => {
+  const attempt = depth => { const said = out.length;
     const snap = T.map(t => ({ rows: [...t.rows], next: t.next, vals: t.rows.map(r => ({ ...r })) })), vals = scopes[scopes.length - 1].map(v => ({ v, val: v.val, weak: v.weak })), outer = scopes[scopes.length - 1], sc = [...outer]; scopes[scopes.length - 1] = sc;
     const body = ops(2 + R(6), depth + 1, true), rej = chance(60); scopes[scopes.length - 1] = outer; const nexts = T.map(t => t.next);
     if (rej) { T.forEach((t, i) => { t.rows = snap[i].rows; t.rows.forEach((r, j) => Object.assign(r, snap[i].vals[j])); t.next = nexts[i]; }); for (const x of vals) { x.v.val = x.val; } }
     const weak = vals.map(x => x.weak); vals.forEach((x, i) => { x.v.weak = weak[i] || x.v.weak; }); // either path may have run
-    const tag = R(1000); if (rej) out.push('rejected ' + tag); return `attempt {\n${ind(rej ? [...body, 'reject'] : body)}\n} else { print("rejected ${tag}") }`;
+    const tag = R(1000); if (rej) { out.length = said; out.push('rejected ' + tag); } return `attempt {\n${ind(rej ? [...body, 'reject'] : body)}\n} else { print("rejected ${tag}") }`;
   };
   const main = []; for (const t of T) for (let i = 0; i < 2 + R(4); i++) { const x = newRow(t); if (x) main.push(x[0]); }
   main.push(...ops(25 + R(40), 0)); commit(); main.push('commit', dump());

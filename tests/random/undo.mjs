@@ -3,7 +3,7 @@ import { dice, TooBig } from './common.mjs';
 export function makeUndo(seed, trace) {
   const { R, pick, chance } = dice(seed, 2246822519);
   const has = Object.fromEntries(['f', 'b', 'on', 't', 'xs', 'ts', 'up', 'p'].map(k => [k, chance(75)])), out = [], db = { A: [], K: [], L: [] }; let ids = 0, names = 0;
-  const S = (src, run, adds) => ({ src, run, adds }), pad = x => x.split('\n').map(l => '  ' + l).join('\n'), seq = xs => S(xs.map(x => x.src).join('\n') || 'print("-")', xs.length ? env => { for (const x of xs) { spend(1); x.run(env); } } : () => out.push('-'));
+  const S = (src, run, adds) => ({ src, run, adds }), pad = x => x.split('\n').map(l => '  ' + l).join('\n'), seq = xs => S(xs.map(x => x.src).join('\n') || 'print("-")', xs.length ? env => { for (const x of xs) { spend(1); x.run(env); } } : () => { spend(1); out.push('-'); });
   class Reject {}
   let work = 0; const spend = n => { if ((work += n) > 60000) throw new TooBig(); };
   let src = `struct P { x: int, y: i32 }\nenum Note { Quiet, Say(s: text), Many(l: [int]) }\ntable A {\n  id: int key\n  n: int\n${[has.f && 'f: float = 0.5', has.b && 'b: byte = 7', has.on && 'on: bool = false', has.t && 't: text = "t"', has.xs && 'xs: [int]', has.ts && 'ts: [text]', has.up && 'up: A?\n  kids: back A.up', has.p && 'p: P = P(1, 2)'].filter(Boolean).map(l => '  ' + l).join('\n')}\n  ls: back L.a\n}\ntable K { name: text key, v: int, who: A? }\ntable L { a: A, w: i32, note: Note, k: K? }\n`;
@@ -50,6 +50,7 @@ export function makeUndo(seed, trace) {
     if (k < 58) { const p = place('text', c); return p && S(`tag(mut ${p[0]})`, e => { let t = p[1](e) + '!'; if (Buffer.byteLength(t) > 9) t = '#'; p[2](e, t); }); }
     if (k < 60) { const p = place('list', c), v = int(c); return p && S(`grow(mut ${p[0]}, ${v[0]})`, e => { const x = v[1](e), xs = [...p[1](e), x]; if (xs.length > 3) { xs[0] = x; xs.reverse(); } p[2](e, xs); }); }
     if (k < 63 && c.tlists.length && chance(70)) { const x = pick(c.tlists), t = txt(c), q = R(12); return q < 8 ? S(`${x}.push(${t[0]})`, e => { const y = t[1](e); e[x] = [...e[x], y]; }) : q < 10 ? S(`${x}.extend(["${'x'.repeat(q)}", ${t[0]}])`, e => { const y = t[1](e); e[x] = [...e[x], 'x'.repeat(q), y]; }) : q === 10 ? S(`${x}.pop()`, e => { e[x] = e[x].slice(0, -1); }) : S(`${x} = [${t[0]}]`, e => { e[x] = [t[1](e)]; }); }
+    if (k < 63 && chance(5)) { const n = 9000 + R(30000); return S(`print("ab".repeat(${n}))`, () => { out.push('ab'.repeat(n)); }); } // more than the output buffer holds
     if (k < 63) { const v = int(c), t = txt(c); return S(`print(${v[0]}, ${t[0]})`, e => { out.push(`${v[1](e)} ${t[1](e)}`); }); }
     if (k < 65 && !c.loops) { const m = 1 + R(9); return pick([() => S(`par for z in A { z.n = (z.n * 2 + ${m}) % 997${has.f ? '; z.f = float(z.n)' : ''} }`, () => db.A.forEach(z => { z.n = (z.n * 2 + m) % 997; if (has.f) z.f = z.n; })), () => S(`par for z in A { if z.n % 5 == ${m % 5} { delete z } }`, () => db.A.forEach(z => { if (z.n % 5 === m % 5) z.dead = true; }))])(); }
     if (deep) return null;
@@ -63,7 +64,7 @@ export function makeUndo(seed, trace) {
   const body = (c, n) => { const r = []; for (let i = 0; i < n; i++) { if (c.tries && chance(9)) { const q = cond(c); r.push(S(`if ${q[0]} { reject }`, e => { if (q[1](e)) throw new Reject(); })); } const x = stmt(c); if (x) { r.push(x); if (x.adds) c = ctx(c, { A: [...c.A, x.adds.A] }); } } return seq(r); };
   const attempt = c => {
     const b = body(ctx(c, { depth: c.depth + 1, tries: true }), 2 + R(5)), rej = chance(35), el = chance(60) ? body(ctx(c, { depth: c.depth + 1 }), 1 + R(2)) : null;
-    return S(`attempt {\n${pad(b.src + (rej ? '\nreject' : ''))}\n}${el ? ` else {\n${pad(el.src)}\n}` : ''}`, e => { const snap = snapshot(e), id = ids; try { b.run(e); if (rej) throw new Reject(); } catch (x) { if (!(x instanceof Reject)) throw x; restore(snap, e); ids = id; el?.run(e); } });
+    return S(`attempt {\n${pad(b.src + (rej ? '\nreject' : ''))}\n}${el ? ` else {\n${pad(el.src)}\n}` : ''}`, e => { const snap = snapshot(e), id = ids, said = out.length; try { b.run(e); if (rej) throw new Reject(); } catch (x) { if (!(x instanceof Reject)) throw x; restore(snap, e); ids = id; out.length = said; el?.run(e); } });
   };
   // the numbers handed out by next() live in a table too, so that they roll back like everything else
   src += 'table Count { n: int }\nfn next() -> int { let c = first(c for c in Count)!; c.n += 1; return c.n - 1 }\n';

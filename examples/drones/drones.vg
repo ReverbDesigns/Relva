@@ -1,0 +1,42 @@
+// 4,000 drones that follow players. This program draws nothing: a page does that, and calls the functions marked `pub`.
+//   node ../../bin/vg.js build drones.vg --js
+//   python3 -m http.server          then open http://localhost:8000 (browsers don't load modules from a folder)
+
+struct Spot { x: float, y: float, lost: bool }
+
+pub table Player { x: float, y: float }
+table Drone { x: float, y: float, dx: float = 0.0, dy: float = 0.0, target: Player? }
+
+pub fn arrive(x: float, y: float) -> Player {
+  let p = new Player(x, y)
+  for d in Drone where d.target == none or rand_int(len(Player)) == 0 { d.target = p }
+  return p
+}
+
+// The drones are not mentioned here. `commit` empties their `target`, and the `Player` that the page holds is gone as well.
+pub fn leave(p: Player) {
+  delete p
+  commit
+}
+
+pub fn tick(width: float, height: float) {
+  let players = [p for p in Player]
+  for d in Drone {
+    if let t = d.target {
+      let ax = t.x - d.x
+      let ay = t.y - d.y
+      d.dx = d.dx * 0.96 + ax * 0.0022 - ay * 0.0016 + rand() - 0.5
+      d.dy = d.dy * 0.96 + ay * 0.0022 + ax * 0.0016 + rand() - 0.5
+    } else {
+      d.dx = d.dx * 0.97 + (rand() - 0.5) * 0.3
+      d.dy = d.dy * 0.97 + (rand() - 0.5) * 0.3
+      if players.len > 0 and rand() < 0.004 { d.target = players[rand_int(players.len)] }
+    }
+    d.x = clamp(d.x + d.dx, 2.0, width - 2.0)
+    d.y = clamp(d.y + d.dy, 2.0, height - 2.0)
+  }
+}
+
+pub fn drones() -> [Spot] = [Spot(d.x, d.y, d.target == none) for d in Drone]
+
+for i in 0..4000 { new Drone(rand() * 1200.0, rand() * 700.0, target: none) }

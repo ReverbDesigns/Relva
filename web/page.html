@@ -106,12 +106,12 @@ nav{background:var(--deep);color:#e4f2ee;display:flex;gap:4px;padding-inline:max
 .fine{font-size:15px;color:var(--soft);margin-top:26px}
 </style>
 <section class="band" id="speed">
-  <h2>Against Rust: four wins, one draw, two losses</h2>
-  <p>That is against Rust written the usual safe way. Against Rust tuned by hand, partly with <code>unsafe</code>, Verdigris keeps up on linked data and moving particles, and loses the word count badly.</p>
+  <h2>Against Rust: three wins, two draws, two losses</h2>
+  <p>That is against Rust written the usual safe way. Against Rust tuned by hand, partly with <code>unsafe</code>, Verdigris keeps up on moving particles and in a game world, falls behind a little on linked data, and loses the word count badly.</p>
   <div class="key"><span style="--c:var(--vg)">Verdigris</span><span style="--c:var(--rs)">Rust, the usual safe way</span><span style="--c:var(--rx)">Rust, tuned by hand</span></div>
   <div class="bars" id="bars"><!--BARS--></div>
   <div class="big"><!--BIG--></div>
-  <p class="fine">Milliseconds, shorter is faster, and each test has its own scale. Best of eleven runs taken in turns on a two-core Intel Xeon server: rustc 1.97 and gcc 13, both with full optimisation for that processor, standard library only. Where there is no third bar, no hand-tuned version was written. The Rust programs were written for this project too, not by outside experts, so read this as a first result and not a verdict.</p>
+  <p class="fine">Milliseconds, shorter is faster, and each test has its own scale. Best of 41 runs taken in turns on a shared two-core Intel Xeon server, so small differences mean little: rustc 1.97 and gcc 13, both with full optimisation for that processor, standard library only. Where there is no third bar, no hand-tuned version was written. The Rust programs were written for this project too, not by outside experts, so read this as a first result and not a verdict.</p>
 </section>
 
 <style>
@@ -148,8 +148,8 @@ nav{background:var(--deep);color:#e4f2ee;display:flex;gap:4px;padding-inline:max
     <div>
       <h2>What it is not yet</h2>
       <ul>
-        <li>It is a prototype, version 0.3. Nothing in it has been proven mathematically, while Rust’s rules have been studied for years.</li>
-        <li>There are no packages or libraries yet, and no network. On a computer a program can span several files and read and write real ones. Here it runs one file at a time, and files it writes vanish when it ends.</li>
+        <li>It is a prototype, version 0.4. Nothing in it has been proven mathematically, while Rust’s rules have been studied for years.</li>
+        <li>There are no packages or libraries yet, and no network of its own. A web page or Node can call a Verdigris program, and bring what it lacks. On a computer a program can span several files and read and write real ones. Here it runs one file at a time, and files it writes vanish when it ends.</li>
         <li>Functions cannot be stored in variables or passed around.</li>
         <li>A <code>commit</code> looks at every link that could point at a deleted row. Deleting many rows at once is cheap. Deleting one row at a time from a very large table is not.</li>
         <li>A table holds at most two billion rows.</li>

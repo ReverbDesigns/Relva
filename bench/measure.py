@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Builds every benchmark, runs all versions in turn (so slow moments hit everyone), and keeps the best time of each.
-   python3 bench/measure.py [rounds]      writes bench/results.json"""
+   python3 bench/measure.py [rounds]      writes bench/results.json. On a shared machine, use 41 rounds or more"""
 import json, os, re, subprocess, sys, time, tempfile
 here = os.path.dirname(os.path.abspath(__file__)); rounds = int(sys.argv[1]) if len(sys.argv) > 1 else 9; tmp = tempfile.mkdtemp()
 RUST = '--edition 2021 -C opt-level=3 -C target-cpu=native -C codegen-units=1 -C panic=abort -A warnings'.split()

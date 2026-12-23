@@ -12,7 +12,7 @@ export function describeLayout(prog) {
   return [...out].map(([table, groups]) => ({ table, groups }));
 }
 // `load` finds the text of a file that a program uses: it gets the path, seen from the main file, and returns null if there is none
-export function check(src, { name = 'main.vg', load = null } = {}) {
+export function check(src, { name = 'main.vg', load = null, js = false } = {}) {
   const files = [{ name, path: name.split(/[\\/]/).pop(), text: src, base: 0 }], home = name.slice(0, name.length - files[0].path.length);
   const place = e => { const i = fileAt(files, e.pos ?? 0); return i ? Object.assign(e, { pos: e.pos - files[i].base, file: { name: files[i].name, text: files[i].text } }) : e; };
   try {
@@ -20,7 +20,7 @@ export function check(src, { name = 'main.vg', load = null } = {}) {
       const f = files[i]; f.ast = parse(f.text, f.base);
       for (const u of f.ast.items) if (u.k === 'Use') u.from = open(f, u);
     }
-    const ck = new Checker(files).run(); return { ok: !ck.errors.length, errors: ck.errors.filter(e => !e.silent).map(place), ck, files };
+    const ck = new Checker(files); ck.forJs = js; ck.run(); return { ok: !ck.errors.length, errors: ck.errors.filter(e => !e.silent).sort((a, b) => a.pos - b.pos).map(place), ck, files };
   } catch (e) { if (!(e instanceof VgError)) throw e; return { ok: false, errors: [place(e)], files }; }
   function open(f, u) {
     const bad = (m, h) => { throw new VgError(m, u.pathPos, h); };
@@ -34,8 +34,9 @@ export function check(src, { name = 'main.vg', load = null } = {}) {
     const last = files[files.length - 1], x = { name: home + path, path, text, base: last.base + last.text.length + 1 }; files.push(x); return x;
   }
 }
-export function compile(src, { target = 'wasm', checked = false, leaks = false, runtime, name, load, sweeps } = {}) {
-  const r = check(src, { name, load }); if (!r.ok) return r;
+// `js` keeps the functions that JavaScript may call, and describes them in `prog.js` for emit_js.js
+export function compile(src, { target = 'wasm', checked = false, leaks = false, runtime, name, load, sweeps, js } = {}) {
+  const r = check(src, { name, load, js }); if (!r.ok) return r;
   const prog = lower(r.ck, r.files, { ptr: target === 'c' ? 8 : 4, checked, leaks, sweeps });
   return { ...r, prog, ...(target === 'c' ? { c: emitC(prog, { runtime, files: r.files.map(f => f.name) }) } : emitWasm(prog)) };
 }

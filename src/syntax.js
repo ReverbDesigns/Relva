@@ -8,6 +8,10 @@ const KW = new Set(('table struct enum fn let var if else match for in while bre
 const OPS = ['..=', '<<=', '>>=', '->', '=>', '==', '!=', '<=', '>=', '<<', '>>', '+=', '-=', '*=', '/=', '%=', '|=', '&=', '^=',
   '??', '?.', '..', '+', '-', '*', '/', '%', '<', '>', '=', '(', ')', '[', ']', '{', '}', ',', ':', ';', '.', '?', '!', '|', '&', '^', '~', '_'];
 
+// habits from other languages that can't mean anything here, and what to write instead
+const HABITS = [[/&&/y, 'use `and`'], [/\|\|/y, 'use `or`'], [/\+\+/y, 'write `n += 1`'], [/--(?=[ \t\r]*([\n;)}]|\/\/|$))/y, 'write `n -= 1`'],
+  [/\/\*/y, 'a comment starts with `//` and ends with the line'], [/#/y, 'a comment starts with `//`']];
+
 export function lex(src, base = 0) {
   const toks = [], n = src.length;
   let i = 0, nl = false;
@@ -48,6 +52,7 @@ export function lex(src, base = 0) {
       if (code > 127) fail('character literals are single bytes; use text for this one', p);
       push({ k: 'int', v: BigInt(code) }, p); continue;
     }
+    for (const [re, h] of HABITS) { re.lastIndex = i; const m = re.exec(src); if (m) fail(`there is no \`${m[0]}\` in Verdigris`, p, h); }
     const op = OPS.find(o => src.startsWith(o, i));
     if (!op) fail(`I don't know the character \`${c}\``, p);
     i += op.length; push({ k: op }, p);
@@ -69,7 +74,7 @@ export function lex(src, base = 0) {
   function str() {
     const parts = []; let cur = ''; const start = i - 1;
     for (;;) {
-      if (i >= n || src[i] === '\n') fail('this text is missing its closing quote', start);
+      if (i >= n || src[i] === '\n') fail('this text is missing its closing quote', start, 'end it on the same line, and write `\\n` where a new line should start');
       const c = src[i++];
       if (c === '"') { if (cur || !parts.length) parts.push(cur); return parts; }
       if (c === '\\') { cur += esc(); continue; }
@@ -255,6 +260,7 @@ class Parser {
     if (this.at('..') || this.at('..=')) { const op = this.t[this.i++].k; src = { k: 'Range', a: src, b: this.expr(), incl: op === '..=', pos: src.pos }; }
     const g = { vars, src, where: null, order: [], pos };
     if (this.eatWord('where')) g.where = this.expr();
+    if (this.word('by') && !this.p.nl) this.fail('`by` needs `order` in front of it', `\`order by\` sorts. For the smallest, put what to compare in front, as in \`argmin(${vars[0]}.size for ${vars[0]} in ...)\``);
     if (this.word('order')) {
       this.i++; if (!this.eatWord('by')) this.fail('expected `by` after `order`');
       do { const e = this.expr(); g.order.push({ e, desc: !!this.eatWord('desc') }); } while (this.eat(','));
@@ -358,6 +364,7 @@ class Parser {
       case 'new': { const n = this.cap('a table name'); return { k: 'New', table: n.v, args: this.at('(') ? this.args() : [], pos }; }
       case 'if': {
         const conds = this.conds(), then = this.block();
+        const w = this.p, x = this.t[this.i + 1]; if (w.k === 'id' && /^(elif|elsif|elseif)$/.test(w.v) && !(w.nl && (x.nl || ASSIGN.has(x.k) || x.k === '.' || x.k === '('))) this.fail(`there is no \`${w.v}\` in Verdigris`, 'use `else if`');
         let els = null; if (this.eat('else')) els = this.at('if') ? [{ k: 'ExprS', e: this.primary(), pos: this.p.pos }] : this.block();
         return { k: 'If', conds, then, els, pos };
       }
@@ -370,7 +377,7 @@ class Parser {
           if (this.at('{')) a.body = this.block();
           else { const s = this.stmtNoEnd(); a.body = [s]; }
           arms.push(a); while (this.eat(',') || this.eat(';'));
-          if (!this.at('}') && !this.p.nl) this.fail('start each `match` arm on a new line');
+          if (!this.at('}') && !this.p.nl && ![',', ';'].includes(this.t[this.i - 1].k)) this.fail('put a `,` or a new line between the arms of a `match`');
         }
         this.depth = d; return { k: 'Match', e, arms, pos };
       }
@@ -424,7 +431,7 @@ export function lineCol(src, pos) {
   return { line: l, col: pos - s + 1 };
 }
 export function formatError(src, e, file = '') {
-  if (e.pos === undefined) return `error: ${e.message}`;
+  if (e.pos === undefined) return `error: ${e.message}${e.hint ? `\n   = try: ${e.hint}` : ''}`;
   if (e.file) { src = e.file.text; file = e.file.name; }
   const { line, col } = lineCol(src, e.pos), text = src.split('\n')[line - 1] || '', g = String(line);
   return `error: ${e.message}\n ${' '.repeat(g.length)}--> ${file ? file + ':' : 'line '}${line}:${col}\n ${g} | ${text}\n ${' '.repeat(g.length)} | ${' '.repeat(Math.max(0, col - 1))}^` +

@@ -436,3 +436,120 @@ print([s.n for s in Step])
 //> odd
 //> even
 //> [3, 2, 1, 0]
+=== arithmetic gives the same numbers natively and in WebAssembly
+struct V { x: f32, y: f32 }
+table P { at: V, way: V }
+var x = 0.4
+for i in 1..=200 { x = 3.9 * x - 3.9 * x * x; if i % 50 == 0 { print(x) } }
+for i in 0..300 { new P(V(f32(i % 17), 0.7), V(0.31, f32(i % 5) * 0.1)) }
+for step in 0..400 { for p in P { p.at += p.way * 0.03; p.way = p.way * 0.9997 - p.at * 0.0013 } }
+print(sum(p.at.x * p.way.y - p.at.y * p.way.x for p in P), sum(dot(p.at, p.way) for p in P))
+print(sum(float(p.at.x) * 1.1 + float(p.at.y) * float(p.way.x) for p in P))
+//> 0.27817863412507693
+//> 0.48151370109429553
+//> 0.5883427325735862
+//> 0.8380124872246022
+//> 362.568 2349.3247
+//> -1652.3985027743283
+=== your own functions may be called join, find or clear
+table Player { name: text }
+fn join(name: text) -> Player = new Player(name)
+fn find(n: int) -> text = "found {n}"
+fn clear() { for p in Player { delete p }; commit }
+join("Ada")
+join("Bob")
+print([p.name for p in Player].join(", "), find(3), "abc".find("c")!)
+var xs = [3, 1]
+xs.sort()
+for p in Player { xs.push(5); xs.clear() }
+print(xs, len(Player))
+clear()
+print(len(Player))
+//> Ada, Bob found 3 2
+//> [] 2
+//> 0
+
+=== what looks like a habit from another language but isn't
+let elif = 5
+if elif > 3 { print("a") }
+var n = 7 --2
+n = (n
+  --1)
+print(n, elif)
+fn elseif(x: int) = print("called", x)
+if n > 3 { print("b") }
+elseif(3)
+print("a && b || c # d /* e */ n++ {n}")
+print(~n & 3, n | 1 | 2)
+//> a
+//> 10 5
+//> b
+//> called 3
+//> a && b || c # d /* e */ n++ 10
+//> 1 11
+
+=== match on one line
+enum Shape { Circle(r: int), Box(w: int, h: int), Dot }
+table Row { n: int }
+fn word(n: int) -> text = match n { 1 => "one", 2 | 3 => "two or three", x if x < 0 => "below", _ => "many" }
+fn area(s: Shape) -> int = match s { Circle(r) => 3 * r * r, Box(w, h) => w * h, Dot => 0 }
+fn sign(n: int) -> int { match n { 0 => return 0; x if x < 0 => return -1; _ => return 1 } }
+print([word(n) for n in -1..5], [area(s) for s in [Circle(2), Box(3, 4), Dot]], [sign(n) for n in -1..2])
+var hits = 0
+for n in 0..6 { match n % 3 { 0 => hits += 1, 1 => { hits += 10 }, _ => { } } }
+match hits { 22 => print("yes"), _ => print("no"), }
+print(match first(Row) { none => "empty", some(r) => "row {r.n}" })
+match hits {
+  1 => print("one"),
+  22 => print("again"); _ => { }
+}
+//> ["below", "many", "one", "two or three", "two or three", "many"] [12, 12, 0] [-1, 0, 1]
+//> yes
+//> empty
+//> again
+
+=== maths functions take an f32 and give one back
+struct V { x: f32, y: f32 }
+table Bead { at: V, angle: f32, wide: float = 0.5 }
+let b = new Bead(V(0, 0), 1.25)
+b.at.x = cos(b.angle) * 2.0
+b.at.y = sin(b.angle) * 2.0
+print(b.at, f32(cos(1.25) * 2.0) == b.at.x)
+print(tan(b.angle), exp(b.angle), ln(b.angle))
+b.angle = atan2(b.at.y, b.at.x)
+print(b.angle, atan2(1.0, b.angle), pow(b.angle, 2), pow(2.0, b.angle), pow(b.angle, b.angle))
+print(pow(b.wide, 2), pow(2, 10), f32(sin(b.wide)))
+par for x in Bead { x.at.x = sin(x.at.x) }
+print(b.at.x)
+//> V(x: 0.63064474, y: 1.8979692) true
+//> 3.0095696 3.4903429 0.22314355
+//> 1.25 0.67474097 1.5625 2.3784142 1.321714
+//> 0.25 1024.0 0.47942555
+//> 0.5896656
+=== loops in code that runs once: values kept from round to round, and every way out
+// values kept from round to round, early returns, jumps out of two loops, rejects inside loops
+table P { n: int, x: float }
+fn seek(limit: int) -> text { var last = 0; for i in 0..limit { if i * i > 500 { return "found {i} after {last}" }; last = i }; return "nothing up to {last}" }
+fn pair(limit: int) -> [int] { var i = 0; while i < limit { var j = 0; while j < i { if i * j == 42 { return [i, j] }; j += 1 }; i += 1 }; return [] }
+fn nested() -> int { return outer(3) + 1 }
+fn outer(k: int) -> int { var s = 0; for a in 0..10 { for b in 0..10 { if b == k { break }; s += a * b }; if s > 60 { return s } }; return -s }
+print(seek(100), seek(3), pair(50), pair(5), nested())
+for i in 0..20 { new P(i, float(i)) }
+var prev = -1; var skipped = 0
+for p in P { attempt { p.x = -p.x; if p.n % 3 == 0 { reject }; if p.n > 15 { p.n = 0; prev = p.n; reject } } else { skipped += 1; if p.n > 17 { break }; continue }; prev = p.n }
+print(prev, skipped, sum(p.x for p in P))
+var n = 27; var steps = 0
+while n != 1 { n = if n % 2 == 0 { n / 2 } else { 3 * n + 1 }; steps += 1 }
+print(steps)
+var fib = [0, 1]; for i in 0..60 { fib.push(fib[i] + fib[i + 1]) }; print(fib[60])
+for i in 9_223_372_036_854_775_800..9_223_372_036_854_775_807 { if i % 3 == 0 { print(i) } }
+let big = -9_223_372_036_854_775_807; for i in big..9_223_372_036_854_775_807 { if i > big + 5 { print(i); break } }
+for i in 5..1 { print("never") }
+//> found 23 after 22 nothing up to 2 [7, 6] [] 64
+//> 14 9 40.0
+//> 111
+//> 1548008755920
+//> 9223372036854775800
+//> 9223372036854775803
+//> 9223372036854775806
+//> -9223372036854775801

@@ -2,7 +2,7 @@
 
 The whole language, why a program cannot touch freed memory, and what that costs. Every code block here is run by `node tests/docs.mjs`.
 
-[Two kinds of data](#two-kinds-of-data) · [Delete and commit](#delete-and-commit) · [The language](#the-language) · [Several files](#several-files) · [Reading and writing files](#reading-and-writing-files) · [Why it is safe](#why-a-program-cannot-touch-freed-memory) · [What stops a program](#what-stops-a-running-program) · [What it costs](#what-it-costs) · [Inside the compiler](#inside-the-compiler)
+[Two kinds of data](#two-kinds-of-data) · [Delete and commit](#delete-and-commit) · [The language](#the-language) · [Several files](#several-files) · [Reading and writing files](#reading-and-writing-files) · [From JavaScript](#from-javascript) · [Why it is safe](#why-a-program-cannot-touch-freed-memory) · [What stops a program](#what-stops-a-running-program) · [What it costs](#what-it-costs) · [Inside the compiler](#inside-the-compiler)
 
 ## Two kinds of data
 
@@ -81,6 +81,33 @@ After a `commit`, or a call that may commit, a link in a variable counts as poss
 
 `commit` is refused where a row number could be in use: inside a loop over a table, inside `attempt` and `par`, and in the middle of an expression.
 
+## All or nothing
+
+An `attempt` tries something. If it gets to its end, all of it happened. If it meets a `reject`, none of it did, and the `else` block runs.
+
+```rust verdigris
+table Purse { coins: int }
+let mine = new Purse(100)
+
+attempt {
+  mine.coins -= 150
+  print("Paid 150, {mine.coins} left")
+  if mine.coins < 0 { reject }
+} else {
+  print("Not enough, still {mine.coins}")
+}
+```
+
+```text prints
+Not enough, still 100
+```
+
+* **A `reject` takes back everything the block changed:** rows, links, your variables, and the text it printed. Printed text waits until the outermost `attempt` has succeeded. If the program stops with an error halfway, you see that text after all.
+* **What can't be taken back isn't allowed inside:** writing files, drawing and `input()`. The compiler looks through every function you call.
+* **A look ahead may draw.** That is a block that always ends in `reject`: `attempt { step(); step(); show(); reject }` shows the world two steps from now, and the world itself stays where it is.
+* **Random numbers move on**, even after a `reject`. Otherwise another try would always meet the same bad luck. For a look ahead that has to come true, `let here = seed()` notes where the numbers are, and `seed(here)` goes back there.
+* **To say why something was rejected, use the `else` block**, because the text from the rejected block is gone.
+
 ## The language
 
 | | |
@@ -96,11 +123,12 @@ After a `commit`, or a call that may commit, a link in a variable counts as poss
 | `if let`, `let ... else`, `while let`, `??`, `?.`, `!` | dealing with what may be missing |
 | `for x in T where ... order by ... desc` | loops over tables, lists, ranges and back links |
 | `[x.a for x in T where ...]` | the same, as a list |
-| `sum count min max any all first argmin argmax` | the same, as one answer |
+| `sum count min max any all first argmin argmax` | the same, as one answer; `argmin(x.a for x in T)` is the row with the smallest `a` |
+| `first(T)`, `len(T)` | the first row of a table, or `none`, and how many rows it has |
 | `fn f(a: int) -> int { }`, `fn f(a: int) -> int = a + 1` | functions; leave the types out and it works for any type that fits |
 | `fn f(mut a: int)`, called as `f(mut x)` | the function may change your variable, and both sides say so |
 | `pure fn` | promises to touch nothing, and the compiler checks it |
-| `par for x in T { }` | runs on all processors, if the compiler can prove that is safe |
+| `par for x in T { }` | runs on all processors, if the compiler can prove that is safe; the answer is the same on any number of them |
 | `attempt { ... reject ... } else { ... }` | all of the block happens, or none of it |
 | `"{name} is {x:.2}"` | text with values in it |
 | `use area from "shapes.vg"`, `pub fn` | bring in a name from another file, share one |
@@ -248,6 +276,52 @@ error: `save` writes a file, so it can't run inside `attempt`
    = try: a file on disk can't be rolled back: write it after the block
 ```
 
+## From JavaScript
+
+`vg build game.vg --js` writes `game.js`, a module for web pages and Node, and `game.d.ts`, which describes it to editors and TypeScript. JavaScript can call every function of `game.vg` that is marked `pub`.
+
+```rust verdigris
+pub table Player { name: text, x: float = 0.0 }
+table Shot { by: Player }
+struct Spot { x: float, y: float }
+
+pub fn join(name: text) -> Player = new Player(name)
+pub fn shoot(p: Player) { new Shot(p) }
+pub fn leave(p: Player) { delete p; commit }
+pub fn shots() -> [Spot] = [Spot(s.by.x, 0.0) for s in Shot]
+```
+
+```js
+import { start } from './game.js'
+
+const game = await start()
+const ada = game.join('Ada')
+const bob = game.join('Bob')
+game.shoot(ada)
+game.shoot(bob)
+
+game.leave(ada)
+console.log(ada.gone, bob.gone, bob.name)
+console.log(game.shots())
+try { game.shoot(ada) } catch (e) { console.log(e.message) }
+```
+
+```text prints
+true false Bob
+[ { x: 0, y: 0 } ]
+shoot: `p`: this Player is gone
+```
+
+* **A row that JavaScript holds is a link like any other.** A `commit` repairs it, or its `gone` becomes true. Using a row that is gone is an error. Only where a function takes a `Player?`, it counts as `none`.
+* **Everything else is copied.** Lists become arrays and structs become objects. `none` becomes `null`. An enum without values becomes text, as in `'Red'`, and one with values an object, as in `{ kind: 'Circle', r: 3 }`.
+* **Nothing is converted silently.** A value that doesn't fit is an error that says where: ``place: `spots`[3].x needs a number, but got "7"``. So is an `int` that is too large for a JavaScript number.
+* **Only the program changes its rows.** JavaScript can read the fields if the table is `pub`. To remember something about a row, use a `Map` with the row as the key.
+* **Each `start()` makes a world of its own.** It takes options: `print` is a function that gets every line, `files` is a `Map` from names to texts, and there are `seed`, `args` and `input`.
+* **If the program stops with an error, that world is over.** The call throws `Stopped`, and so does every later one. Other worlds go on.
+* **Calls go one way.** The program can't call JavaScript. Let a function return what the page needs to know. What `draw_...` draws isn't shown either.
+
+A call takes about a tenth of a microsecond, and handing over 10,000 positions as a list about a tenth of a millisecond. The file starts at about 100 KB, or 40 KB as a server sends it. A page has to come from a web server, because browsers don't load modules from a folder. Node before 20.19 wants another name for a module: add `-o game.mjs`. [`examples/drones`](../examples/drones) is a small page to start from.
+
 ## Why a program cannot touch freed memory
 
 1. **There is nothing to misuse.** No expression names a memory address. Values are copied, and a link is a typed row number.
@@ -258,11 +332,15 @@ error: `save` writes a file, so it can't run inside `attempt`
 6. **Parallel loops** are accepted only if each turn changes nothing but its own row, reads no changing column of another row, and touches shared totals only with `+=`.
 7. **What can't be known early** stops the program with a clear message.
 
-This is an argument, not a mathematical proof. You also have to trust the compiler (about 2,900 dense lines of JavaScript), the runtime (about 570 lines of C), and `gcc` or your browser.
+This is an argument, not a mathematical proof. You also have to trust the compiler (about 3,300 dense lines of JavaScript), the runtime (about 660 lines of C), and `gcc` or your browser.
 
 ## What stops a running program
 
 An index outside a list, division by zero, `!` on nothing, two rows with one key, running out of memory, and runaway recursion. The program prints what it had printed so far, says what went wrong, and on which line of which file, and ends with exit code 101.
+
+Calls inside each other need room. A native program and `vg run --wasm` have enough for some hundred thousand, a browser for some thousand.
+
+A `float` behaves the same everywhere: a program prints the same digits as a native program, in a browser and in Node, on any number of processors.
 
 Whole numbers wrap around when they get too large, unless you compile with `--checked`. That matches Rust's release and debug builds.
 
@@ -290,7 +368,23 @@ What you get for it: links half the size of a pointer, no counting or checking w
 | `src/emit_c.js`, `src/emit_wasm.js` | simple steps to C or WebAssembly |
 | `runtime/rt.c` | memory, text, numbers, sorting, drawing; `build-runtime.sh` makes the WebAssembly version with clang |
 | `web/` | the playground and the pictures; `node web/build.mjs` writes `docs/index.html` |
-| `src/host.js`, `src/disk.js` | running WebAssembly, and its access to real files |
-| `bin/vg.js` | `run`, `build`, `check`, `effects`, `c`, with `--wasm`, `--checked` and `-o` |
+| `src/host.js`, `src/run.js`, `src/disk.js` | running WebAssembly, in Node with a large stack and real files |
+| `src/emit_js.js`, `src/glue.js` | the module for JavaScript: what is made to measure for a program, and what is the same for all |
+| `runtime/maths.c` | `sin`, `cos`, `tan`, `exp`, `ln`, `pow` and `atan2`; the tables come from `runtime/tables.py` |
+| `bin/vg.js` | `run`, `build`, `check`, `effects`, `c`, with `--wasm`, `--js`, `--checked` and `-o` |
 
-Tests: `node tests/run.mjs` runs every program in `tests/*.txt` as WebAssembly, with overflow checks, as native code, and as native code under memory detectors. `node tests/disk.mjs` tries real files, full disks and links, and `node tests/cost.mjs` checks that costs follow the size of a change and not the size of the tables. `node tests/fuzz.mjs 1 1000 50` makes a thousand random programs and compares what they print with a separate model of the rules. There are four kinds, made in `tests/random`: tables with links, nested `attempt` blocks, values that are read and changed in the same statement, and loops over list positions, many of which have to stop at a bad index. Each one runs twice, the second time on a version of the runtime that overwrites freed memory and never uses it again. Every fiftieth of each kind also runs under the memory detectors.
+`npm test` runs all of these but the last, which is `npm run fuzz`:
+
+| | |
+|---|---|
+| `tests/run.mjs` | every program in `tests/*.txt`, four ways: as WebAssembly, with overflow checks, as native code, and as native code under memory detectors |
+| `tests/disk.mjs` | the `vg` command with real files, full disks, links and deep recursion |
+| `tests/cost.mjs` | costs follow the size of a change and not the size of the tables, and a busy loop is as fast in the main program as in a function |
+| `tests/docs.mjs` | every code block in the README and in this guide |
+| `tests/maths.mjs` | `sin` and the others: how far they are off, special values, and the same bits natively and as WebAssembly |
+| `tests/js.mjs` | programs called from JavaScript: values of random types there and back, and rows that stay right through thousands of deletions |
+| `tests/moved.mjs` | random low-level code, before and after the step that moves busy loops into functions of their own |
+| `tests/parallel.mjs` | random parallel loops, on 1 to 4 threads and row by row |
+| `tests/fuzz.mjs` | random programs, compared with a separate model of the rules |
+
+The random programs of the last one come in four kinds, made in `tests/random`: tables with links, nested `attempt` blocks, values that are read and changed in the same statement, and loops over list positions, many of which have to stop at a bad index. Each one runs twice, the second time on a version of the runtime that overwrites freed memory and never uses it again. Every fiftieth of each kind also runs under the memory detectors.
