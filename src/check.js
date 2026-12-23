@@ -372,7 +372,7 @@ export class Checker {
     const l = this.fx.loops.filter(x => !x.expr).pop();
     if (!l) this.err(`\`${k.toLowerCase()}\` only makes sense inside a loop`, s.pos);
     if (l.attempt) this.err(`\`${k.toLowerCase()}\` can't leave an \`attempt\` block`, s.pos, 'finish the block first, or `reject` it');
-    this.fx.dead = true; return { s: k };
+    this.fx.dead = true; return { s: k, pos: s.pos };
   }
   sDelete(s) {
     const one = () => { const e = this.ex(s.e); if (e.t.k !== 'link') this.err(`\`delete\` needs a row, but this is \`${tstr(e.t)}\``, s.e.pos, e.t.k === 'opt' && e.t.of.k === 'link' ? 'check it first with `if let`' : 'other values clean up after themselves'); return { s: 'Delete', e }; };
@@ -1000,17 +1000,16 @@ export class Checker {
     if (!r.ok) this.err(`this loop can't run in parallel: ${r.why}`, r.pos, r.hint);
     // outer variables may only be folded into with += min= style updates
     const inner = new Set(); const decl = x => { if (Array.isArray(x)) return x.forEach(decl); if (!x || typeof x !== 'object') return; if ((x.s === 'Let' || x.s === 'LetElse') || x.cond || x.gen || x.p === 'bind') { if (x.v) inner.add(x.v); if (x.iv) inner.add(x.iv); } for (const k in x) if (!LINKS.has(k)) decl(x[k]); }; decl([h.b, h.g.where]); inner.add(h.g.v);
-    const red = new Map(), reads = new Set();
+    const red = new Map(), reads = new Set(); let deep = 0;
     const scan = x => {
       if (Array.isArray(x)) return x.forEach(scan); if (!x || typeof x !== 'object' || !(x.s || x.h || x.blk || x.gen || x.cond || x.arg || x.arm || x.p)) return;
-      if (x.s === 'Break') this.err('`break` can\'t be used in a `par for`', x.pos, 'other workers would already be past that point'); if (x.s === 'Return') this.err('`return` can\'t be used in a `par for`', x.pos);
-      if (x.s === 'While' || x.s === 'For') { const b = x; for (const k in b) if (!LINKS.has(k)) scanIn(b[k]); return; }
+      if (x.s === 'Break' && !deep) this.err('`break` can\'t be used in a `par for`', x.pos, 'other workers would already be past that point'); if (x.s === 'Return') this.err('`return` can\'t be used in a `par for`', x.pos);
+      if (x.s === 'While' || x.s === 'For') { deep++; for (const k in x) if (!LINKS.has(k)) scan(x[k]); deep--; return; } // a `break` in here only leaves this loop
       if (x.s === 'Assign' && this.root(x.place).h === 'Var') { const v = this.root(x.place).v; if (!inner.has(v)) { if (x.place.h !== 'Var' || x.op !== '+' || !(isNum(v.t))) this.err(`workers can't share \`${v.name}\``, x.pos, `the only shared update allowed is \`${v.name} += ...\``); red.set(v, '+'); scan(x.e); return; } }
       if (x.arg && x.mut) { const r = this.root(x.e); if (r.h === 'Var' && !inner.has(r.v)) this.err(`workers can't share \`${r.v.name}\``, x.e.pos, isNum(r.v.t) ? `the only shared update allowed is \`${r.v.name} += ...\`, written in the loop itself` : 'keep it in a field of the row, and add it up after the loop'); }
       if (x.h === 'Var' && !inner.has(x.v)) reads.add(x.v);
       for (const k in x) if (!LINKS.has(k)) scan(x[k]);
     };
-    const scanIn = x => { const E = this.err; scan(x); };
     scan([h.b, h.g.where]); for (const v of red.keys()) if (reads.has(v)) this.err(`workers can't read \`${v.name}\` while they are adding to it`, h.pos);
     h.red = [...red.keys()];
   }

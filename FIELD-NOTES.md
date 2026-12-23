@@ -258,7 +258,7 @@ A number, such as how good a move is, can't come out at all. Looking ahead is wh
 
 ### 23. `break` is refused in a loop inside a `par for`
 
-**Status:** open.
+**Status:** fixed here.
 
 **Tried:** `par for p in P { for i in 0..10 { if i > p.x { break }; p.n += 1 } }`
 

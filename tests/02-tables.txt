@@ -406,3 +406,21 @@ print([b.n for b in Bead], [b.n for b in Bead where doomed(b.ahead)], doomed(Pin
 //> true true
 //> false
 //> [0, 2, 3, 5] [] false
+
+=== break in a loop inside a par for
+table P { x: int, n: int = 0, qs: back Q.of }
+table Q { x: int, of: P }
+for i in 0..20000 { let p = new P(i); for k in 0..i % 5 { new Q(k, p) } }
+par for p in P { for i in 0..10 { if i > p.x % 7 { break }; p.n += 1 } }
+print(sum(p.n for p in P))
+par for p in P { for q in Q { if q.x > p.x % 3 { break }; p.n += q.x + 1 } }
+print(sum(p.n for p in P))
+par for p in P { for q in p.qs { if q.x == 2 { break }; p.n += 100 } }
+print(sum(p.n for p in P))
+var steps = 0
+par for p in P { var k = p.x; while true { if k % 2 == 1 or k == 0 { break }; k = k / 2; for i in 0..9 { if i == 2 { break }; steps += 1 } } }
+print(steps)
+//> 79997
+//> 246656
+//> 3046656
+//> 39980
