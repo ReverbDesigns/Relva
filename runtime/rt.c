@@ -175,13 +175,13 @@ RT(rt_next_cap) i32 rt_next_cap(i32 cap) {
 
 // ---------------------------------------------------------------- output and text building
 typedef struct { P p; i64 n, cap; } Buf;
-static Buf rt_out, rt_sb, *rt_cur = &rt_out; static i64 rt_mark;
+static Buf rt_out, rt_sb, *rt_cur = &rt_out; static i64 rt_mark; static i32 rt_held;
 static COLD void rt_more(Buf *b, i64 n) {
   i64 c = b->cap ? b->cap : 4096; while (c < b->n + n) c *= 2;
   P q = rt_alloc(c); if (b->p) { memcpy(q, b->p, (size_t)b->n); rt_free(b->p, b->cap); } else rt_live--; b->p = q; b->cap = c;
 }
 static inline void rt_put(const char *s, i64 n) {
-  Buf *b = rt_cur; if (UNLIKELY(b->n + n > b->cap)) { if (b == &rt_out && b->n > 32768) rt_flush(); if (b->n + n > b->cap) rt_more(b, n); }
+  Buf *b = rt_cur; if (UNLIKELY(b->n + n > b->cap)) { if (b == &rt_out && b->n > 32768 && !rt_held) rt_flush(); if (b->n + n > b->cap) rt_more(b, n); }
   if (n) memcpy(b->p + b->n, s, (size_t)n); b->n += n;
 }
 RT(rt_flush) void rt_flush(void) {
@@ -193,6 +193,9 @@ RT(rt_flush) void rt_flush(void) {
 #endif
   rt_out.n = 0;
 }
+// What an `attempt` prints waits in the buffer until the outermost one succeeds. A `reject` cuts it off again. If the program stops, rt_flush shows it after all.
+RT(rt_hold) i64 rt_hold(void) { rt_held++; return rt_out.n; }
+RT(rt_unhold) void rt_unhold(i64 back_to) { rt_held--; if (back_to >= 0) rt_out.n = back_to; }
 #define TLEN(p) ((p) ? *(i32 *)((p) + 4) : 0)
 #define TRC(p) (*(i32 *)(p))
 RT(rt_put_char) void rt_put_char(i32 c) { char x = (char)c; rt_put(&x, 1); }

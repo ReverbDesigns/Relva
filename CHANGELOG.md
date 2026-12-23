@@ -1,5 +1,10 @@
 # What changed
 
+## 0.4 (not finished)
+
+* **An `attempt` takes back what it printed.** The text now waits until the block has succeeded. Before, it stayed on the screen even after a `reject`, although the documents promised all or nothing. If your program prints inside an `attempt` to say why it was rejected, move that to the `else` block.
+* **Drawing and `input()` are refused inside an `attempt`**, as writing files already was, because they can't be taken back either.
+
 ## 0.3
 
 **Please update if you have 0.1 or 0.2.** Their compiler had three bugs that break the promises this language makes. None of them shows an error. The rules were right, but the compiler didn't always follow them.

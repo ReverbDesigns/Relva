@@ -48,6 +48,13 @@ let t = clock()
 for i in 0..200 { attempt { delete all[i]; reject }; commit }
 print((clock() - t) * 1000.0)
 assert(len(Row) == 1_000_000 and all[5].n == 5)`],
+  ['20 MB of output after an attempt, without piling up memory', 3000, 2, `
+attempt { print("one") }
+let t = clock()
+let long = "0123456789".repeat(100)
+for i in 0..20_000 { print(long) }
+print()
+print((clock() - t) * 1000.0)`],
   ['300,000 attempts inside one attempt, without piling up memory', 1500, 8, `
 table Row { n: int, t: text, xs: [int] }
 for i in 0..100 { new Row(0, "a", [1, 2, 3]) }
@@ -59,7 +66,7 @@ assert(all(r.n == 0 and r.t == "a" and r.xs == [1, 2, 3] for r in Row))`],
 ];
 for (const [name, limit, mb, src] of CASES) {
   const r = compile(src); if (!r.ok) { console.log(r.errors.map(e => formatError(src, e)).join('\n')); process.exit(1); }
-  let best = Infinity, mem = 0; for (let k = 0; k < 3 && best > limit; k++) { let out = ''; const p = instantiate(rt, r.bytes, r.data, { write: s => { out += s; } }); p.main(); best = Math.min(best, parseFloat(out)); mem = p.memory() / 2 ** 20; }
+  let best = Infinity, mem = 0; for (let k = 0; k < 3 && best > limit; k++) { let out = ''; const p = instantiate(rt, r.bytes, r.data, { write: s => { out += s; } }); p.main(); best = Math.min(best, parseFloat(out.trimEnd().split('\n').pop())); mem = p.memory() / 2 ** 20; }
   const ok = best <= limit && (!mb || mem <= mb); n++; if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${best.toFixed(1)} ms, at most ${limit}${mb ? `; ${mem.toFixed(0)} MB, at most ${mb}` : ''}`);
 }
 console.log(`${n - bad} of ${n} costs stay in proportion`); process.exit(bad ? 1 : 0);
