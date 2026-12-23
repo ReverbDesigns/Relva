@@ -1,14 +1,15 @@
 // The same day of the same airline in plain JavaScript, and two ways to ask it a question. The third one, undoing by hand, is in byhand.js.
 export function openDay(planes) {
-  const flights = [];
+  const flights = [], cities = Array.from({ length: 8 }, () => ({ flights: [] }));
   for (let p = 0; p < planes; p++) {
     let before = null;
     for (let leg = 0; leg < 6; leg++) {
       const leaves = 360 + p * 7 % 50 + leg * 125;
-      const f = { number: p * 6 + leg, to: (p + leg) % 8, leaves, lands: leaves + 95, free: (p * 5 + leg * 3) % 7, late: 0, next: null, bookings: [], cancelled: false };
+      const f = { number: p * 6 + leg, to: cities[(p + leg) % 8], leaves, lands: leaves + 95, free: (p * 5 + leg * 3) % 7, late: 0, next: null, bookings: [], cancelled: false };
       if (before) before.next = f;
       before = f;
       flights.push(f);
+      f.to.flights.push(f);
       for (let k = 0; k < 4 + (p + leg) % 5; k++) f.bookings.push({ flight: f, worth: 80 + (p * 31 + leg * 17 + k * 41) % 300 });
     }
   }
@@ -32,7 +33,7 @@ export const calculate = {
     const f = flights[number], taken = new Map();
     let lost = 0;
     for (const b of f.bookings) {
-      const g = flights.find(g => g.to === f.to && g.leaves > f.leaves && g.free > (taken.get(g) ?? 0));
+      const g = f.to.flights.find(g => g.leaves > f.leaves && g.free > (taken.get(g) ?? 0));
       if (g) taken.set(g, (taken.get(g) ?? 0) + 1); else lost += b.worth;
     }
     return lost <= most;
@@ -51,18 +52,18 @@ function minutesLost(first) {
   for (let f = first; f && f.late > 0; f = f.next) sum += f.late;
   return sum;
 }
-function cancel(flights, f) {
+function cancel(f) {
   let lost = 0;
   const all = f.bookings;
   f.bookings = [];
   f.cancelled = true;
   for (const b of all) {
-    const g = flights.find(g => g.to === f.to && g.leaves > f.leaves && g.free > 0);
+    const g = f.to.flights.find(g => g.leaves > f.leaves && g.free > 0);
     if (g) { b.flight = g; g.free--; g.bookings.push(b); } else { b.flight = null; lost += b.worth; }
   }
   return lost;
 }
 export const copying = {
   late(flights, number, minutes, most) { const f = structuredClone(flights)[number]; delay(f, minutes); return minutesLost(f) <= most; },
-  cancel(flights, number, most) { const copy = structuredClone(flights); return cancel(copy, copy[number]) <= most; },
+  cancel(flights, number, most) { return cancel(structuredClone(flights)[number]) <= most; },
 };

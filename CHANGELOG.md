@@ -12,6 +12,8 @@ What is new:
 * **An `attempt` can answer a question.** `let lost = attempt { delay(f, 80); reject minutes_lost(f) }` changes the real data, works the answer out, and takes everything back. Only the answer comes out: a number, a text, a list, or anything else you can keep in a variable. Before, not even a yes or no came out without two blocks inside each other. [The guide](docs/guide.md#what-if) has the rules.
 * **An `attempt` can stand in an arm of a `match`** without braces around it.
 * **Calls from JavaScript with plain values cost much less.** An empty call took about 90 ns and takes about 15 now, and a short question is answered about three times as fast. Build your module again to get this.
+* **`T[5]` no longer needs the index when the numbers go up by one** from row to row. With a million rows, that takes about 20 ns in a native program. Before, it took 50 to 180.
+* **An `attempt` costs less.** Taking back a step of a whole table costs about half as much extra in WebAssembly, and a small change about a tenth less.
 * **Install it with one line:** `npm install --save-dev github:ReverbDesigns/verdigris-lang`. It brings 0.6 MB, no longer 5.2.
 * **A benchmark that anyone can repeat:** [`bench/whatif`](bench/whatif) asks 50,000 times what would happen if, in Verdigris and in three kinds of JavaScript.
 

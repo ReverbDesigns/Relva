@@ -351,6 +351,65 @@ print(a.cents, b.cents, [x.name for x in Acct], a.log, b.log, [k.name for k in a
 //> undone 500 70 80 3 ["-30"] 2 true 1 ["start", "t30"]
 //> ok 20 4 2 true
 //> 50 100 ["ann", "bob", "temp30", "temp20"] ["-30", "-20"] ["+30", "+20"] ["temp30", "temp20", "bob"] true 20 2
+=== number keys in a row, with gaps, and in no order
+table A { id: int key, n: int }
+fn at(ids: [int]) -> [int] = [if let a = A[i] { a.n } else { -1 } for i in ids]
+print(at([0, 1]))
+for i in 0..6 { new A(i + 5, i * 10) }
+print(at([4, 5, 7, 10, 11, 0, -5]))
+// rows that a `reject` took back leave nothing to find
+print(attempt { new A(11, 60); new A(12, 70); reject at([10, 11, 12, 13]) }, at([10, 11, 12]))
+attempt { new A(-3, 1); new A(12, 2); reject }
+print(at([-3, 11, 12]))
+// a deleted row can be found until the commit, and the rows behind it move up
+delete A[7]!
+print(at([5, 6, 7, 8, 9, 10]))
+commit
+print(at([5, 6, 7, 8, 9, 10]))
+delete A[5]!
+commit
+print(at([5, 6, 8, 9, 10]), len(A))
+new A(7, 77)
+new A(5, 55)
+new A(11, 99)
+print(at([5, 6, 7, 8, 9, 10, 11, 12]))
+clear A
+commit
+print(at([5, 6, 7]))
+// the way from one end of the numbers to the other doesn't fit into a number
+let low = -9_223_372_036_854_775_807 - 1
+new A(9_223_372_036_854_775_807, 1)
+new A(low, 2)
+new A(low + 1, 3)
+print(at([9_223_372_036_854_775_807, low, low + 1, 0, 1, -1]))
+//> [-1, -1]
+//> [-1, 0, 20, 50, -1, -1, -1]
+//> [50, 60, 70, -1] [50, -1, -1]
+//> [-1, -1, -1]
+//> [0, 10, 20, 30, 40, 50]
+//> [0, 10, -1, 30, 40, 50]
+//> [-1, 10, 30, 40, 50] 4
+//> [55, 10, 77, 30, 40, 50, 99, -1]
+//> [-1, -1, -1]
+//> [1, 2, 3, -1, -1, -1]
+=== keys of small numbers, of kinds, and of numbers in a struct
+struct Id { n: int }
+enum Suit { Clubs, Hearts, Spades }
+table Small { id: byte key, n: int }
+table Mid { id: i32 key, n: int }
+table Of { suit: Suit key, n: int }
+table In { id: Id key, n: int }
+for i in 0..56 { new Small(byte(i + 200), i); new Mid(i32(i * 2 - 50), i); new In(Id(i + 3), i) }
+new Of(Hearts, 1)
+new Of(Clubs, 0)
+print(Small[byte(200)]!.n, Small[byte(255)]!.n, Small[byte(0)] == none, Small[byte(199)] == none)
+print(Mid[i32(-50)]!.n, Mid[i32(-48)]!.n, Mid[i32(60)]!.n, Mid[i32(-49)] == none, Mid[i32(2147483647)] == none)
+print(Of[Hearts]!.n, Of[Clubs]!.n, Of[Spades] == none)
+print(In[Id(3)]!.n, In[Id(58)]!.n, In[Id(2)] == none, In[Id(59)] == none)
+//> 0 55 true true
+//> 0 1 55 true true
+//> 1 0 true
+//> 0 55 true true
 === game of life on a keyed table
 struct At { x: int, y: int }
 table Cell { at: At key, near: int = 0, on: bool = false }

@@ -358,9 +358,9 @@ print(minutes_lost(first_out, 80), [f.late for f in Flight])
 
 [`bench/whatif`](bench/whatif) asks such questions 50,000 times about a larger airline, in Verdigris and in three kinds of JavaScript, and checks that all of them give the same answers. In short, for one question:
 
-* **`attempt` takes 66 ns in a browser**, where undo by hand in JavaScript takes 70. In Node it is 91 against 73.
-* **Copying everything first, the way that can't go wrong in JavaScript, costs 936,000 ns.**
-* **A slip of one line spoiled the data without a word** in 11 of 56 cases in JavaScript with undo by hand, and in none of 36 in Verdigris.
+* **`attempt` takes about as long as careful undo by hand in JavaScript.** For a late flight, both take 34 ns in a browser. If bookings move too, both take 360. In Node, Verdigris is slightly ahead.
+* **Copying everything first, the way that can't go wrong in JavaScript, costs about 500,000 ns.**
+* **A slip of one line spoiled the data without a word** in 13 of 59 cases in JavaScript with undo by hand, and in none of 36 in Verdigris.
 
 `node bench/whatif/run.mjs` repeats the speed test in a few seconds.
 
@@ -371,8 +371,8 @@ This is version 0.5, a prototype. Please don't build anything important on it ye
 What has been checked:
 
 <!-- checks -->
-* 149 test programs run four ways each, one of them as native code under memory detectors, and 105 more must be refused.
-* 4,000 random programs printed 144,675 lines, and all of them matched a separate model of the rules.
+* 165 test programs run four ways each, one of them as native code under memory detectors, and 115 more must be refused.
+* 4,000 random programs printed 120,772 lines, and all of them matched a separate model of the rules.
 * 2,434 random parallel loops gave the same answers on 1, 2, 3 and 4 threads, and row by row.
 * 1,500 random programs called from JavaScript gave 360,000 values back unchanged, and kept every row right.
 * `sin`, `exp`, `pow` and their relatives gave the same bits as native code and as WebAssembly, for 4,259,233 values.

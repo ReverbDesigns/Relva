@@ -16,45 +16,45 @@ Five versions get the same questions, in turns. The run stops if one of them giv
 * **Copies everything** ([plain.js](plain.js)): changes a `structuredClone` of the day and throws it away.
 * **Verdigris** ([airline.vg](airline.vg)): changes the real day inside an `attempt`. All the questions in one call, and one call for each.
 
+All of them know for each city which flights go there, so nobody has to search through all flights for a free seat.
+
 ## Speed
 
-The middle of 21 to 25 rounds for one question:
+The middle of several runs for one question, each of 21 to 25 rounds:
 
-| | Late, Node 22 | Late, Chromium 159 | Cancelled, Node 22 | Cancelled, Chromium 159 |
+| | Late, Node 22 | Late, Chrome 159 | Cancelled, Node 22 | Cancelled, Chrome 159 |
 |---|---|---|---|---|
-| JavaScript, only calculates | 38 ns | 32 ns | 1,109 ns | 1,180 ns |
-| JavaScript, undo by hand | 73 ns | 70 ns | 1,456 ns | 1,560 ns |
-| JavaScript, copies everything | 942 µs | 936 µs | 743 µs | 927 µs |
-| Verdigris, one call for all | 89 ns | 82 ns | 1,607 ns | 1,800 ns |
-| Verdigris, one call for each | 91 ns | 66 ns | 1,629 ns | 1,740 ns |
-| Verdigris 0.4, one call for each | 321 ns | 298 ns | 1,983 ns | 2,040 ns |
+| JavaScript, only calculates | 21 ns | 20 ns | 271 ns | 200 ns |
+| JavaScript, undo by hand | 44 ns | 34 ns | 443 ns | 360 ns |
+| JavaScript, copies everything | 574 µs | 494 µs | 545 µs | 509 µs |
+| Verdigris, one call for all | 46 ns | 42 ns | 395 ns | 380 ns |
+| Verdigris, one call for each | 42 ns | 34 ns | 365 ns | 360 ns |
 
-Measured on a shared cloud server with an Intel Xeon at 2.1 GHz. All of it in the same hour, because the times vary by a third from run to run. So small differences mean nothing.
-
-A second server, an Intel Xeon at 2.3 GHz, with one call for each question against undo by hand: 53 and 56 ns against 42 in Node 22 (two runs), and 46 to 50 ns against 36 to 46 in Chrome 159 (three runs). For cancelled flights the two were level, at 1,050 to 1,560 ns against 1,240 to 1,570.
+Measured on a shared cloud server with an Intel Xeon, all of it in the same hour, because the times vary by a third from run to run. So small differences mean nothing: read it as "about as long as undo by hand". Version 0.4 needed 184 ns for a late flight and 786 ns for a cancelled one, in Node on another server.
 
 * **Working the answer out directly is always fastest.** If a question is as simple as the first one, do that.
-* **Undo is not what costs time.** Inside the program, a question about a late flight takes about 48 ns with `attempt` and 32 ns with undo by hand. The rest is the border between JavaScript and the program. In 0.4 a call cost about 90 ns, even if it did nothing. Now it is about 15 ([field note 28](../../FIELD-NOTES.md)).
+* **Undo is not what costs time.** Inside the program, a question about a late flight takes about 27 ns with `attempt` and 22 ns with undo by hand. The rest is the border between JavaScript and the program. In 0.4 a call cost about 90 ns, even if it did nothing. Now it is about 15 ([field note 28](../../FIELD-NOTES.md)).
+* **The undo by hand is a careful one.** It notes that a booking went onto the end of a list and takes it off again. With a copy of the list in its notes, as is common, cancelling took it 840 ns.
 * **Copying is what `attempt` replaces**, because it is the way that can't go wrong. It pays for everything that stays the same: here 240 flights and 1,440 bookings, for every question.
 
 ## Mistakes
 
-`mistakes.mjs` makes every slip of one line, one after the other, and asks 144 questions each time. A slip leaves out a line. In `byhand.js` there is one more kind: writing `f.late = late`, as everywhere else in JavaScript, where it has to be `set(f, 'late', late)`.
+`mistakes.mjs` makes every slip of one line, one after the other, and asks 144 questions each time. A slip leaves out a line. In `byhand.js` there is one more kind: writing `f.late = late` or `list.push(b)`, as everywhere else in JavaScript, where it has to be `set(f, 'late', late)` or `add(list, b)`.
 
 | | Undo by hand | Verdigris |
 |---|---|---|
-| Slips | 56 | 36 |
-| Refused before it runs | 13 | 22 |
+| Slips | 59 | 36 |
+| Refused before it runs | 14 | 22 |
 | Stops with an error, or never ends | 13 | 2 |
 | Wrong answers, but the day is as before | 11 | 6 |
-| **The day is spoiled, and nothing says so** | **11** | **0** |
+| **The day is spoiled, and nothing says so** | **13** | **0** |
 | No difference here | 8 | 6 |
 
-In JavaScript, 7 of the 11 are in the rules themselves, so every new rule brings new ones. With version 0.4 of Verdigris it was 4 of 48. All 4 were in the double block that a yes or no needed to get out of a rejected `attempt`. Now `reject` can carry the answer, and that block is gone ([field note 19](../../FIELD-NOTES.md)).
+In JavaScript, 7 of the 13 are in the rules themselves, so every new rule brings new ones. With version 0.4 of Verdigris it was 4 of 48. All 4 were in the double block that a yes or no needed to get out of a rejected `attempt`. Now `reject` can carry the answer, and that block is gone ([field note 19](../../FIELD-NOTES.md)).
 
 ## What this doesn't show
 
 * The JavaScript was written by the makers of Verdigris too. If you can make it better, please open an issue or a pull request.
 * Leaving out lines is not how people really make mistakes. It is only a way to try all of one kind without choosing.
-* Types would catch some of the JavaScript slips, but not the 11: each of those is correct TypeScript as well.
+* Types would catch some of the JavaScript slips, but not the 13: each of those is correct TypeScript as well.
 * It is one small problem, not proof that a large program gets easier.

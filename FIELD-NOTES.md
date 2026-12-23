@@ -438,3 +438,50 @@ print(xs)
 **Happened:** `[]`. The value in `[value; n]` had a name in the compiler's tree that most of its passes skip, because the same name usually holds a variable. So the pass that asks how a block changes a list saw only the `push`, and thought that cutting the list back to its old length would undo everything.
 
 **Expected:** `[1, 2, 3]`. The value has a name of its own now, so no pass can miss it.
+
+## From a review of the speed
+
+An outside review measured `field-fixes` and made four suggestions. One was note 19. These are the other three.
+
+### 32. A lookup by number always went through the index
+
+**Status:** fixed.
+
+**Tried:** `Unit[id]` in a table whose numbers go up by one from row to row.
+
+**Happened:** every lookup worked out a hash and searched the index. With a million rows that took 50 to 180 ns in a native program, depending on where the index lay in memory, and 110 ns as WebAssembly.
+
+**Expected:** no search. Now the first key tells which row it has to be, and one look shows whether it is. That takes 20 and 46 ns. If the guess is wrong, the index is asked as before, and the lookup takes one or two nanoseconds longer than it did. That is the price for numbers in no order. After a deletion the rows move up, so only those before the gap are found this way.
+
+### 33. Saving a block of cells took longer than copying it
+
+**Status:** fixed.
+
+**Tried:** a step of a whole table inside an `attempt`, as a game does when it guesses ahead.
+
+**Happened:** as WebAssembly, the step took 5.9 ns for each row in place of 1.3. The cells of a block were copied in a loop, and each block had a call and a check for room of its own.
+
+**Expected:** little more than the copying. Full blocks now go over in a straight line, and before a loop over a whole table the room for all of them is made at once: 3.8 ns.
+
+The review also tried to save single cells in place of blocks. That was faster for a few changes and three times slower for many, so it stays at blocks.
+
+### 34. A search doesn't use the back-links that would answer it
+
+**Status:** open. This is only a proposal.
+
+**Tried:** `first(p for p in Player where p.team == red)`, with `players: back Player.team` in `Team`.
+
+**Happened:** it looks at every player. `red.players` has the answer ready.
+
+**Why it can't simply be switched:** the two have different orders. A table keeps its rows in the order in which they were made, and a back-link lists them in the order in which they were linked:
+
+```
+let ann = new Player("Ann", red)
+let bob = new Player("Bob", red)
+ann.team = blue
+ann.team = red
+print(first(p for p in Player where p.team == red)!.name)   // Ann
+print(first(p for p in red.players)!.name)                  // Bob
+```
+
+**Proposal:** switch only where the order can't be seen: `count`, `any`, `all`, and sums of whole numbers. Everywhere else, `vg check` could point to the back-link and say that the order may differ. The guide now says which of the two looks at every row, and the airline in [`bench/whatif`](bench/whatif) uses the back-link.
