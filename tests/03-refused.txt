@@ -221,3 +221,18 @@ table Team { players: back Player.team }
 table Player { team: Taem }
 //! there is no type called `Taem`
 //! did you mean `Team`?
+=== advice about numbers names the type that fits
+table T { x: f32, n: i32 }
+fn a(t: T, by: float) { t.x += by }
+fn b(t: T, by: int) { t.n += by }
+fn c(t: T) { t.n *= rand() }
+fn d(t: T, by: int) { t.x = t.x * by }
+fn e(n: int) -> float = n * rand()
+var n = 3
+n *= 0.5
+//! between `f32` and `float`
+//! write `f32(...)`
+//! write `i32(...)`
+//! write `t.n = i32(float(t.n) * ...)`
+//! write `float(...)`
+//! write `n = int(float(n) * ...)`

@@ -66,7 +66,7 @@ A game that runs on two computers and only sends moves needs both to get the sam
 
 ### 6. The advice for `+=` on a small number column goes in a circle
 
-**Status:** open.
+**Status:** fixed here. When the place is a whole number and the rest isn't, the advice is to write it out: `n = int(float(n) * ...)`.
 
 **Tried:** `b.x += rand()`, where `x` is an `f32`.
 

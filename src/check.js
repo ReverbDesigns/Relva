@@ -284,7 +284,7 @@ export class Checker {
     }
     const p = this.place(s.place);
     if (p.t.k === 'list' && s.op === '+') return { s: 'Expr', e: { h: 'B', f: 'extend', place: p, args: [this.fit(this.ex(s.e, p.t), p.t, s.e.pos)], t: UNIT } };
-    const rhs = this.ex(s.e, isNum(p.t) ? p.t : undefined), r = this.arith(s.op, { ...p }, rhs, s.pos);
+    const rhs = this.ex(s.e, isNum(p.t) ? p.t : undefined), name = e => e.k === 'Name' ? e.n : e.k === 'Field' ? `${name(e.e)}.${e.n}` : 'x', r = this.arith(s.op, { ...p }, rhs, s.pos, undefined, name(s.place));
     if (r.t !== p.t) this.err(`this would turn \`${tstr(p.t)}\` into \`${tstr(r.t)}\``, s.pos);
     return { s: 'Assign', place: p, e: r.b, op: s.op, r };
   }
@@ -526,7 +526,7 @@ export class Checker {
     }
     if (['==', '!=', '<', '<=', '>', '>='].includes(op)) return this.compare(op, this.ex(e.a), this.ex(e.b), e);
     const w = want && (isNum(want) || this.ty.vecOf(want)) ? want : undefined;
-    return this.arith(op, this.ex(e.a, isNum(w || UNIT) ? w : undefined), this.ex(e.b, isNum(w || UNIT) ? w : undefined), e.pos);
+    return this.arith(op, this.ex(e.a, isNum(w || UNIT) ? w : undefined), this.ex(e.b, isNum(w || UNIT) ? w : undefined), e.pos, w);
   }
   compare(op, a, b, e) {
     const eq = op === '==' || op === '!=';
@@ -538,7 +538,12 @@ export class Checker {
     if (eq ? (a.t.k === 'back' || a.t.k === 'tableref' || a.t === UNIT || a.t === NONE) : !(isNum(a.t) || a.t === TEXT)) this.err(`\`${op}\` doesn't work on \`${tstr(a.t)}\``, e.pos, a.t.k === 'opt' && isNum(a.t.of) ? 'it might be `none`: use `??` or `if let` first' : undefined);
     return { h: 'Cmp', op, a, b, t: BOOL };
   }
-  arith(op, a, b, pos) {
+  // what to write when two kinds of number meet. After `place +=` only the right side can be converted
+  mixed(op, a, b, want, place) {
+    const fl = [a, b].filter(isFloat), to = place ? a : fl.length === 1 ? fl[0] : want === a || want === b ? want : fl.length ? FLOAT : INT;
+    return `numbers never convert silently: write \`${place && fl.length === 1 && fl[0] === b ? `${place} = ${tstr(a)}(float(${place}) ${op} ...)` : `${tstr(to)}(...)`}\``;
+  }
+  arith(op, a, b, pos, want, place) {
     const va = this.ty.vecOf(a.t), vb = this.ty.vecOf(b.t);
     if (va || vb) {
       if (!['+', '-', '*', '/'].includes(op)) this.err(`\`${op}\` doesn't work on \`${tstr(va ? a.t : b.t)}\``, pos);
@@ -552,7 +557,7 @@ export class Checker {
     if (!isNum(a.t) || a.t !== b.t) {
       const m = [a.t, b.t].find(t => t.k === 'opt');
       this.err(`I can't use \`${op}\` between \`${tstr(a.t)}\` and \`${tstr(b.t)}\``, pos,
-        m ? (a.weak || b.weak ? 'the row may have been deleted by a `commit`: check it with `if let`' : 'one side might be `none`: use `??`, `if let` or `!`') : isNum(a.t) && isNum(b.t) ? `numbers never convert silently: write \`${isFloat(a.t) || isFloat(b.t) ? 'float' : 'int'}(...)\`` : a.t === TEXT || b.t === TEXT ? 'put values in text with `"{value}"`' : undefined);
+        m ? (a.weak || b.weak ? 'the row may have been deleted by a `commit`: check it with `if let`' : 'one side might be `none`: use `??`, `if let` or `!`') : isNum(a.t) && isNum(b.t) ? this.mixed(op, a.t, b.t, want, place) : a.t === TEXT || b.t === TEXT ? 'put values in text with `"{value}"`' : undefined);
     }
     if (['&', '|', '^', '<<', '>>'].includes(op) && !isInt(a.t)) this.err(`\`${op}\` needs whole numbers`, pos);
     return { h: 'Arith', op, a, b, t: a.t, pos };
