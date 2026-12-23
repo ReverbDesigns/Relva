@@ -56,10 +56,22 @@ let t = clock()
 attempt { for i in 0..300_000 { attempt { let r = rows[i % 100]; r.n += 1; r.t = "b"; r.xs[0] = i; if i % 7 < 3 { reject } } }; reject }
 print((clock() - t) * 1000.0)
 assert(all(r.n == 0 and r.t == "a" and r.xs == [1, 2, 3] for r in Row))`],
+  // Node and browsers only swap in fast code when a function is called again, and the main program is called once
+  ['a busy loop in the main program, next to the same loop in a function that is called often', 200, 0, `
+table P { x: float, v: float }
+fn step() { for p in P { p.x += p.v * 0.01 } }
+for i in 0..20_000 { new P(float(i), 0.5) }
+for i in 0..3000 { step() }
+let t0 = clock()
+for i in 0..3000 { step() }
+let t1 = clock()
+for i in 0..3000 { for p in P { p.x += p.v * 0.01 } }
+print((clock() - t1) / (t1 - t0) * 100.0)`, '%'],
 ];
-for (const [name, limit, mb, src] of CASES) {
-  const r = compile(src); if (!r.ok) { console.log(r.errors.map(e => formatError(src, e)).join('\n')); process.exit(1); }
-  let best = Infinity, mem = 0; for (let k = 0; k < 3 && best > limit; k++) { let out = ''; const p = instantiate(rt, r.bytes, r.data, { write: s => { out += s; } }); p.main(); best = Math.min(best, parseFloat(out)); mem = p.memory() / 2 ** 20; }
-  const ok = best <= limit && (!mb || mem <= mb); n++; if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${best.toFixed(1)} ms, at most ${limit}${mb ? `; ${mem.toFixed(0)} MB, at most ${mb}` : ''}`);
+for (const [name, limit, mb, src, unit = 'ms'] of CASES) {
+  let best = Infinity, mem = 0; for (let k = 0; k < 3 && best > limit; k++) {
+    const r = compile(src + `\nlet round = ${k}`); if (!r.ok) { console.log(r.errors.map(e => formatError(src, e)).join('\n')); process.exit(1); } // never the same program twice: Node would remember its fast code
+    let out = ''; const p = instantiate(rt, r.bytes, r.data, { write: s => { out += s; } }); p.main(); best = Math.min(best, parseFloat(out)); mem = p.memory() / 2 ** 20; }
+  const ok = best <= limit && (!mb || mem <= mb); n++; if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${best.toFixed(1)} ${unit}, at most ${limit}${mb ? `; ${mem.toFixed(0)} MB, at most ${mb}` : ''}`);
 }
 console.log(`${n - bad} of ${n} costs stay in proportion`); process.exit(bad ? 1 : 0);

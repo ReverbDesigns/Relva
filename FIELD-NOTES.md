@@ -270,13 +270,13 @@ A number, such as how good a move is, can't come out at all. Looking ahead is wh
 
 ### 24. A busy loop at the top level runs 2.4 to 3.8 times slower than it could as WebAssembly
 
-**Status:** open.
+**Status:** fixed here, for browsers as well. In WebAssembly, a loop in code that runs once is now a function of its own, which is called for 1 round, then for 2, 4, 8 and so on, so the fast code gets its chance early. In Chromium `nbody` went from 2,240 to 524 ms, `particles` from 1,626 to 498 and `sieve` from 1,718 to 961; in Node the gain is as large. `tests/cost.mjs` compares such a loop with the same loop in a function.
 
 **Tried:** the benchmarks with `vg run --wasm`, which is also what happens on a computer without `gcc`.
 
 **Happened:** `nbody` takes 1,275 ms instead of 334, `particles` 1,055 instead of 291, `sieve` 995 instead of 407. Node and Chrome first compile quickly and swap in the fast code later, but only at the next call of a function. The main program is called once. The same loop inside a function ran in 308 ms instead of 1,142.
 
-**Expected:** the fast code from the start. In Node, `v8.setFlagsFromString('--no-liftoff')` before the program is compiled does that. In a browser, the compiler would have to put the body of a busy top-level loop into a function of its own. No test in `tests/*.txt` can show this, so it is not fixed here.
+**Expected:** the fast code from the start. In Node, `v8.setFlagsFromString('--no-liftoff')` before the program is compiled does that. In a browser, the compiler would have to put the body of a busy top-level loop into a function of its own. No program in `tests/*.txt` can show this, because the clock stands still there.
 
 ### 25. A function that calls itself 10,000 deep stops in WebAssembly
 

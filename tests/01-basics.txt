@@ -509,3 +509,30 @@ print(b.at.x)
 //> 1.25 0.67474097 1.5625 2.3784142 1.321714
 //> 0.25 1024.0 0.47942555
 //> 0.5896656
+=== loops in code that runs once: values kept from round to round, and every way out
+// values kept from round to round, early returns, jumps out of two loops, rejects inside loops
+table P { n: int, x: float }
+fn seek(limit: int) -> text { var last = 0; for i in 0..limit { if i * i > 500 { return "found {i} after {last}" }; last = i }; return "nothing up to {last}" }
+fn pair(limit: int) -> [int] { var i = 0; while i < limit { var j = 0; while j < i { if i * j == 42 { return [i, j] }; j += 1 }; i += 1 }; return [] }
+fn nested() -> int { return outer(3) + 1 }
+fn outer(k: int) -> int { var s = 0; for a in 0..10 { for b in 0..10 { if b == k { break }; s += a * b }; if s > 60 { return s } }; return -s }
+print(seek(100), seek(3), pair(50), pair(5), nested())
+for i in 0..20 { new P(i, float(i)) }
+var prev = -1; var skipped = 0
+for p in P { attempt { p.x = -p.x; if p.n % 3 == 0 { reject }; if p.n > 15 { p.n = 0; prev = p.n; reject } } else { skipped += 1; if p.n > 17 { break }; continue }; prev = p.n }
+print(prev, skipped, sum(p.x for p in P))
+var n = 27; var steps = 0
+while n != 1 { n = if n % 2 == 0 { n / 2 } else { 3 * n + 1 }; steps += 1 }
+print(steps)
+var fib = [0, 1]; for i in 0..60 { fib.push(fib[i] + fib[i + 1]) }; print(fib[60])
+for i in 9_223_372_036_854_775_800..9_223_372_036_854_775_807 { if i % 3 == 0 { print(i) } }
+let big = -9_223_372_036_854_775_807; for i in big..9_223_372_036_854_775_807 { if i > big + 5 { print(i); break } }
+for i in 5..1 { print("never") }
+//> found 23 after 22 nothing up to 2 [7, 6] [] 64
+//> 14 9 40.0
+//> 111
+//> 1548008755920
+//> 9223372036854775800
+//> 9223372036854775803
+//> 9223372036854775806
+//> -9223372036854775801
