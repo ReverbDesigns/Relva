@@ -416,3 +416,23 @@ print("{if n == 0 { attempt { n = 1; if not append_file("log.txt", "x") { fail("
 **Happened:** it compiles, and it writes the file, although the block is rejected. The rules for whole functions looked at every expression except the ones in the `{}` of a text. The rule that a function may not change `T.n` both directly and through `mut` was skipped there too, so `print("{f(mut t.n)}")` was accepted where `let x = f(mut t.n)` was refused.
 
 **Expected:** the same rules inside a text as outside.
+
+### 31. A list stays empty after a `reject`
+
+**Status:** fixed.
+
+**Tried:**
+
+```
+var xs = [1, 2, 3]
+attempt {
+  xs.push(4)
+  let ys = [if xs.len == 4 { xs.clear(); 1 } else { 0 }; 2]
+  reject
+}
+print(xs)
+```
+
+**Happened:** `[]`. The value in `[value; n]` had a name in the compiler's tree that most of its passes skip, because the same name usually holds a variable. So the pass that asks how a block changes a list saw only the `push`, and thought that cutting the list back to its old length would undo everything.
+
+**Expected:** `[1, 2, 3]`. The value has a name of its own now, so no pass can miss it.

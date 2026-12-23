@@ -232,7 +232,7 @@ export class Lower {
       if (h.h === 'Var') { (seen.get(h.v) || seen.set(h.v, []).get(h.v)).push({ h, sq, nest }); return; }
       if (h.cond || h.p === 'bind' || h.gen || h.s === 'Let' || h.s === 'LetElse') { if (h.v) decl.set(h.v, null); if (h.iv) decl.set(h.iv, null); }
       const n2 = h.gs || h.s === 'For' || h.s === 'While' || h.s === 'Attempt' || h.blk ? nest + '/x' + seq++ : nest;
-      for (const k in h) if (!LINKS.has(k)) ex(h[k], sq, n2); if (h.p === 'const' || h.h === 'Fill') ex(h.v, sq, n2);
+      for (const k in h) if (!LINKS.has(k)) ex(h[k], sq, n2); if (h.p === 'const') ex(h.v, sq, n2);
     };
     const block = (b, nest) => { for (const s of b.ss) st(s, nest); if (b.val) ex(b.val, ++seq, nest); };
     const conds = (cs, nest) => cs.forEach(c => { ex(c.e, ++seq, nest); if (c.v) decl.set(c.v, nest); });
@@ -722,7 +722,7 @@ export class Lower {
   // ---- lists
   eList(h) { const n = h.items.length; if (!n) return { l: [NULL], own: true, fixed: true }; const el = h.t.of, vs = this.takeAll(h.items), p = this.call('rt_list_new', 'p', [J(this.layout(el).stride), J(n), I(0)]); vs.forEach((l, i) => this.storeAt(el, this.tmp(this.elem(p, I(i), el)), l)); return { l: [p], own: true }; }
   eFill(h) {
-    const [v, c] = this.evs([h.v, h.n]), n = this.atom(c.l[0]), el = h.t.of, l = this.use(v).map(e => this.atom(e)), p = this.call('rt_list_new', 'p', [J(this.layout(el).stride), n, I(this.line(h.pos))]);
+    const [v, c] = this.evs([h.e, h.n]), n = this.atom(c.l[0]), el = h.t.of, l = this.use(v).map(e => this.atom(e)), p = this.call('rt_list_new', 'p', [J(this.layout(el).stride), n, I(this.line(h.pos))]);
     this.forN(this.tmp(U('wrap', 'i32', n)), i => this.storeAt(el, this.tmp(this.elem(p, i, el)), this.copy(el, l)), 'i32', { indep: !this.heap(el) }); return { l: [p], own: true };
   }
   pushTo(el, p, ls) { // p: local holding the list pointer

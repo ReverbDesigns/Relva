@@ -241,3 +241,25 @@ for round in 0..2 {
 //> x1y1 y1 y1 y1 ["x1", "y1"]
 //> gone gone gone none ["x1"]
 //> z1z1 z1 z1 z1 ["x1", "z1"]
+=== a list that is emptied inside the value of a filled list
+fn last_one(mut xs: [int]) -> int { let x = xs.last()!; xs.pop(); return x }
+var xs = [1, 2, 3]
+attempt {
+  xs.push(4)
+  let ys = [if xs.len == 4 { xs.clear(); 1 } else { 0 }; 2]
+  assert("{ys} {xs}" == "[1, 1] []")
+  reject
+}
+print(xs)
+attempt {
+  let ys = [last_one(mut xs); 2]
+  assert("{ys} {xs}" == "[3, 3] [1, 2]")
+  xs.push(9)
+  xs.push(9)
+  reject
+}
+print(xs)
+print(xs.len, [last_one(mut xs); 2], xs.len)
+//> [1, 2, 3]
+//> [1, 2, 3]
+//> 3 [3, 3] 2

@@ -508,7 +508,7 @@ export class Checker {
     hs = hs.map((h, i) => this.fit(h, et, e.items[i].pos)); return { h: 'List', items: hs, t: this.ty.list(et) };
   }
   storable(t, pos) { if (t.k === 'back' || t.k === 'tableref' || t === UNIT || t === NEVER) this.err(`a list can't hold ${t.k === 'back' ? 'back-links; copy them first with `[x for x in ...]`' : 'this'}`, pos); }
-  eFill(e, want) { const w = want?.k === 'list' ? want.of : undefined; let v = this.ex(e.e, w); if (w) v = this.fit(v, w, e.e.pos); if (v.t === NONE) this.err('I cannot tell what kind of optional this is', e.pos); this.storable(v.t, e.pos); return { h: 'Fill', v, n: this.fit(this.ex(e.n, INT), INT, e.n.pos), t: this.ty.list(v.t) }; }
+  eFill(e, want) { const w = want?.k === 'list' ? want.of : undefined; let v = this.ex(e.e, w); if (w) v = this.fit(v, w, e.e.pos); if (v.t === NONE) this.err('I cannot tell what kind of optional this is', e.pos); this.storable(v.t, e.pos); return { h: 'Fill', e: v, n: this.fit(this.ex(e.n, INT), INT, e.n.pos), t: this.ty.list(v.t) }; }
   eComp(e, want) {
     const w = want?.k === 'list' ? want.of : undefined;
     return this.gens(e.gens, gs => {
@@ -966,7 +966,7 @@ export class Checker {
       if (h.s === 'Delete') wr(x.dels, h.e.t.table, this.rowRoot(h.e));
       if (h.s === 'Clear') wr(x.dels, h.table, '*');
       for (const k in h) if (!LINKS.has(k)) go(h[k]);
-      if (h.p === 'const') go(h.v); if (h.h === 'Fill') go(h.v);
+      if (h.p === 'const') go(h.v);
     };
     go(body); return x;
   }

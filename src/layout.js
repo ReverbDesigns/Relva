@@ -31,7 +31,7 @@ export function planLayout(ck, roots) {
         for (const g of gens) { if (g.kind === 'table') scans.add(g.v); if (g.kind === 'back') { touch(reg, g.row, g.f.owner, [g.f.id + ':head']); touch(r2, { h: 'Var', v: g.v }, g.f.link.owner, [g.f.id + ':next']); go(g.row, reg, w); } else { go(g.e, reg, w); go(g.lo, reg, w); go(g.hi, reg, w); } go(g.where, r2, w2); }
         for (const k in h) if (!LINKS.has(k) && k !== 'g' && k !== 'gs') go(h[k], r2, w2); return;
       }
-      for (const k in h) if (!LINKS.has(k)) go(h[k], reg, w); if (h.h === 'Fill' || h.p === 'const') go(h.v, reg, w);
+      for (const k in h) if (!LINKS.has(k)) go(h[k], reg, w); if (h.p === 'const') go(h.v, reg, w);
     };
     go(inst.body, region(fnW.get(inst)), fnW.get(inst)); if (recs.selfCall) recs.forEach(r => { r.w *= 10; });
   }
