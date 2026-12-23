@@ -82,3 +82,41 @@ for i in 0..xs.len { for j in 0..i + 2 { if j > 2 { print("next") }; print(xs[j]
 //> 3
 //> next
 //x index 3 is outside a list of length 3
+=== ranges up to the largest number, and with it
+let top = 9_223_372_036_854_775_807
+let low = -top - 1
+var k = 0
+for i in top - 2..=top { k += 1 }
+print(k, [i - top for i in top - 3..=top], [i - low for i in low..=low + 2], count(i for i in top..=top), len([i for i in top..=top - 1]), len([i for i in top..=low]))
+print(any(i == top for i in top - 9..=top), sum(top - i for i in top - 4..=top), len([1 for i in top - 5..top]))
+// written out, the end is known before the program runs
+for i in 9223372036854775805..=9223372036854775807 { k += i % 10 }
+for i in 9223372036854775805..=9223372036854775806 { k += i % 10 }
+print(k)
+// breaks, rounds that end early, and an end that changes on the way
+fn find(from: int, to: int, x: int) -> int { for i in from..=to { if i % 3 == 0 { continue }; if i % 1000 == x { return i } }; return -1 }
+print(find(top - 1500, top, 806) - top, find(top - 1500, top, 807) - top, find(top - 5, top, 3), find(low, top, 993))
+var end = top - 1
+var seen = [0; 0]
+for i in end - 1..=end { end = top; for j in i..=top { if j - i < 2 { seen.push(top - j) } } }
+print(seen, end == top)
+// long enough to be moved into a function of its own, and to be cut in pieces
+var h = 7
+for i in top - 5000..=top { h = (h * 31 + i % 1000) % 1_000_003; if i == top { h += 1 } }
+var g = 7
+var i = top - 5000
+while true { g = (g * 31 + i % 1000) % 1_000_003; if i == top { g += 1; break }; i += 1 }
+print(h == g)
+// the checks of a list still see every index
+let xs = [1, 2, 3, 4, 5]
+fn upto(xs: [int], from: int, to: int) -> int { var s = 0; for i in from..=to { s += xs[i] * 10; s -= xs[i] }; return s }
+print(upto(xs, 0, 4), upto(xs, 3, 2), upto(xs, 4, 4), upto(xs, top, low))
+print(upto(xs, 2, 5))
+//> 3 [-3, -2, -1, 0] [0, 1, 2] 1 0 0
+//> true 10 5
+//> 32
+//> -1001 0 -1 -9223372036854775007
+//> [2, 1, 1, 0] true
+//> true
+//> 135 0 45 0
+//x index 5 is outside a list of length 5

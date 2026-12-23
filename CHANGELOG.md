@@ -1,5 +1,9 @@
 # What changed
 
+## After 0.5
+
+* **A loop up to the largest number runs.** `for i in top - 2..=top`, where `top` is the largest `int`, ran no round at all and said nothing. The end plus one had wrapped around to the smallest number.
+
 ## 0.5
 
 **Please update.** Two bugs in earlier versions broke the promise that a `reject` takes everything back, without any error:

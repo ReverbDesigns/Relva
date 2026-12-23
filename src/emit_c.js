@@ -88,6 +88,7 @@ static inline i64 vg_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__builtin
           const v = `ix${s.id}`, step = s.step || 1;
           if (s.par) { const red = new Set([...s.red.map(r => r.id), ...(s.turns || [])]), pr = [...setsIn(s.body, new Set([s.id]))].filter(i => !red.has(i)); p(`#pragma omp parallel for ${s.turns ? 'schedule(static, 1) ordered' : 'schedule(static)'} if (${x(s.hi)} > ${s.turns ? 2 : 8192})${pr.length ? ` private(${pr.map(i => 'l' + i).join(',')})` : ''}${s.red.map(r => ` reduction(+:l${r.id})`).join('')}`); }
           else if (s.indep) p('#pragma GCC ivdep');
+          if (s.last) { p(`if (${x(s.lo)} <= ${x(s.hi)}) { i64 ${v} = ${x(s.lo)}; do {`); const i = ind; ind += '  '; p(`l${s.id} = ${v};`); stmts(s.body); ind = i; return p(`} while (${v}++ < ${x(s.hi)}); }`); } // the largest number has no number after it, so this asks first and counts then
           p(`for (i64 ${v} = ${x(s.lo)}; ${v} < ${s.hi.t === 'i64' ? x(s.hi) : '(i64)' + x(s.hi)}; ${step === 1 ? v + '++' : `${v} += ${step}`}) {`); const i = ind; ind += '  ';
           if (s.t === 'r') alias.set(s.id, v); else p(`l${s.id} = (${CT[s.t]})${v};`); const uses = s.t === 'i32'; if (uses) alias.set(s.id, v);
           if (uses) { const o = alias.get(s.id); alias.set(s.id, o); } stmts(s.body); ind = i; alias.delete(s.id); return p('}');

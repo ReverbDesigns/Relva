@@ -487,11 +487,11 @@ export class Lower {
   gen(g, eff, body, s) {
     const run = f => { this.blk(cont => { this.push(); this.where(g, cont); f(cont, this.frames.length - 1); this.pop(); }); };
     if (g.kind === 'range') {
-      const [a, b] = this.withMuts([g.lo, g.hi], () => this.evs([g.lo, g.hi]).map(v => this.tmp(v.l[0]))), hi = g.incl ? this.tmp(B('add', 'i64', b, J(1))) : b;
+      const [a, b] = this.withMuts([g.lo, g.hi], () => this.evs([g.lo, g.hi]).map(v => this.tmp(v.l[0]))), last = g.incl && !(b.k === 'c' && b.v < 2n ** 63n - 1n), hi = g.incl && !last ? J(b.v + 1n) : b; // `last`: the loop runs up to and with `hi`, because the largest number has no number after it
       const lo = a.k === 'l' ? this.tmp({ ...a }) : a, h2 = hi.k === 'l' ? this.tmp({ ...hi }) : hi, pv = this.proven; this.proven = this.provenIn(g, eff);
-      const go = () => { const v = this.loc('i64'), x = this.into(() => { this.vmap.set(g.v, { l: [v], own: false }); run(body); }); this.emit({ s: 'for', id: v.id, t: 'i64', lo, hi: h2, body: x.r }); }, hs = s && !this.checked ? this.hoistable(g, [s.b, g.where], eff) : null;
+      const go = () => { const v = this.loc('i64'), x = this.into(() => { this.vmap.set(g.v, { l: [v], own: false }); run(body); }); this.emit({ s: 'for', id: v.id, t: 'i64', lo, hi: h2, last, body: x.r }); }, hs = s && !this.checked ? this.hoistable(g, [s.b, g.where], eff) : null;
       if (hs) { // check the whole range once, then run a version of the loop without checks
-        let ok = null; for (const [xs, [mn, mx]] of hs) { const n = this.lens?.get(xs) || this.tmp(LEN(this.vmap.get(xs).l[0])), c = B('and', 'i32', cmp('ge', lo, J(-mn)), cmp('le', h2, B('sub', 'i64', this.ext(n), J(mx)))); ok = ok ? this.tmp(B('and', 'i32', ok, c)) : this.tmp(c); }
+        let ok = null; for (const [xs, [mn, mx]] of hs) { const n = this.lens?.get(xs) || this.tmp(LEN(this.vmap.get(xs).l[0])), c = B('and', 'i32', cmp('ge', lo, J(-mn)), cmp(last ? 'lt' : 'le', h2, B('sub', 'i64', this.ext(n), J(mx)))); ok = ok ? this.tmp(B('and', 'i32', ok, c)) : this.tmp(c); }
         this.iff(ok, () => { const r = this.ranges; this.ranges = new Map([...(r || []), [g.v, hs]]); go(); this.ranges = r; }, go);
       } else go();
       this.proven = pv; return;

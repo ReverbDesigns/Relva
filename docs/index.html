@@ -2469,11 +2469,11 @@ class Lower {
   gen(g, eff, body, s) {
     const run = f => { this.blk(cont => { this.push(); this.where(g, cont); f(cont, this.frames.length - 1); this.pop(); }); };
     if (g.kind === 'range') {
-      const [a, b] = this.withMuts([g.lo, g.hi], () => this.evs([g.lo, g.hi]).map(v => this.tmp(v.l[0]))), hi = g.incl ? this.tmp(B('add', 'i64', b, J(1))) : b;
+      const [a, b] = this.withMuts([g.lo, g.hi], () => this.evs([g.lo, g.hi]).map(v => this.tmp(v.l[0]))), last = g.incl && !(b.k === 'c' && b.v < 2n ** 63n - 1n), hi = g.incl && !last ? J(b.v + 1n) : b; // `last`: the loop runs up to and with `hi`, because the largest number has no number after it
       const lo = a.k === 'l' ? this.tmp({ ...a }) : a, h2 = hi.k === 'l' ? this.tmp({ ...hi }) : hi, pv = this.proven; this.proven = this.provenIn(g, eff);
-      const go = () => { const v = this.loc('i64'), x = this.into(() => { this.vmap.set(g.v, { l: [v], own: false }); run(body); }); this.emit({ s: 'for', id: v.id, t: 'i64', lo, hi: h2, body: x.r }); }, hs = s && !this.checked ? this.hoistable(g, [s.b, g.where], eff) : null;
+      const go = () => { const v = this.loc('i64'), x = this.into(() => { this.vmap.set(g.v, { l: [v], own: false }); run(body); }); this.emit({ s: 'for', id: v.id, t: 'i64', lo, hi: h2, last, body: x.r }); }, hs = s && !this.checked ? this.hoistable(g, [s.b, g.where], eff) : null;
       if (hs) { // check the whole range once, then run a version of the loop without checks
-        let ok = null; for (const [xs, [mn, mx]] of hs) { const n = this.lens?.get(xs) || this.tmp(LEN(this.vmap.get(xs).l[0])), c = B('and', 'i32', cmp('ge', lo, J(-mn)), cmp('le', h2, B('sub', 'i64', this.ext(n), J(mx)))); ok = ok ? this.tmp(B('and', 'i32', ok, c)) : this.tmp(c); }
+        let ok = null; for (const [xs, [mn, mx]] of hs) { const n = this.lens?.get(xs) || this.tmp(LEN(this.vmap.get(xs).l[0])), c = B('and', 'i32', cmp('ge', lo, J(-mn)), cmp(last ? 'lt' : 'le', h2, B('sub', 'i64', this.ext(n), J(mx)))); ok = ok ? this.tmp(B('and', 'i32', ok, c)) : this.tmp(c); }
         this.iff(ok, () => { const r = this.ranges; this.ranges = new Map([...(r || []), [g.v, hs]]); go(); this.ranges = r; }, go);
       } else go();
       this.proven = pv; return;
@@ -3118,6 +3118,7 @@ static inline i64 vg_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__builtin
           const v = `ix${s.id}`, step = s.step || 1;
           if (s.par) { const red = new Set([...s.red.map(r => r.id), ...(s.turns || [])]), pr = [...setsIn(s.body, new Set([s.id]))].filter(i => !red.has(i)); p(`#pragma omp parallel for ${s.turns ? 'schedule(static, 1) ordered' : 'schedule(static)'} if (${x(s.hi)} > ${s.turns ? 2 : 8192})${pr.length ? ` private(${pr.map(i => 'l' + i).join(',')})` : ''}${s.red.map(r => ` reduction(+:l${r.id})`).join('')}`); }
           else if (s.indep) p('#pragma GCC ivdep');
+          if (s.last) { p(`if (${x(s.lo)} <= ${x(s.hi)}) { i64 ${v} = ${x(s.lo)}; do {`); const i = ind; ind += '  '; p(`l${s.id} = ${v};`); stmts(s.body); ind = i; return p(`} while (${v}++ < ${x(s.hi)}); }`); } // the largest number has no number after it, so this asks first and counts then
           p(`for (i64 ${v} = ${x(s.lo)}; ${v} < ${s.hi.t === 'i64' ? x(s.hi) : '(i64)' + x(s.hi)}; ${step === 1 ? v + '++' : `${v} += ${step}`}) {`); const i = ind; ind += '  ';
           if (s.t === 'r') alias.set(s.id, v); else p(`l${s.id} = (${CT[s.t]})${v};`); const uses = s.t === 'i32'; if (uses) alias.set(s.id, v);
           if (uses) { const o = alias.get(s.id); alias.set(s.id, o); } stmts(s.body); ind = i; alias.delete(s.id); return p('}');
@@ -3199,7 +3200,7 @@ function enterAgain(prog) {
       const call = { s: 'call', f: g.name, args: g.params.map(mine), rets: [...outs, why.id] }, jumps = ways.map((lb, i) => when(B('i32', 'eq', why, C('i32', i + 2)), lb === 'ret' ? ret(result) : br(lb)));
       const grow = [set(size, sel(B('i32', 'lt', size, C(t, 2 ** 28)), B(t, 'add', size, size), size)), br(go)], start = set(size, C(t, s.step || 1));
       return { s: 'blk', lb: over, body: ranged
-        ? [set(at, s.lo), start, { s: 'loop', lb: go, body: [when(B('i32', 'ge', at, s.hi), br(over)), set(to, sel(B('i32', 'lt', size, B(t, 'sub', s.hi, at)), B(t, 'add', at, size), s.hi)), call, set(at, to), ...jumps, ...grow] }]
+        ? [set(at, s.lo), start, { s: 'loop', lb: go, body: s.last ? [when(B('i32', 'gt', at, s.hi), br(over)), set(to, sel(B('i32', 'lt', B(t, 'sub', size, C(t, 1n)), B(t, 'sub', s.hi, at)), B(t, 'add', at, B(t, 'sub', size, C(t, 1n))), s.hi)), call, ...jumps, when(B('i32', 'eq', to, s.hi), br(over)), set(at, B(t, 'add', to, C(t, 1n))), ...grow] : [when(B('i32', 'ge', at, s.hi), br(over)), set(to, sel(B('i32', 'lt', size, B(t, 'sub', s.hi, at)), B(t, 'add', at, size), s.hi)), call, set(at, to), ...jumps, ...grow] }]
         : [start, { s: 'loop', lb: go, body: [call, when(none(why), br(over)), ...jumps, ...grow] }] };
     };
     f.body = walk(f.body); prog.funcs.push(...made); const left = count(f.body); f.locals = f.locals.map((t, i) => left.has(i) || f.params.includes(i) ? t : null);
@@ -3300,7 +3301,8 @@ function emitWasm(prog) {
         case 'blk': a.push(0x02, 0x40); labels.push(s.lb); stmts(s.body); a.push(0x0b); labels.pop(); return;
         case 'loop': return withCols(s.body, () => { a.push(0x03, 0x40); labels.push(s.lb); stmts(s.body); a.push(0x0b); labels.pop(); });
         case 'br': return br(0x0c, s.lb); case 'brif': x(s.c); return br(0x0d, s.lb);
-        case 'for': return withCols(s.body, () => { const w = s.t === 'i64', lt = () => { lget(s.id); x(s.hi); a.push(w ? 0x53 : 0x48); }; x(s.lo); lset(s.id); lt(); a.push(0x04, 0x40, 0x03, 0x40); labels.push(null, null); stmts(s.body); lget(s.id); if (w) a.push(0x42, 1, 0x7c); else { i32(s.step || 1); a.push(0x6a); } lset(s.id); lt(); a.push(0x0d, 0, 0x0b, 0x0b); labels.pop(); labels.pop(); });
+        case 'for': return withCols(s.body, () => { const w = s.t === 'i64', lt = () => { lget(s.id); x(s.hi); a.push(w ? 0x53 : 0x48); }, on = () => { lget(s.id); if (w) a.push(0x42, 1, 0x7c); else { i32(s.step || 1); a.push(0x6a); } lset(s.id); }; x(s.lo); lset(s.id); if (s.last) { lget(s.id); x(s.hi); a.push(0x57); } else lt(); a.push(0x04, 0x40, 0x03, 0x40); labels.push(null, null); stmts(s.body);
+          if (s.last) { lget(s.id); on(); x(s.hi); a.push(0x53); } else { on(); lt(); } a.push(0x0d, 0, 0x0b, 0x0b); labels.pop(); labels.pop(); });
         case 'lane': lget(s.of); i32(s.k); a.push(0x6a); return lset(s.id);
         case 'ret': s.es.forEach(x); a.push(0x0f); return;
         case 'chk': x(s.i); x(s.n); a.push(s.n.t === 'i64' ? 0 : 0xad, 0x5a, 0x04, 0x40); i32(1); i32(s.line); x(s.i); x(s.n); a.push(0xad); call('rt_trap'); a.push(0x00, 0x0b); return;
