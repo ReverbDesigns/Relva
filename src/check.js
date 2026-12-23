@@ -915,6 +915,7 @@ export class Checker {
       if (!(h.h || h.s || h.p || h.gen || h.blk || h.cond || h.arg || h.arm || (h.e && h.fmt !== undefined))) return;
       if (h.h === 'Col') { x.reads.add(h.f); x.readVia.push({ f: h.f, r: this.rowRoot(h.row), pos: h.pos }); go(h.row); return; }
       if (h.h === 'Back' || h.h === 'BackLen' || (h.gen && h.kind === 'back')) { x.reads.add(h.f.link); x.readVia.push({ f: h.f.link, r: '*', pos: h.pos }); }
+      if (h.h === 'Doomed') x.readVia.push({ f: h.e.t.table, r: this.rowRoot(h.e), pos: h.pos }); // the mark of a row belongs to its table, not to a field
       if (h.h === 'Find') h.table.keys.forEach(k => x.reads.add(k));
       if (h.h === 'New') { x.news.add(h.table); }
       if (h.h === 'Print') x.prints = true;
@@ -985,7 +986,10 @@ export class Checker {
       if (f.chain) return bad(`it re-links \`${f.owner.name}.${f.name}\`, which has back-links`); if (!f.t || this.ty.hasHeap(f.t)) return bad(`it changes text or lists in \`${f.owner.name}.${f.name}\``);
       const r = e.readVia.find(q => q.f === f && q.r !== v); if (r) return bad(`it changes \`${f.owner.name}.${f.name}\` while also reading it from other rows`, r.pos, 'the answer would depend on timing: write to a second field, then copy it over in another loop');
     }
-    for (const [t, s] of e.dels) if ([...s].some(r => r !== v)) return bad(`it deletes rows other than \`${v.name}\``);
+    for (const [t, s] of e.dels) {
+      if ([...s].some(r => r !== v)) return bad(`it deletes rows other than \`${v.name}\``);
+      const r = e.readVia.find(q => q.f === t && q.r !== v); if (r) return bad(`it deletes rows of \`${t.name}\` while also asking whether other rows are doomed`, r.pos, 'the answer would depend on timing: ask in one loop, and delete in another');
+    }
     return { ok: true, eff: e };
   }
   loopRules(h, inst) {

@@ -12,7 +12,7 @@ What held up: 20,778 of the test programs and examples with one to three random 
 
 ### 1. A `par for` could ask whether other rows are doomed while it deletes rows
 
-**Status:** open.
+**Status:** fixed here. The loop is refused, also when a function does the asking.
 
 **Tried:** `par for b in Bead { if let a = b.ahead { if doomed(a) { delete b } } }`, on a chain of 400,000 beads whose first one is doomed.
 

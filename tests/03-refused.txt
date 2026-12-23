@@ -258,3 +258,16 @@ fn d(x: f32, n: int) -> f32 = max(x, n)
 //! write `f32(...)`
 //! write `int(...)`
 //! `max` needs two numbers of the same type, not `f32` and `int`
+=== a par for can't ask about the marks it is making
+table Bead { n: int, ahead: Bead?, gone: bool = false }
+fn loose(b: Bead) -> bool = if let a = b.ahead { doomed(a) } else { false }
+fn one() { par for b in Bead { if let a = b.ahead { if doomed(a) { delete b } } } }
+fn two() { par for b in Bead { if loose(b) { delete b } } }
+fn three() { par for b in Bead { if count(x for x in Bead where doomed(x)) < b.n { delete b } } }
+fn fine() { par for b in Bead { b.gone = loose(b) }; par for b in Bead { if b.gone and not doomed(b) { delete b } } }
+one(); two(); three(); fine()
+//! line 3:56
+//! line 4:35
+//! line 5:65
+//! this loop can't run in parallel: it deletes rows of `Bead` while also asking whether other rows are doomed
+//! ask in one loop, and delete in another
