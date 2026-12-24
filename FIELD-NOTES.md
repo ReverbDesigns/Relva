@@ -724,14 +724,47 @@ This changes every call from C. A call that chooses the current world would have
 
 ### 50. `back` lists are slow to read, and fill most of the undo notes
 
-**Status:** open. Two outside benchmarks of 4067929 and 2df198a led to it. They are in [`bench/peers`](bench/peers/README.md).
+**Status:** fixed, at a price for programs that mostly change such lists. The tests are in `tests/02-tables.txt` and `tests/cost.mjs`. Two outside benchmarks of 4067929 and 2df198a led to it. They are in [`bench/peers`](bench/peers/README.md).
 
 **Tried:** 4,000 teams with 50 jobs each. Every question adds up the hours of about eleven teams, `sum(j.hours for j in t.jobs)`, and the jobs of a team are far apart in the table.
 
 **Happened:** 240,000 questions took 1,244 ms on an Intel server, and 916 ms with Flecs. The same steps written by hand in C took about 140 ms.
 
-**Why:** a `back` list is a chain. Each row knows only the next one, so the processor has to wait for one row before it can ask for the next. Adding up takes roughly four fifths of the time here, and undo is the smaller part. With the jobs of each team side by side in the table, a similar run took 350 to 620 ms.
+**Why:** a `back` list was a chain. Each row knew only the next one, so the processor had to wait for one row before it could ask for the next. Adding up took roughly four fifths of the time here, and undo was the smaller part. With the jobs of each team side by side in the table, a similar run took 350 to 620 ms.
 
-**Also:** when a flight is cancelled, 82.8% of the undo notes (789 of 953 bytes) are for these chains: next, previous, first, last and count. Each is saved in a block of 64 bytes. Smaller blocks were no faster in 40 direct comparisons.
+**Also:** when a flight is cancelled, 82.8% of the undo notes (789 of 953 bytes) were for these chains: next, previous, first, last and count. Each was saved in a block of 64 bytes. Smaller blocks were no faster in 40 direct comparisons.
 
-**Idea:** keep the rows of each list side by side, as an array of row numbers. Reading should gain a lot. Taking a row out of the middle would cost more, and so might saving a list before it changes. That has to be measured before anything is decided.
+**Now:** the rows of each list lie side by side, as an array of row numbers. An `attempt` saves where a list begins and how long it is, and hardly ever its rows. So a cancelled flight takes 404 bytes of undo notes, and 209 of them are for the lists.
+
+* **In a list with room for fewer than 64 rows,** the rows behind one that leaves move up.
+* **With room for 64 or more,** a row that leaves makes a hole, and each row knows its place. Without that, taking a row out of a list of 100,000 took 3,600 ns. The holes are closed when half of the list is holes.
+
+As native programs on one core of an Intel Xeon at 2.6 GHz, the middle of 9 rounds:
+
+| | Chain | Now |
+|---|---:|---:|
+| A question about a team | 4,647 ns | 1,045 ns |
+| A question about a cancelled flight | 288 ns | 196 ns |
+| A question about a late flight | 18 ns | 18 ns |
+| Reading, for each row of a list of 50 | 74 ns | 1.9 ns |
+| Reading, for each row of a list of 100,000 | 3.2 ns | 0.8 ns |
+| Giving a row to another list, 50 rows each | 22 ns | 130 ns |
+| The same with 1,000 rows each | 21 ns | 57 ns |
+| The same with 100,000 rows each | 116 ns | 102 ns |
+| The same as a trial, 50 rows each | 302 ns | 305 ns |
+| A new row in a list, a million in a row | 18 ns | 41 ns |
+| A `commit` after many deletions | 1.33 ms | 1.62 ms |
+
+How long a chain takes to read depends on where its rows are in memory. For 50 rows it was between 21 and 77 ns from run to run.
+
+**Tried as well:** holes in lists with room for 32. Giving a row to another list of 50 then took less than half as long, but a question about a team 12% longer.
+
+### 51. `len` of an `if` with two `back` lists
+
+**Status:** open. It came up while testing note 50, and is older than that.
+
+**Tried:** `len(if len(T) > 1 { a.js } else { b.js })`, where `js` is a `back` list.
+
+**Happened:** the compiler stops with an exception, "Cannot read properties of undefined (reading 'link')", and doesn't say what is wrong with the program.
+
+**Expected:** a message with the line, or the length. `if len(T) > 1 { len(a.js) } else { len(b.js) }` works.

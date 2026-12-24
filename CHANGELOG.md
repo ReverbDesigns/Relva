@@ -12,6 +12,7 @@ Versions count in hundredths now, because 0.6 sounded closer to finished than it
 * **A loop over a very wide range is as fast as any other** in a browser. From `-5e18` to `5e18` are more numbers than an `int` can count, and such a loop in the main program never got its fast code.
 * **Mistakes show while you type.** `relva lsp` is a language server for any editor that can talk to one, such as Neovim, Helix or Zed. It shows every mistake with its hint, also in the other files a program uses, and counts what is not saved yet.
 * **An extension for VS Code** in `editors/vscode` colours `.rv` files and has that server inside, so there is nothing else to install.
+* **`back` lists are much faster to read.** The rows of a list, such as `t.jobs`, lie side by side now, and no longer in a chain. On an Intel Xeon, 240,000 questions about 4,000 teams take 251 ms on one core and not 1,115, and a question about a cancelled flight about a third less. Changing the lists costs more than before: giving a row to another list takes about 130 ns and not 22 if the lists have 50 rows, and a new row in a list 41 ns and not 18. Reading such a list once makes up for several changes. [Field note 50](FIELD-NOTES.md) has all the numbers.
 * **Compared with Bevy, Flecs and Odin.** [`bench/peers`](bench/peers/README.md) has the results on two processors, also where Relva loses, and everything to repeat them.
 
 ## 0.09
