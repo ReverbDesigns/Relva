@@ -16,6 +16,11 @@ SYS int WideCharToMultiByte(unsigned page, U4 how, const wchar_t *from, int n, c
 SYS int SetThreadStackGuarantee(U4 *size);
 SYS void *AddVectoredExceptionHandler(U4 first, long (*f)(void *));
 SYS void Sleep(U4 ms);
+SYS void *GetStdHandle(U4 which);
+SYS int GetConsoleMode(void *h, U4 *mode);
+SYS unsigned GetConsoleOutputCP(void);
+SYS int SetConsoleOutputCP(unsigned page);
+SYS int ReadConsoleW(void *h, void *to, U4 room, U4 *n, void *);
 #define UTF8 65001
 
 // ---------------------------------------------------------------- memory for tables: first the addresses, then, as a table fills, memory behind them
@@ -58,11 +63,21 @@ static inline int rt_rename(const char *from, const char *to) { // also over a f
 }
 #define rename rt_rename
 
+// ---------------------------------------------------------------- the console, and what is typed there
+static inline size_t rt_read(char *b, size_t n) { // the console gives UTF-16 with "\r\n", and Ctrl+Z on a new line for the end
+  static wchar_t w[8192]; U4 m, got = 0, k = 0; void *h = GetStdHandle((U4)-10); if (!GetConsoleMode(h, &m)) return fread(b, 1, n, stdin);
+  do { if (!ReadConsoleW(h, w, 8192, &got, 0) || !got || w[0] == 26) return 0; for (U4 i = 0; i < got; i++) if (w[i] != '\r') w[k++] = w[i]; } while (!k);
+  return (size_t)WideCharToMultiByte(UTF8, 0, w, (int)k, b, (int)n, 0, 0);
+}
+static unsigned rt_page; // what the console was set to before
+static void rt_page_back(void) { if (rt_page) SetConsoleOutputCP(rt_page); }
+#define _exit(code) (rt_page_back(), _exit(code))
+
 // ---------------------------------------------------------------- how a program begins
 extern int __wgetmainargs(int *n, wchar_t ***words, wchar_t ***environment, int patterns, int *mode);
 static __attribute__((noinline, unused)) void rt_windows(int *argc, char ***argv) { // bytes stay as they are, "\n" too. The words after the command become UTF-8, and `*` stays `*`
   for (int i = 0; i < 3; i++) _setmode(i, _O_BINARY);
   wchar_t **w, **e; int n = 0, mode = 0; __wgetmainargs(&n, &w, &e, 0, &mode);
   char **a = malloc((size_t)(n + 1) * sizeof *a); if (a) { for (int i = 0; i < n; i++) { int k = WideCharToMultiByte(UTF8, 0, w[i], -1, 0, 0, 0, 0); a[i] = malloc((size_t)k + 1); if (!a[i]) { n = i; break; } WideCharToMultiByte(UTF8, 0, w[i], -1, a[i], k, 0, 0); } a[n] = 0; *argc = n; *argv = a; }
+  U4 m; if (GetConsoleMode(GetStdHandle((U4)-11), &m) || GetConsoleMode(GetStdHandle((U4)-12), &m)) { unsigned page = GetConsoleOutputCP(); if (page != UTF8 && SetConsoleOutputCP(UTF8)) { rt_page = page; atexit(rt_page_back); } }
 }
-static inline size_t rt_read(char *b, size_t n) { return fread(b, 1, n, stdin); }

@@ -1,9 +1,12 @@
 // Verdigris: runs a program as WebAssembly in Node, with real files. The playground doesn't use this.
-import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url'; import { Worker, isMainThread, workerData } from 'node:worker_threads';
+import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url'; import { isatty, WriteStream } from 'node:tty'; import { Worker, isMainThread, workerData } from 'node:worker_threads';
 import { instantiate, Stop } from './host.js'; import { diskFiles } from './disk.js';
 
 // Output goes straight to the file behind stdout, because on a thread `process.stdout` waits until the program is over. Nobody reading it any more is no mistake.
+// The console of Windows would take those bytes for letters of another alphabet, so there Node has to write.
+const screens = {};
 function say(text, to = 1) {
+  if (process.platform === 'win32' && isatty(to)) return void (screens[to] ??= new WriteStream(to)).write(text);
   for (let b = Buffer.from(text); b.length;) try { b = b.subarray(fs.writeSync(to, b)); } catch (e) { if (e.code === 'EPIPE') process.exit(0); if (e.code !== 'EAGAIN') throw e; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5); }
 }
 // `files` are the names of the source files, for messages. Returns the exit code.
