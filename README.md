@@ -399,7 +399,7 @@ What has been checked:
 * 4,000 random programs printed 120,772 lines, and all of them matched a separate model of the rules.
 * 1,555 random parallel loops, 448 of them with trials in an `attempt`, gave the same answers on 1, 2, 3 and 4 processors, and row by row.
 * 1,500 random programs called from JavaScript gave 360,000 values back unchanged, and kept every row right.
-* 100 random programs called from C gave the same 28,793 answers and errors as from JavaScript, also under memory detectors.
+* 100 random programs called from C gave the same 35,315 answers and errors as from JavaScript, also under memory detectors.
 * `sin`, `exp`, `pow` and their relatives gave the same bits as native code and as WebAssembly, for 4,259,233 values.
 * Every code block on this page is run by the tests.
 <!-- /checks -->
