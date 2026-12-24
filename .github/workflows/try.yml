@@ -1,0 +1,23 @@
+name: try
+on: push
+permissions:
+  contents: read
+jobs:
+  look:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: alone
+        run: |
+          set +e; mkdir a; cd a; printf 'pub table T { a: int }\nfor i in 0..20000 { new T(i) }\npar for t in T { t.a += 1 }\nprint(sum(t.a for t in T), clock() >= 0.0)\npub fn size() -> int = len(T)\n' > game.rv
+          printf '#include "game.h"\n#include <stdio.h>\nint main(void) { game_world *w = game_world_start(NULL); printf("%%d\\n", (int)game_size(w)); return 0; }\n' > main.c
+          node ../bin/relva.js build game.rv; node ../bin/relva.js build game.rv --lib -o game.dll; gcc main.c game.dll -o dll.exe; node ../bin/relva.js build game.rv --lib; gcc main.c libgame.a -o a.exe
+          for f in game.exe game.dll dll.exe a.exe; do echo "$f needs $(objdump -p $f | grep 'DLL Name' | sed 's/.*: //' | grep -v api-ms-win-crt | sort -u | paste -sd' ')"; done
+          export PATH=/c/Windows/System32:/usr/bin; which gcc; for f in game dll a; do ./$f.exe; echo "exit $?"; done
