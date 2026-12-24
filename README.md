@@ -55,9 +55,9 @@ The question and the real change call the same function, so they can't come to d
 
 [`bench/whatif`](bench/whatif) asks such questions 50,000 times about a larger airline, in Relva and in three kinds of JavaScript, and checks that all of them give the same answers. In short, for one question:
 
-* **`attempt` takes about as long as careful undo by hand in JavaScript.** For a late flight, both take 34 ns in a browser. If bookings move too, both take 360. In Node, Relva is slightly ahead. That isn't true of every program: an outside evaluation moved two bookings among 100,000, and `attempt` took about twice as long as undo by hand ([field note 39](FIELD-NOTES.md)).
-* **Copying everything first, the way that can't go wrong in JavaScript, costs about 500,000 ns.**
-* **Four processors answer three times as fast.** 240,000 questions about 4,000 teams took 1.0 to 1.4 seconds on one, and under 0.4 on four, with the same answer.
+* **`attempt` takes about as long as careful undo by hand in JavaScript.** For a late flight, it takes 42 ns in a browser, and undo by hand 50. If bookings move too, it is 400 and 480. In Node, undo by hand is slightly ahead with the first, and Relva by a quarter with the second. That isn't true of every program: an outside evaluation moved two bookings among 100,000, and `attempt` took about twice as long as undo by hand ([field note 39](FIELD-NOTES.md)).
+* **Copying everything first, the way that can't go wrong in JavaScript, costs about 720,000 ns.**
+* **Four processors answer three times as fast.** 240,000 questions about 4,000 teams took about 250 ms on one, and under 90 on four, with the same answer.
 * **A slip of one line spoiled the data without a word** in 13 of 59 cases in JavaScript with undo by hand, and in none of 36 in Relva.
 
 `node bench/whatif/run.mjs` repeats the speed test in a few seconds.

@@ -4,8 +4,8 @@ The same work, written for two game libraries (Bevy ECS 0.20.1 and Flecs 4.2.0),
 
 * **In the game world, Relva is in the fastest group, but not first.** It takes 2.0 to 2.3 ms for a frame with 200,000 units, about as long as Rust tuned by hand. A tuned Flecs version has the lower middle value on both processors we tried.
 * **Relva is not "four times faster than an ECS".** Our first versions for Bevy and Flecs looked like it. A second copy of the positions, kept next to the library, closed the gap to Flecs, and left Bevy at about twice Relva's time.
-* **Undo written for one task is faster than `attempt`.** Odin took between a seventh and three fifths of Relva's time. Relva needs no undo code at all, and that is the difference to weigh.
-* **Lists of links are where Relva loses most.** See [field note 50](../../FIELD-NOTES.md).
+* **Undo written for one task is faster than `attempt`.** Odin took between a quarter and seven tenths of Relva's time. Relva needs no undo code at all, and that is the difference to weigh.
+* **Lists of links were where Relva lost most.** They were chains, and are arrays now ([field note 50](../../FIELD-NOTES.md)). In the test that reads them most, Relva was behind Flecs on Intel. Now it takes about a fifth of the time that Flecs takes.
 
 ## A game world
 
@@ -30,20 +30,34 @@ These versions don't all do the same about dead units. Relva, Odin and tuned Rus
 
 ## What if?
 
-The questions of [`bench/whatif`](../whatif/README.md), as native programs. Each one changes the data, reads off the answer and takes everything back. The middle of 12 rounds:
+The questions of [`bench/whatif`](../whatif/README.md), as native programs. Each one changes the data, reads off the answer and takes everything back. The middle of 12 rounds on an Intel Xeon at 2.6 GHz:
+
+| | Relva | Flecs | Bevy | Odin |
+|---|---:|---:|---:|---:|
+| A late flight | 18.8 ns | 77.6 ns | 154 ns | 9.0 ns |
+| A cancelled flight | 190 ns | 372 ns | 687 ns | 47.1 ns |
+| 240,000 questions about teams | 249 ms | 1,172 ms | 1,476 ms | 176 ms |
+
+The times are for the whole question, not for the undo alone. The Bevy and Flecs versions here are the first ones: nobody has tuned them as in the game world. All but Relva use undo code written for exactly these questions.
+
+A cancelled flight writes 404 bytes of undo notes in 8 pieces, and 209 of them are for `back` lists.
+
+### Before the lists were arrays
+
+The same questions with the older lists, on two other processors:
 
 | | | Relva | Flecs | Bevy | Odin |
 |---|---|---:|---:|---:|---:|
 | A late flight | AMD | 22.7 ns | 88.8 ns | 202 ns | 13.5 ns |
-| | Intel | 16.9 ns | 67.3 ns | 131 ns | not measured |
+| | Intel, 2.1 GHz | 16.9 ns | 67.3 ns | 131 ns | not measured |
 | A cancelled flight | AMD | 310 ns | 394 ns | 771 ns | 45.5 ns |
-| | Intel | 255 ns | 307 ns | 559 ns | not measured |
+| | Intel, 2.1 GHz | 255 ns | 307 ns | 559 ns | not measured |
 | 240,000 questions about teams | AMD | 643 ms | 1,147 ms | 1,432 ms | 164 ms |
-| | Intel | 1,244 ms | 916 ms | 1,376 ms | not measured |
+| | Intel, 2.1 GHz | 1,244 ms | 916 ms | 1,376 ms | not measured |
 
-The times are for the whole question, not for the undo alone. With the teams, Relva is ahead of Flecs on AMD and behind it on Intel. The Bevy and Flecs versions here are the first ones: nobody has tuned them as in the game world. All but Relva use undo code written for exactly these questions.
+Times from different processors can't be compared with each other. On the Intel Xeon at 2.6 GHz, the old lists took 1,115 ms for the teams. The new ones have not been measured on AMD.
 
-A cancelled flight writes 953 bytes of undo notes in 15 pieces, and 82.8% of that belongs to the hidden links of `back` lists. Smaller pieces looked 12% faster in a first run. In 40 direct comparisons that didn't hold up, so nothing was changed.
+A cancelled flight wrote 953 bytes of undo notes in 15 pieces, and 82.8% of that belonged to the hidden links of `back` lists. Smaller pieces looked 12% faster in a first run. In 40 direct comparisons that didn't hold up, so nothing was changed.
 
 ## How it is checked
 
@@ -67,9 +81,9 @@ python3 bench/peers/fairness/run_world.py    # the game world, all versions, abo
 python3 bench/peers/run.py                   # the what-if questions, and the first versions of the game world
 python3 bench/peers/fairness/check_rows.py   # compares every unit
 python3 bench/peers/fairness/log_counts.py   # counts the undo notes
-python3 bench/peers/fairness/block_probe.py  # other sizes of these notes, in a copy of the compiler
+python3 bench/peers/fairness/block_probe.py  # other sizes of these notes, only with 401f684 or older
 ```
 
 `--cpu 3` chooses the core. New results go to `local-results` and `.work`. The last two scripts look into the C code that Relva makes, and stop with an error if a newer compiler makes it differently.
 
-Every single measurement is in [`results`](results) and [`fairness/results`](fairness/results) for AMD, and in [`results/intel`](results/intel). The game world on AMD was measured with commit 2df198a and its what-if questions with 4a8a4d9 and 4067929; on Intel it was 5b4e194. The compiler makes the same code for the game world and the flights in 4a8a4d9 and 4067929.
+Every single measurement is in [`results`](results) and [`fairness/results`](fairness/results) for AMD, and in [`results/intel`](results/intel). The game world on AMD was measured with commit 2df198a and its what-if questions with 4a8a4d9 and 4067929; on Intel it was 5b4e194. The compiler makes the same code for the game world and the flights in 4a8a4d9 and 4067929. The what-if questions with the new lists are in [`results/intel-arrays`](results/intel-arrays), measured with d0df16e. The new lists change nothing in the code for the game world.

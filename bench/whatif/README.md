@@ -22,21 +22,21 @@ All of them know for each city which flights go there, so nobody has to search t
 
 ## Speed
 
-The middle of several runs for one question, each of 21 to 25 rounds:
+The middle of three runs for one question, each of 21 rounds:
 
 | | Late, Node 22 | Late, Chrome 159 | Cancelled, Node 22 | Cancelled, Chrome 159 |
 |---|---|---|---|---|
-| JavaScript, only calculates | 21 ns | 20 ns | 271 ns | 200 ns |
-| JavaScript, undo by hand | 44 ns | 34 ns | 443 ns | 360 ns |
-| JavaScript, copies everything | 574 µs | 494 µs | 545 µs | 509 µs |
-| Relva, one call for all | 46 ns | 42 ns | 395 ns | 380 ns |
-| Relva, one call for each | 42 ns | 34 ns | 365 ns | 360 ns |
+| JavaScript, only calculates | 27 ns | 24 ns | 326 ns | 240 ns |
+| JavaScript, undo by hand | 56 ns | 50 ns | 606 ns | 480 ns |
+| JavaScript, copies everything | 784 µs | 722 µs | 783 µs | 722 µs |
+| Relva, one call for all | 64 ns | 58 ns | 458 ns | 420 ns |
+| Relva, one call for each | 64 ns | 42 ns | 441 ns | 400 ns |
 
-Measured on a shared cloud server with an Intel Xeon, all of it in the same hour, because the times vary by a third from run to run. So small differences mean nothing: read it as "about as long as undo by hand". Version 0.04 needed 184 ns for a late flight and 786 ns for a cancelled one, in Node on another server.
+Measured on a shared cloud server with an Intel Xeon at 2.6 GHz, all of it in the same hour, because the times can vary by a third from one hour to another. So small differences mean nothing: read it as "about as long as undo by hand". On the same server, the compiler of 0.09 needed 510 to 526 ns for a cancelled flight in Node, with one call for each. Since then, `back` lists are arrays ([field note 50](../../FIELD-NOTES.md)). Version 0.04 needed 184 ns for a late flight and 786 ns for a cancelled one, in Node on another server.
 
 * **Working the answer out directly is always fastest.** If a question is as simple as the first one, do that.
 * **Undo is not what costs time.** Inside the program, a question about a late flight takes about 27 ns with `attempt` and 22 ns with undo by hand. The rest is the border between JavaScript and the program. In 0.04 a call cost about 90 ns, even if it did nothing. Now it is about 15 ([field note 28](../../FIELD-NOTES.md)).
-* **The undo by hand is a careful one.** It notes that a booking went onto the end of a list and takes it off again. With a copy of the list in its notes, as is common, cancelling took it 840 ns.
+* **The undo by hand is a careful one.** It notes that a booking went onto the end of a list and takes it off again. With a copy of the list in its notes, as is common, cancelling took it 840 ns on an earlier server, and 443 without.
 * **Copying is what `attempt` replaces**, because it is the way that can't go wrong. It pays for everything that stays the same: here 240 flights and 1,440 bookings, for every question.
 
 ## Mistakes
@@ -67,10 +67,12 @@ In JavaScript, 7 of the 13 are in the rules themselves, so every new rule brings
 
 | Cores | Time, three runs each |
 |---|---|
-| 1 | 1,029 to 1,395 ms |
-| 2 | 689 to 766 ms |
-| 3 | 463 to 513 ms |
-| 4 | 357 to 381 ms |
-| WebAssembly, always one | 1,417 ms, one run |
+| 1 | 247 to 265 ms |
+| 2 | 130 to 136 ms |
+| 3 | 123 to 129 ms |
+| 4 | 67 to 89 ms |
+| WebAssembly, always one | 329 to 333 ms |
+
+Before `back` lists were arrays, it took 1,115 ms on one core of this server.
 
 `OMP_NUM_THREADS=1 relva run bench/whatif/teams.rv` sets the number of cores. The answer is the same every time.
