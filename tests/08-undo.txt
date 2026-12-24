@@ -223,12 +223,12 @@ print(now(l))
 //> [3, 7, 1] [["a"], ["c"]]
 //> [3, 7, 1] [["a"], ["c"]]
 === undo in a file of its own
-use Stock, take from "stock.vg"
+use Stock, take from "stock.rv"
 new Stock("nail", 10)
 print(take("nail", 4), take("nail", 40), take("screw", 1), [s.n for s in Stock])
 attempt { assert(take("nail", 6) == 602); reject }
 print([s.n for s in Stock])
-//@ stock.vg
+//@ stock.rv
 table Log { line: text }
 pub table Stock { name: text key, n: int }
 pub fn take(name: text, n: int) -> int {

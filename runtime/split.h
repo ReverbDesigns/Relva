@@ -60,8 +60,8 @@ static __attribute__((unused)) bool rt_split_next(Split *s) {
   if (!s->alone && s->n - s->at > 1) { // are the rows left worth copying the process for? The first ones tell how long a row takes
 #ifdef _WIN32
     s->alone = true;
-#elif defined(VG_SPLIT_NOW)
-    rt_split_start(s, VG_SPLIT_NOW); // the tests don't wait for the clock
+#elif defined(RELVA_SPLIT_NOW)
+    rt_split_start(s, RELVA_SPLIT_NOW); // the tests don't wait for the clock
 #elif defined(_OPENMP)
     f64 now = rt_split_time(), left; int workers = omp_get_max_threads(); if (!s->at) s->t0 = now; else left = (now - s->t0) / s->at * (s->n - s->at);
     if (workers < 2) s->alone = true;

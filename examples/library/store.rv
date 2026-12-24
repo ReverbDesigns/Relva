@@ -1,5 +1,5 @@
 // Keeps the books in a text file, one per line: title, tab, reader.
-use Book, lend from "books.vg"
+use Book, lend from "books.rv"
 
 pub fn load(path: text) {
   for line in (read_file(path) ?? "").lines() {

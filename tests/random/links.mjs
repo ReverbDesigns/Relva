@@ -17,7 +17,7 @@ export function makeLinks(seed) {
   src += `fn dump(tag: int) {\n  print("== {tag}")\n${T.map(t => `  for x in ${t.name} { print("{s${t.name}(x)} ${t.f.map(rd).join(' | ')} {${t.name}[x.id] == x}") }`).join('\n')}\n}\n`;
   const out = []; let dumps = 0; const dump = () => { out.push('== ' + dumps); for (const t of T) for (const r of t.rows) out.push(`${show.row(r)} ${t.f.map(f => fmt(f, r)).join(' | ')} true`); return `dump(${dumps++})`; };
   const brokenG = g => !!g && (g.v === 'One' || g.v === 'Two') && g.a.doomed, fixG = g => g && (g.v === 'Two' && g.b?.doomed ? { ...g, b: null } : g.v === 'Many' ? { ...g, l: g.l.filter(x => !x.doomed) } : g);
-  const along = new Set(), emptied = new Set(); // what a commit really took along, to compare with what `vg effects` announces
+  const along = new Set(), emptied = new Set(); // what a commit really took along, to compare with what `relva effects` announces
   const commit = () => {
     const was = T.flatMap(t => t.rows.flatMap(r => t.f.filter(f => f.kind !== 'back').map(f => [t, r, f, fmt(f, r)])));
     for (let ch = true; ch;) { ch = false; for (const t of T) for (const r of t.rows) if (!r.doomed && t.f.some(f => (f.kind === 'req' && r[f.name].doomed) || (f.kind === 'goal' && brokenG(r[f.name])))) { r.doomed = true; ch = true; along.add(t.name); } }

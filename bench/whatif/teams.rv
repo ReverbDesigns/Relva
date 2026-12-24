@@ -1,8 +1,8 @@
 // What would each extra job cost, for every team? 4,000 teams, 200,000 jobs, and 60 questions for each team.
 // Every question really books the job, really hands some of the team's other jobs to other teams, reads the answer off, and takes it all back.
 //
-//   OMP_NUM_THREADS=1 vg run bench/whatif/teams.vg     on one core
-//   vg run bench/whatif/teams.vg                       on all of them, with the same answer
+//   OMP_NUM_THREADS=1 relva run bench/whatif/teams.rv     on one core
+//   relva run bench/whatif/teams.rv                       on all of them, with the same answer
 table Team { no: int key, hours: int, cost: int = 0, jobs: back Job.team }
 table Job { team: Team, hours: int, skill: int }
 

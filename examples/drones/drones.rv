@@ -1,5 +1,5 @@
 // 4,000 drones that follow players. This program draws nothing: a page does that, and calls the functions marked `pub`.
-//   node ../../bin/vg.js build drones.vg --js
+//   node ../../bin/relva.js build drones.rv --js
 //   python3 -m http.server          then open http://localhost:8000 (browsers don't load modules from a folder)
 
 struct Spot { x: float, y: float, lost: bool }

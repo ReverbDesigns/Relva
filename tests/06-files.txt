@@ -59,10 +59,10 @@ attempt { x = 2; if not write_file("a", "b") { reject } }
 //! `write_file` can't run inside `attempt`
 //! a file on disk can't be rolled back
 === nor from a function in another file
-use save from "s.vg"
+use save from "s.rv"
 var x = 1
 attempt { x = 2; save() }
-//@ s.vg
+//@ s.rv
 pub fn save() { inner() }
 fn inner() { if not append_file("a", "b") { fail("no") } }
 //! `save` writes a file, so it can't run inside `attempt`

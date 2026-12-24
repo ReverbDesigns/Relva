@@ -18,11 +18,11 @@ typedef struct World {
   u32 slot, turn; int state, saying; void (*print)(const char *, void *), (*error)(const char *, void *); void *user; char *why; // `why`: what stopped it
   char *q; size_t qn, qat, qcap; Sheet *sheets; // lines that wait to be handed over, and what C holds of texts and lists
   Held *held; i32 places, ncap, free; u32 last; struct { u32 *place; u32 cap; } at[sizeof lib_tables / sizeof *lib_tables]; // `place`: row number -> place + 1. `last`: the highest turn that a place has had
-  RtKept rt; VgKept vg; // the state of the program, while another world is at the fixed addresses
+  RtKept rt; RelvaKept relva; // the state of the program, while another world is at the fixed addresses
 } World;
 static World *lib_worlds[4096], *W; static u64 lib_here = 1; // the world at the fixed addresses, and its number if it runs
 static int lib_busy, lib_odd; static jmp_buf lib_door;
-static const char lib_name[] = LIB_NAME; static void vg_open(void), vg_begin(void), vg_close(void);
+static const char lib_name[] = LIB_NAME; static void relva_open(void), relva_begin(void), relva_close(void);
 
 // A number for C: 26 bits for the turn, 12 for the world, 26 for the place of a row. When all turns of a place or a world are used up, it is never given out again.
 #define TURNS 0x3FFFFFFu
@@ -30,7 +30,7 @@ static inline u64 lib_number(u32 turn, u32 slot, u32 k) { return (u64)turn << 38
 static inline u32 lib_slot_of(const void *p) { return (u32)((u64)(uintptr_t)p >> 26) & 4095; }
 static inline u32 lib_turn_of(const void *p) { return (u32)((u64)(uintptr_t)p >> 38); }
 static World *lib_world_of(const void *p) { World *w = lib_worlds[lib_slot_of(p)]; return w && w->state != LIB_NONE ? w : 0; }
-static void lib_to(World *w) { if (w == W) return; if (W) { rt_keep(&W->rt); vg_keep(&W->vg); } W = w; rt_bring(&w->rt); vg_bring(&w->vg); lib_listens = w->print != 0; lib_here = w->state == LIB_RUNS ? lib_number(w->turn, w->slot, 0) : 1; }
+static void lib_to(World *w) { if (w == W) return; if (W) { rt_keep(&W->rt); relva_keep(&W->relva); } W = w; rt_bring(&w->rt); relva_bring(&w->relva); lib_listens = w->print != 0; lib_here = w->state == LIB_RUNS ? lib_number(w->turn, w->slot, 0) : 1; }
 
 // ---------------------------------------------------------------- messages. The place that an error names is put together from the inside out: `cats` + [3] + .name + needs text
 static char *lib_msg; // what went wrong last
@@ -82,7 +82,7 @@ static P lib_lo, lib_hi;
 static COLD void lib_stack(P sp) {
   pthread_attr_t a; void *lo = 0; size_t n = 0; if (!pthread_getattr_np(pthread_self(), &a)) { pthread_attr_getstack(&a, &lo, &n); pthread_attr_destroy(&a); }
   size_t spare = 1 << (sizeof(P) == 8 ? 16 : 15);
-#ifdef VG_ASAN
+#ifdef RELVA_ASAN
   spare *= 4;
 #endif
   if (sp >= (P)lo && sp < (P)lo + n) { lib_lo = lo; lib_hi = (P)lo + n; rt_low = lib_lo + (n / 4 < spare ? n / 4 : spare); }
@@ -110,20 +110,20 @@ static inline int lib_left(const char *door) { // whether C can hold the answer
 
 // ---------------------------------------------------------------- what calls give to C stays on these sheets until C tidies up
 static COLD Sheet *lib_sheet(size_t n) {
-#ifndef VG_ASAN // there every piece gets a sheet of its own, so that using it too late is noticed
+#ifndef RELVA_ASAN // there every piece gets a sheet of its own, so that using it too late is noticed
   size_t c = W->sheets ? W->sheets->size * 2 : 1 << 16; if (c > n) n = c;
 #endif
   Sheet *s = malloc(sizeof(Sheet) + n); if (!s) rt_trap_(T_MEM, 0, 0, 0); s->next = W->sheets; s->size = n; s->used = 0; return W->sheets = s;
 }
 static inline void *lib_new(size_t n) {
-#ifndef VG_ASAN
+#ifndef RELVA_ASAN
   n = (n + 15) & ~(size_t)15;
 #endif
   Sheet *s = W->sheets; if (UNLIKELY(!s || s->size - s->used < n)) s = lib_sheet(n); void *p = (char *)(s + 1) + s->used; s->used += n; return p;
 }
 static void lib_tidy(World *w, int all) { // the newest sheet is the largest. It stays for the next frame
   Sheet *s = w->sheets, *keep = 0; if (!s) return;
-#ifndef VG_ASAN
+#ifndef RELVA_ASAN
   if (!all) { keep = s; s = s->next; keep->next = 0; keep->used = 0; }
 #endif
   while (s) { Sheet *n = s->next; free(s); s = n; } w->sheets = keep;
@@ -177,10 +177,10 @@ static inline int lib_gone(i32 t, const void *p) { World *w = p ? lib_world_of(p
 static void lib_world_end(const void *world) {
   World *w = world ? lib_world_of(world) : 0; if (!w || w->turn != lib_turn_of(world)) return; if (lib_busy) { lib_refuse(world, "world_end"); return; } // ending it twice is fine, as with `free(NULL)`
   u32 turn = w->turn; lib_lines(w, 1); if (w->turn != turn) return; lib_to(w); // a handler may have ended it, or looked at another world
-#ifdef VG_FINI
-  if (w->state == LIB_RUNS) { vg_fini(); if (rt_live) { fflush(stdout); fprintf(stderr, "LEAK: %lld blocks still held\n", (long long)rt_live); abort(); } }
+#ifdef RELVA_FINI
+  if (w->state == LIB_RUNS) { relva_fini(); if (rt_live) { fflush(stdout); fprintf(stderr, "LEAK: %lld blocks still held\n", (long long)rt_live); abort(); } }
 #endif
-  vg_close(); while (rt_pieces.next != &rt_pieces) rt_give((P)(rt_pieces.next + 1)); lib_tidy(w, 1); W = 0; lib_here = 1;
+  relva_close(); while (rt_pieces.next != &rt_pieces) rt_give((P)(rt_pieces.next + 1)); lib_tidy(w, 1); W = 0; lib_here = 1;
   for (size_t t = 0; t < sizeof w->at / sizeof *w->at; t++) free(w->at[t].place); free(w->held); free(w->q); free(w->why); lib_say(0);
   u32 slot = w->slot, next = w->last + 1; memset(w, 0, sizeof *w); w->slot = slot; w->turn = next; // no pointer from this world will ever fit a row of the next one here
 }
@@ -194,7 +194,7 @@ static void *lib_world_start(void (*print)(const char *, void *), void (*error)(
   if (k == 4096 || !lib_worlds[k]) { lib_say(k == 4096 ? lib_text("world_start: there is no room for more than 4095 worlds at a time") : 0); lib_tell(error, user); return 0; }
   World *w = lib_worlds[k]; w->state = LIB_RUNS; w->last = w->turn; w->print = print; w->error = error; w->user = user; w->free = -1; rt_fresh(&w->rt);
   void *number = (void *)(uintptr_t)lib_number(w->turn, k, 0); __attribute__((cleanup(lib_end_late))) void *late = number; // if nobody gets this world, it ends, also when a handler throws
-  lib_to(w); if (seed) rt_seed(seed); lib_enter(number, "world_start"); if (_setjmp(lib_door)) { lib_fell(); return 0; } vg_open(); vg_begin(); lib_left("world_start"); late = 0; return number;
+  lib_to(w); if (seed) rt_seed(seed); lib_enter(number, "world_start"); if (_setjmp(lib_door)) { lib_fell(); return 0; } relva_open(); relva_begin(); lib_left("world_start"); late = 0; return number;
 }
 #undef COLD // a program may call something of its own by these names
 #undef TURNS
