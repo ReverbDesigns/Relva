@@ -1,0 +1,44 @@
+# Puts every new version on npm: give package.json a new version on main, and it goes out as soon as all tests pass.
+# No password is kept here. npm trusts this repository and the name of this file, so tell npm when one of them changes.
+name: publish
+on:
+  push:
+    branches: [main]
+    paths: [package.json]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: publish
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    outputs:
+      new: ${{ steps.look.outputs.new }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Is this version on npm already?
+        id: look
+        run: |
+          name=$(node -p "require('./package.json').name")
+          version=$(node -p "require('./package.json').version")
+          have=$(npm view "$name" versions --json)
+          if echo "$have" | grep -qF "\"$version\""; then echo "$name $version is there already"; else echo "$name $version is new"; echo "new=$version" >> "$GITHUB_OUTPUT"; fi
+  tests:
+    needs: look
+    if: needs.look.outputs.new
+    uses: ./.github/workflows/tests.yml
+  publish:
+    needs: [look, tests]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - run: npm publish
