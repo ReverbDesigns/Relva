@@ -36,3 +36,29 @@ jobs:
         run: node tests/parallel.mjs $((GITHUB_RUN_NUMBER * 1000)) 600
       - name: 1,000 random programs, new ones every time
         run: node tests/fuzz.mjs $((GITHUB_RUN_NUMBER * 1000)) 1000 50
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: "Without gcc: installed into an empty project, and run as WebAssembly"
+        run: |
+          export PATH=$(echo "$PATH" | tr ':' '\n' | while read d; do [ -e "$d/gcc.exe" ] || echo "$d"; done | paste -sd:)
+          ! gcc --version
+          node tests/install.mjs
+          node bin/vg.js check examples/cities.vg
+          node bin/vg.js effects examples/cities.vg
+          node bin/vg.js run examples/cities.vg
+      - name: Costs that follow the size of a change
+        run: node tests/cost.mjs
+      - name: Three ways to ask what if, with the same answers
+        run: node bench/whatif/run.mjs 1
+      - name: Programs called from JavaScript, and 300 random ones
+        run: node tests/js.mjs $((GITHUB_RUN_NUMBER * 1000)) 300
+      - name: Loops that move into functions of their own, in 5,000 random pieces of code
+        run: node tests/moved.mjs $((GITHUB_RUN_NUMBER * 10000)) 5000
