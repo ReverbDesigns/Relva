@@ -5,6 +5,7 @@ Versions count in hundredths now, because 0.6 sounded closer to finished than it
 ## After 0.08
 
 * **Relva is on npm:** `npm install --save-dev relva`. From now on a new version on `main` goes there by itself, once all tests pass.
+* **The repository is called `Relva` too.** The playground is at [reverbdesigns.github.io/Relva](https://reverbdesigns.github.io/Relva/) now, and its old address no longer works. GitHub still leads old links to the repository to the new one.
 
 ## 0.08
 
