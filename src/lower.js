@@ -21,7 +21,7 @@ const HK = 0xD6E8FEB86659FD93n, HS = 0x9E3779B97F4A7C15n, s64 = v => BigInt.asIn
 
 export class Lower {
   constructor(ck, files, opt) {
-    this.ck = ck; this.ty = ck.ty; this.files = files; this.ptr = opt.ptr; this.checked = !!opt.checked; this.leaks = !!opt.leaks; this.sweeps = opt.sweeps ?? 16; this.undos = [];
+    this.ck = ck; this.ty = ck.ty; this.files = files; this.ptr = opt.ptr; this.checked = !!opt.checked; this.leaks = !!opt.leaks; this.sweeps = opt.sweeps ?? 16; this.undos = []; this.cascades = new Set();
     this.funcs = new Map(); this.todo = []; this.texts = new Map(); this.globals = new Map(); this.cols = []; this.listIds = new Map(); this.rootKinds = new Map();
     this.lb = 0; this.vmap = new Map();
   }
@@ -33,7 +33,7 @@ export class Lower {
     while (this.todo.length) this.todo.shift()();
     for (const t of this.tables) if (t.usedNew || t.used) this.tableFns(t);
     while (this.todo.length) this.todo.shift()();
-    if (this.usesCommit) { this.genCommit(); while (this.todo.length) this.todo.shift()(); }
+    if (this.usesCommit) this.genCommit(); for (const u of this.cascades) this.genCascade(u); while (this.todo.length) this.todo.shift()();
     if (this.leaks) { this.genFini(); while (this.todo.length) this.todo.shift()(); }
     return { funcs: [...this.funcs.values()], globals: [...this.globals.values()], cols: this.cols, stores: this.stores, splits: !!this.splits, texts: [...this.texts.keys()], main: this.main, frame: this.frame, tables: this.tables, js };
   }
@@ -312,6 +312,8 @@ export class Lower {
   }
   sClear(s) { const T = this.tmap.get(s.table), d = G('i32', 'relva_dead'); this.usesTable(T); if (this.trail) this.callv(this.saveAll(T.dead), []); this.gset(d, B('add', 'i32', d, B('sub', 'i32', T.n, T.nd))); this.gset(T.nd, T.n); this.emit({ s: 'cfill', c: T.dead, v: 1, n: T.n }); }
   sCommit(s) { this.usesCommit = true; if (!this.mortal.size) return; const r = this.spill(s.roots); this.callv('relva_commit', []); this.unspill(r); }
+  // marks what the next commit would take along. Inside an `attempt` every mark goes to the undo log as well
+  eCascade() { if (!this.ck.cascading.length) return { l: [J(0)] }; this.cascades.add(this.trail); return { l: [this.ext(this.tmp(this.call(this.trail ? 'relva_cascade$u' : 'relva_cascade', 'i32', [])))] }; }
   // links held in local variables ride along through a commit and come back renumbered, or gone
   moves(t) { return t.mv ??= this.ty.leaves(t).some(l => (l.kind === 'link' && this.mortal.has(l.table)) || (l.kind === 'list' && l.elem !== t && this.movesList(l.elem))); }
   movesList(t, seen = new Set()) { if (seen.has(t)) return false; seen.add(t); return this.ty.leaves(t).some(l => (l.kind === 'link' && this.mortal.has(l.table)) || (l.kind === 'list' && this.movesList(l.elem, seen))); }
@@ -988,7 +990,7 @@ export class Lower {
   }
   // Sweeping settles shallow cascades fast, but a deep one could need a sweep per level. So the rest is followed link by link:
   // list who needs whom, once, and then visit every row that goes exactly once.
-  follow(casc) {
+  follow(casc, mark) {
     const E = []; for (const [S, fs] of casc) for (const f of fs) for (const n of this.needs(f.t)) { let e = E.find(x => x.S === S && x.f === f && x.i === n.i && x.T === n.T); if (!e) E.push(e = { S, f, i: n.i, T: n.T, whens: [] }); e.whens.push(n.when); }
     const X = [...new Set(E.map(e => e.T))], bytes = T => B('mul', 'i64', this.ext(T.n), J(4)), arr = T => this.call('rt_alloc', 'p', [bytes(T)]), cell = (p, i) => ({ k: 'ea', t: 'p', p, i, st: 4 }), at = (p, i) => ({ k: 'ld', t: 'r', w: 'r', p: cell(p, i), off: 0 });
     for (const e of E) { e.head = arr(e.T); this.emit({ s: 'fill', p: e.head, v: 255, n: bytes(e.T) }); e.next = arr(e.S); }
@@ -1003,30 +1005,40 @@ export class Lower {
     this.loop(top => {
       for (const T of X) { const q = Q.get(T); this.blk(empty => this.loop(again => {
         this.brif(this.not(q.n), empty); this.set(q.n, B('sub', 'i32', q.n, I(1))); const t = this.tmp(at(q.p, q.n));
-        for (const e of E) if (e.T === T) { const r = this.loc('r'), S = e.S; this.set(r, at(e.head, t)); this.blk(end => this.loop(next => { this.brif(cmp('eq', r, NIL), end); this.iff(this.not(this.tmp(CO(S.dead, r))), () => { this.cst(S.dead, r, I(1)); this.gset(S.nd, B('add', 'i32', S.nd, I(1))); push(S, r); }); this.set(r, at(e.next, r)); this.br(next); })); }
+        for (const e of E) if (e.T === T) { const r = this.loc('r'), S = e.S; this.set(r, at(e.head, t)); this.blk(end => this.loop(next => { this.brif(cmp('eq', r, NIL), end); this.iff(this.not(this.tmp(CO(S.dead, r))), () => { mark(S, r); push(S, r); }); this.set(r, at(e.next, r)); this.br(next); })); }
         this.br(again);
       })); }
       let any = null; for (const T of X) { const n = Q.get(T).n; any = any ? this.tmp(B('or', 'i32', any, n)) : n; } this.brif(any, top);
     });
     for (const e of E) { this.callv('rt_free', [e.head, bytes(e.T)]); this.callv('rt_free', [e.next, bytes(e.S)]); } for (const T of X) this.callv('rt_free', [Q.get(T).p, bytes(T)]);
   }
+  // the tables whose rows can go because of others, with the fields that decide it
+  cascading() { return this.tables.filter(t => t.mortal && t.used).map(T => [T, T.d.fields.filter(f => !f.back && this.dies(f.t))]).filter(x => x[1].length); }
+  // A row that needs a deleted row is marked too, until nothing changes. The answer is how many rows that were. `u`: write the marks down, so that an `attempt` can take them back
+  genCascade(u) {
+    const casc = this.cascading(), dead = G('i32', 'relva_dead');
+    this.func(u ? 'relva_cascade$u' : 'relva_cascade', [], ['i32'], () => {
+      this.trail = u; const sum = this.loc('i32'), ch = this.loc('i32'), left = this.loc('i32'), mark = (T, r) => { this.touch(T.dead, r); this.cst(T.dead, r, I(1)); this.gset(T.nd, B('add', 'i32', T.nd, I(1))); this.set(sum, B('add', 'i32', sum, I(1))); };
+      this.set(sum, I(0)); this.set(left, I(this.sweeps));
+      this.iff(dead, () => {
+        this.blk(settled => {
+          this.loop(top => {
+            this.set(ch, I(0)); for (const [T, fs] of casc) this.forN(this.tmp(T.n), r => { this.iff(this.not(this.tmp(CO(T.dead, r))), () => { let bad = null; for (const f of fs) { const x = this.doomed(f.t, T.f.get(f).map(c => this.tmp(CO(c, r)))); if (x) bad = bad ? this.tmp(B('or', 'i32', bad, x)) : x; } this.iff(bad, () => { mark(T, r); this.set(ch, I(1)); }); }); });
+            this.brif(this.not(ch), settled); this.set(left, B('sub', 'i32', left, I(1))); this.brif(left, top);
+          });
+          this.follow(casc, mark);
+        });
+      });
+      this.ret([sum]);
+    });
+  }
   genCommit() {
     if (!this.mortal.size) return;
     const M = this.tables.filter(t => t.mortal && t.used), all = this.tables.filter(t => t.used), dead = G('i32', 'relva_dead'), fields = T => T.d.fields.filter(f => !f.back);
     this.func('relva_commit', [], [], () => {
       this.iff(this.not(dead), () => this.ret());
-      // 1. a row that needs a deleted row goes too, until nothing changes
-      const casc = M.map(T => [T, fields(T).filter(f => this.dies(f.t))]).filter(x => x[1].length);
-      if (casc.length) {
-        const ch = this.loc('i32'), left = this.loc('i32'); this.set(left, I(this.sweeps));
-        this.blk(settled => {
-          this.loop(top => {
-            this.set(ch, I(0)); for (const [T, fs] of casc) this.forN(this.tmp(T.n), r => { this.iff(this.not(this.tmp(CO(T.dead, r))), () => { let bad = null; for (const f of fs) { const x = this.doomed(f.t, T.f.get(f).map(c => this.tmp(CO(c, r)))); if (x) bad = bad ? this.tmp(B('or', 'i32', bad, x)) : x; } this.iff(bad, () => { this.cst(T.dead, r, I(1)); this.gset(T.nd, B('add', 'i32', T.nd, I(1))); this.set(ch, I(1)); }); }); });
-            this.brif(this.not(ch), settled); this.set(left, B('sub', 'i32', left, I(1))); this.brif(left, top);
-          });
-          this.follow(casc);
-        });
-      }
+      // 1. a row that needs a deleted row goes too
+      if (this.cascading().length) { this.cascades.add(false); this.tmp(this.call('relva_cascade', 'i32', [])); }
       // 2. list the holes and work out the new row numbers
       const holes = (T, f) => this.forN(this.tmp(T.nd), k => f(this.tmp({ k: 'ld', t: 'r', w: 'r', p: { k: 'ea', t: 'p', p: T.ho, i: k, st: 4 }, off: 0 })), 'i32');
       for (const T of M) this.iff(T.nd, () => { this.gset(T.ho, this.call('rt_holes', 'p', [{ k: 'cptr', t: 'p', c: T.dead }, T.n, T.nd])); this.gset(T.rm, this.call('rt_renumber', 'p', [T.ho, T.nd, T.n])); });

@@ -18,7 +18,7 @@ const DRAW = { draw_clear: [INT], draw_fade: [FLOAT], draw_dot: [FLOAT, FLOAT, I
 const LASTING = [['saves', /^(write|append)_file$/, 'writes a file', "a file on disk can't be rolled back: write it after the block"], ['draws', /^draw_/, 'draws', "what is on the screen can't be taken back: draw it after the block, or let the block always end in `reject`, if it only looks ahead"], ['asks', /^input$/, 'reads the input', "what was read can't be given back: read it before the block"]];
 // built-in functions of text and lists that are written after a dot. Your own function may have the same name: `join("Ada")` is yours, `names.join(", ")` is built in
 const METHODS = new Set(['join', 'last', ...Object.keys(TEXTFN), ...Object.keys(LISTMUT)]), reserved = n => BUILTINS.has(n) && !METHODS.has(n);
-export const BUILTINS = new Set(['print', 'len', 'clamp', 'pow', 'atan2', 'dot', 'rand', 'rand_int', 'seed', 'fail', 'assert', 'clock', 'input', 'args', 'read_file', 'write_file', 'append_file', 'join', 'last', 'doomed',
+export const BUILTINS = new Set(['print', 'len', 'clamp', 'pow', 'atan2', 'dot', 'rand', 'rand_int', 'seed', 'fail', 'assert', 'clock', 'input', 'args', 'read_file', 'write_file', 'append_file', 'join', 'last', 'doomed', 'cascade',
   ...AGGS, ...MATH1, ...Object.keys(TEXTFN), ...Object.keys(LISTMUT), ...Object.keys(DRAW), ...Object.keys(BASE)]);
 
 function near(name, options) {
@@ -291,7 +291,7 @@ export class Checker {
     this.fx.okCall = s.e;
     if (s.e.k === 'If' || s.e.k === 'Match') return { s: 'Expr', e: this.ex(s.e, undefined, true) };
     const e = this.ex(s.e);
-    if (!['Call', 'New', 'B', 'If', 'Print', 'Fail', 'Assert'].includes(e.h)) this.err('this value is computed and then thrown away', s.e.pos, s.e.k === 'Bin' && s.e.op === '==' ? 'did you mean `=`?' : 'store it with `let`, or remove it');
+    if (!['Call', 'New', 'B', 'If', 'Print', 'Fail', 'Assert', 'Cascade'].includes(e.h)) this.err('this value is computed and then thrown away', s.e.pos, s.e.k === 'Bin' && s.e.op === '==' ? 'did you mean `=`?' : 'store it with `let`, or remove it');
     if (e.h === 'B' && (e.f === 'write_file' || e.f === 'append_file')) this.err(`\`${e.f}\` can fail, and nothing here notices`, s.e.pos, `\`if not ${e.f}(...) { fail("...") }\``);
     if (e.h === 'B' && e.f === 'seed_now') this.err('`seed()` without a number says where the random numbers are now, and nothing here keeps that', s.e.pos, 'keep it with `let here = seed()`, and go back there with `seed(here)`. `seed(5)` starts them at 5');
     if (e.t === NEVER) this.fx.dead = true;
@@ -855,6 +855,7 @@ export class Checker {
         return { h: 'If', conds: [{ cond: 1, v, e: x }], then: is({ h: 'Doomed', e: { h: 'Var', v, t: v.t }, t: BOOL }), els: is({ h: 'Const', v: 0, t: BOOL }), t: BOOL };
       }
       if (x.t.k !== 'link') this.err('`doomed` needs a row', pos); return { h: 'Doomed', e: x, t: BOOL }; }
+    if (n === 'cascade') { need(0, '`cascade()` marks every row that the next `commit` would take along, and says how many it marked'); return { h: 'Cascade', t: INT, pos }; }
     if (n === 'clock') { need(0); return B('clock', [], FLOAT); }
     if (n === 'input') { need(0); return B('input', [], TEXT); }
     if (n === 'args') { need(0); return B('args', [], this.ty.list(TEXT)); }
@@ -916,7 +917,7 @@ export class Checker {
   // ---- effects: which columns does each function read and write, and through which rows?
   // `reads`, `writes`, `news` and `dels` hold everything that happens on the way. `last` holds what is still so afterwards: what a trial changes and takes back isn't in there.
   effects() {
-    const list = [...this.insts.values()].filter(i => i.body);
+    const list = [...this.insts.values()].filter(i => i.body); this.deleted = this.deletions(list.map(i => i.body)); this.cascading = this.takesAlong(this.deleted).along; // what `cascade()` can mark
     for (const i of list) { i.eff = { reads: new Set(), writes: new Map(), news: new Set(), dels: new Map(), commits: i.commits, prints: false, rand: false, heap: false, loads: false, saves: false, draws: false, asks: false, tries: false, last: nothing() }; i.own = this.collect(i.body, i); if (this.ty.hasHeap(i.ret)) i.own.heap = true; }
     for (let ch = true; ch;) {
       ch = false;
@@ -934,6 +935,10 @@ export class Checker {
     // which tables can ever lose rows?
     this.mortal = new Set(); for (const i of list) for (const t of i.eff.dels.keys()) this.mortal.add(t);
     for (let ch = true; ch;) { ch = false; for (const t of this.tables) if (!this.mortal.has(t) && t.fields.some(f => !f.back && this.dies(f.t))) { this.mortal.add(t); ch = true; } }
+  }
+  // the tables that a `delete` or a `clear` somewhere in here names
+  deletions(h, out = new Set()) {
+    if (Array.isArray(h)) h.forEach(x => this.deletions(x, out)); else if (h && typeof h === 'object') { if (h.s === 'Delete') out.add(h.e.t.table); if (h.s === 'Clear') out.add(h.table); for (const k in h) if (!LINKS.has(k)) this.deletions(h[k], out); } return out;
   }
   // is a value of this type lost when a row it needs is gone?
   dies(t, gone = this.mortal) { return t.k === 'link' ? gone.has(t.table) : t.k === 'struct' ? t.d.fields.some(f => this.dies(f.t, gone)) : t.k === 'enum' ? t.d.variants.some(v => v.fields.some(f => this.dies(f.t, gone))) : false; }
@@ -966,6 +971,10 @@ export class Checker {
       if (h.h === 'Col') { x.reads.add(h.f); x.readVia.push({ f: h.f, r: this.rowRoot(h.row), pos: h.pos }); go(h.row); return; }
       if (h.h === 'Back' || h.h === 'BackLen' || (h.gen && h.kind === 'back')) { x.reads.add(h.f.link); x.readVia.push({ f: h.f.link, r: '*', pos: h.pos }); }
       if (h.h === 'Doomed') x.readVia.push({ f: h.e.t.table, r: this.rowRoot(h.e), pos: h.pos }); // the mark of a row belongs to its table, not to a field
+      if (h.h === 'Cascade') { // it asks every mark, follows every link that a row can't do without, and marks rows
+        const gone = new Set([...this.deleted, ...this.cascading]); for (const t of gone) x.readVia.push({ f: t, r: '*', pos: h.pos });
+        if (!trial) x.marks ??= h; for (const t of this.cascading) { wr('dels', t, '*'); for (const f of t.fields) if (!f.back && this.dies(f.t, gone)) { x.reads.add(f); x.readVia.push({ f, r: '*', pos: h.pos }); } }
+      }
       if (h.h === 'Find') h.table.keys.forEach(k => x.reads.add(k));
       if (h.h === 'New') { x.news.add(h.table); if (!trial) x.last.news.add(h.table); }
       if (h.h === 'Print') { x.prints = true; if (!trial) x.last.prints = true; }
@@ -989,7 +998,7 @@ export class Checker {
   }
   effOf(node, inst) {
     // full effects of a piece of a function, calls included
-    const x = this.collect(node, inst), e = { reads: new Set(x.reads), writes: new Map(x.writes), news: new Set(x.news), dels: new Map(x.dels), prints: x.prints, rand: x.rand, heap: x.heap, loads: x.loads, saves: x.saves, draws: x.draws, asks: x.asks, tries: x.tries, commits: !!x.commit, sets: x.sets, resizes: x.resizes, mem: !!x.mem, readVia: [...x.readVia], calls: x.calls, quiet: x.quiet, last: into(nothing(), x.last) };
+    const x = this.collect(node, inst), e = { reads: new Set(x.reads), writes: new Map(x.writes), news: new Set(x.news), dels: new Map(x.dels), prints: x.prints, rand: x.rand, heap: x.heap, loads: x.loads, saves: x.saves, draws: x.draws, asks: x.asks, tries: x.tries, commits: !!x.commit, sets: x.sets, resizes: x.resizes, mem: !!x.mem, marks: x.marks, readVia: [...x.readVia], calls: x.calls, quiet: x.quiet, last: into(nothing(), x.last) };
     for (const c of x.calls) {
       const y = this.through(c, inst, x.quiet.has(c)); into(e.last, y.last); y.reads.forEach(f => { e.reads.add(f); }); y.news.forEach(t => e.news.add(t)); e.prints ||= y.prints; e.rand ||= y.rand; e.heap ||= y.heap; e.loads ||= y.loads; e.saves ||= y.saves; e.draws ||= y.draws; e.asks ||= y.asks; e.tries ||= y.tries; e.commits ||= c.fn.commits;
       for (const k of ['writes', 'dels']) for (const [f, s] of y[k]) { e[k].set(f, new Set([...(e[k].get(f) || []), ...s])); }
@@ -1032,6 +1041,7 @@ export class Checker {
     const e = this.effOf([h.b, h.g.where], inst), v = h.g.v, bad = (why, pos, hint) => ({ why, pos: pos ?? h.pos, hint });
     const l = e.last, apart = e.tries || e.heap; // `apart`: each worker gets a copy of the whole world, so it may try things and build text and lists. What counts is what lasts
     if (e.commits) return bad('it commits'); if (l.news.size) return bad(`it adds rows to \`${[...l.news][0].name}\``, undefined, 'collect what you need, then add the rows after the loop');
+    if (e.marks) return bad('`cascade()` marks rows that other workers may be working on', e.marks.pos, 'call it once, after the loop');
     const dc = e.calls.find(c => !e.quiet.has(c) && c.fn.eff.last.dels.size); if (dc) return bad(`it calls \`${dc.fn.name}\`, which deletes rows`, dc.pos, 'put the `delete` directly in the loop');
     if (e.saves || e.loads) return bad(`it ${e.saves ? 'writes' : 'reads'} files`, undefined, 'do that before or after the loop'); if (l.prints) return bad('it prints or draws, and the order would be random'); if (e.rand) return bad('it uses the shared random-number generator');
     if (apart && l.dels.size) return bad(`it deletes rows, and it also ${e.tries ? 'tries things in an `attempt`' : 'builds text or lists'}`, undefined, 'ask in one loop and note the answer in a field, then delete in another loop');

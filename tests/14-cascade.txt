@@ -1,0 +1,201 @@
+=== what would go along, without deleting anything
+table City { name: text }
+table Road { a: City, b: City }
+table Toll { on: Road, price: int }
+table Person { name: text, home: City? }
+struct Loss { roads: int, tolls: [int], all: int, homeless: [text] }
+pure fn if_deleted(c: City) -> Loss = attempt {
+  delete c
+  let all = cascade()
+  reject Loss(count(r for r in Road where doomed(r)), [t.price for t in Toll where doomed(t)], all, [p.name for p in Person where doomed(p.home)])
+}
+let oslo = new City("Oslo")
+let bergen = new City("Bergen")
+let voss = new City("Voss")
+let r1 = new Road(oslo, bergen)
+new Road(oslo, voss)
+new Toll(r1, 25)
+new Person("Ada", oslo)
+new Person("Bo", none)
+for c in City { let l = if_deleted(c); print(c.name, l.roads, l.tolls, l.all, l.homeless) }
+print(count(c for c in City where doomed(c)), count(r for r in Road where doomed(r)), len(Road), cascade())
+delete oslo
+print(cascade(), cascade(), count(t for t in Toll where doomed(t)), len(Toll))
+commit
+print(len(City), len(Road), len(Toll), len(Person), cascade())
+//> Oslo 2 [25] 3 ["Ada"]
+//> Bergen 1 [25] 2 []
+//> Voss 1 [] 1 []
+//> 0 0 2 0
+//> 3 0 1 1
+//> 2 0 0 2 0
+=== what the program says about it
+table City { name: text }
+table Road { a: City }
+table Person { home: City? }
+fn mark(c: City) -> int { delete c; return cascade() }
+fn look(c: City) -> int = attempt { reject mark(c) }
+let c = new City("Oslo")
+new Road(c)
+new Person(c)
+print(look(c), mark(c))
+//> 1 1
+//~ mark(City)
+//~   deletes  City, Road
+//~ look(City)  pure
+//~   tries    delete City, delete Road (and takes it back)
+=== a mark stays, even if the link is changed afterwards
+table Boss { id: int }
+table Arm { id: int, of: Boss }
+let a = new Boss(1)
+let b = new Boss(2)
+let x = new Arm(1, a)
+let y = new Arm(2, a)
+delete a
+x.of = b
+print(cascade(), doomed(x), doomed(y))
+y.of = b
+commit
+print([m.id for m in Arm], [m.id for m in Boss])
+//> 1 false true
+//> [1] [2]
+=== every way to need a row, and links that only lose something
+table Node { id: int, up: Node? }
+struct Pin { at: Node, n: int }
+enum Goal { Rest, Reach(Node), Watch(Node?, [Node]) }
+table A { id: int, pin: Pin }
+table B { id: int, goal: Goal }
+table C { id: int key, all: [Node], maybe: Pin?, up: B }
+let n = new Node(1, none)
+let m = new Node(2, n)
+new A(1, Pin(n, 5))
+new A(2, Pin(m, 5))
+let b1 = new B(1, Reach(n))
+let b2 = new B(2, Watch(n, [n, m]))
+let b3 = new B(3, Rest)
+new C(1, [n], Pin(n, 1), b2)
+new C(2, [], none, b1)
+new C(3, [], none, b3)
+delete n
+print(cascade(), [x.id for x in A where doomed(x)], [x.id for x in B where doomed(x)], [x.id for x in C where doomed(x)], [x.id for x in Node where doomed(x)])
+commit
+print([x.id for x in A], [x.id for x in B], [x.id for x in C], len(C[1]!.all), C[1]!.maybe == none)
+//> 3 [1] [1] [2] [1]
+//> [2] [2, 3] [1, 3] 0 true
+=== a chain of thousands, in and out of tries
+table Bead { id: int key, next: Bead? }
+table Tag { id: int key, on: Bead }
+table Sub { of: Tag, prev: Bead }
+table Link { id: int key, needs: Knot }
+table Knot { id: int key, needs: Link?, holds: Hold }
+enum Hold { Free, On(Knot) }
+var last = new Knot(0, none, Free)
+for i in 1..5000 { last = new Knot(i, none, On(last)) }
+for k in Knot { new Link(k.id, k) }
+fn lost(i: int) -> int = attempt { delete Knot[i]!; reject cascade() }
+print(lost(0), lost(4990), lost(4999), attempt { let n = lost(4000); delete Knot[4999]!; let a = cascade(); delete Knot[4000]!; reject n + a + cascade() })
+attempt { delete Knot[10]!; if cascade() != 9979 { reject } } else { print("not as many as expected") }
+print(count(k for k in Knot where doomed(k)), count(l for l in Link where doomed(l)))
+commit
+print(len(Knot), len(Link), lost(5))
+//> 9999 19 1 3997
+//> 4990 4990
+//> 10 10 9
+=== tries in tries, and a cascade that is kept
+table T { id: int key, of: T2 }
+table T2 { id: int key }
+for i in 0..4 { new T2(i) }
+for i in 0..40 { new T(i, T2[i % 4]!) }
+let marked = fn_all()
+fn fn_all() -> [int] {
+  var out: [int] = []
+  attempt {
+    delete T2[0]!
+    out.push(cascade())
+    attempt { delete T2[1]!; out.push(cascade()); reject } else { out.push(count(t for t in T where doomed(t))) }
+    attempt { delete T2[2]!; out.push(cascade()) } else { fail("kept") }
+    out.push(count(t for t in T where doomed(t)))
+    if len(out) != 4 { reject }
+  } else { fail("kept too") }
+  return out
+}
+print(marked, cascade(), count(t for t in T where doomed(t)))
+commit
+print(len(T), [t.id for t in T2])
+//> [10, 10, 10, 20] 0 20
+//> 20 [1, 3]
+=== nothing can go along, or nothing is ever deleted
+table A { id: int }
+table B { id: int key, a: A? }
+new B(0, new A(1))
+print(cascade())
+delete a for a in A
+print(cascade(), doomed(B[0]!.a))
+commit
+print(len(A), B[0]!.a == none)
+//> 0
+//> 0 true
+//> 0 true
+=== each row asks what it would take along, on all cores
+table City { id: int key, cost: int }
+table Road { a: City, b: City }
+for i in 0..300 { new City(i, 0) }
+for i in 0..900 { new Road(City[i % 300]!, City[(i * 7 + 1) % 300]!) }
+par for c in City { c.cost = attempt { delete c; reject cascade() } }
+print(sum(c.cost for c in City), max(c.cost for c in City), len(Road), cascade())
+print(sum(count(r for r in Road where r.a == c or r.b == c) for c in City))
+//> 1800 6 900 0
+//> 1800
+=== on a line of its own, and from other places
+table Boss { id: int key }
+table Arm { id: int key, of: Boss }
+table Hand { of: Arm }
+for i in 0..3 { let b = new Boss(i); new Hand(new Arm(i, b)); new Hand(new Arm(i + 10, b)) }
+fn left(b: Boss) -> [int] = attempt { delete b; cascade(); reject [a.id for a in Arm where not doomed(a)] }
+print(left(Boss[1]!), "{attempt { clear Boss; reject cascade() }} of {len(Arm) + len(Hand)}")
+for b in Boss { delete b; print(b.id, cascade()) }
+delete h for h in Hand
+print(cascade() + len(Hand))
+commit
+print(len(Boss) + len(Arm) + len(Hand))
+//> [0, 10, 2, 12] 12 of 12
+//> 0 4
+//> 1 4
+//> 2 4
+//> 6
+//> 0
+=== a program without any `delete`
+table A { id: int }
+table B { a: A }
+new B(new A(1))
+print(cascade())
+//> 0
+=== marking rows of others in a par for
+table City { id: int }
+table Road { a: City, n: int }
+par for c in City { delete c; c.id = cascade() }
+//! this loop can't run in parallel: `cascade()` marks rows that other workers may be working on
+//! call it once, after the loop
+=== a function that marks rows of others, called in a par for
+table City { id: int, n: int }
+table Road { a: City }
+fn gone(c: City) -> int { delete c; return cascade() }
+par for c in City { c.n = gone(c) }
+//! this loop can't run in parallel
+=== cascade takes nothing
+table City { id: int }
+let c = new City(1)
+delete c
+print(cascade(c))
+//! `cascade()` marks every row that the next `commit` would take along
+=== a function called cascade
+fn cascade() -> int = 1
+print(cascade())
+//! cascade
+=== a pure function can't mark rows for good
+table City { id: int }
+table Road { a: City }
+pure fn gone() -> int = cascade()
+fn drop(c: City) { delete c }
+print(gone())
+//! `gone` is marked `pure`, but it deletes from `Road`

@@ -18,9 +18,11 @@ export function makeLinks(seed) {
   const out = []; let dumps = 0; const dump = () => { out.push('== ' + dumps); for (const t of T) for (const r of t.rows) out.push(`${show.row(r)} ${t.f.map(f => fmt(f, r)).join(' | ')} true`); return `dump(${dumps++})`; };
   const brokenG = g => !!g && (g.v === 'One' || g.v === 'Two') && g.a.doomed, fixG = g => g && (g.v === 'Two' && g.b?.doomed ? { ...g, b: null } : g.v === 'Many' ? { ...g, l: g.l.filter(x => !x.doomed) } : g);
   const along = new Set(), emptied = new Set(); // what a commit really took along, to compare with what `relva effects` announces
+  // what needs a deleted row is marked as well, until nothing changes: `cascade()` does it and counts, and a commit starts with it
+  const cascade = () => { let n = 0; for (let ch = true; ch;) { ch = false; for (const t of T) for (const r of t.rows) if (!r.doomed && t.f.some(f => (f.kind === 'req' && r[f.name].doomed) || (f.kind === 'goal' && brokenG(r[f.name])))) { r.doomed = ch = true; n++; along.add(t.name); } } return n; };
   const commit = () => {
     const was = T.flatMap(t => t.rows.flatMap(r => t.f.filter(f => f.kind !== 'back').map(f => [t, r, f, fmt(f, r)])));
-    for (let ch = true; ch;) { ch = false; for (const t of T) for (const r of t.rows) if (!r.doomed && t.f.some(f => (f.kind === 'req' && r[f.name].doomed) || (f.kind === 'goal' && brokenG(r[f.name])))) { r.doomed = true; ch = true; along.add(t.name); } }
+    cascade();
     for (const t of T) for (const r of t.rows) if (!r.doomed) for (const f of t.f) { const v = r[f.name]; switch (f.kind) { case 'opt': if (v?.doomed) r[f.name] = null; break; case 'list': case 'back': r[f.name] = v.filter(x => !x.doomed); break; case 'pair': if (v?.a.doomed) r[f.name] = null; break; case 'pairs': r[f.name] = v.filter(x => !x.a.doomed); break; case 'goal': r[f.name] = fixG(v); break; case 'ogoal': r[f.name] = brokenG(v) ? null : fixG(v); break; case 'goals': r[f.name] = v.filter(g => !brokenG(g)).map(fixG); break; case 'deep': r[f.name] = v.map(x => x.filter(y => !y.doomed)); break; } }
     for (const sc of scopes) for (const v of sc) { const x = v.val; switch (v.kind) { case 'row': if (x?.doomed) v.val = null; v.weak = true; break; case 'orow': if (x?.doomed) v.val = null; break; case 'list': v.val = x.filter(y => !y.doomed); break; case 'pair': if (x?.a.doomed) v.val = null; v.weak = true; break; case 'goal': v.val = brokenG(x) ? null : fixG(x); v.weak = true; break; case 'goals': v.val = x.filter(g => !brokenG(g)).map(fixG); break; } }
     for (const t of T) t.rows = t.rows.filter(r => !r.doomed);
@@ -49,12 +51,13 @@ export function makeLinks(seed) {
     if (k < 26) return newRow(pick(T))?.[0];
     if (k < 44) { const t = pick(T), r = row(t), f = pick(t.f.filter(f => f.kind !== 'back')); if (!r || !f) return null; const v = val(f); if (!v) return null; if (f.kind === 'req' || f.kind === 'opt') setLink(r[1], f, v[1]); else r[1][f.name] = v[1]; return `${r[0]}.${f.name} = ${v[0]}`; }
     if (k < 52) { const t = pick(T), r = row(t), f = pick(t.f.filter(f => ['list', 'pairs', 'goals', 'texts', 'deep'].includes(f.kind))); if (!r || !f) return null; const v = { list: () => row(f.to), pairs: () => pair(f.to), goals: () => goal(f.to), texts: txt, deep: () => list(f.to) }[f.kind](); if (!v) return null; r[1][f.name] = [...r[1][f.name], v[1]]; return `${r[0]}.${f.name}.push(${v[0]})`; }
-    if (k < 60) { const r = row(pick(T)); if (!r) return null; r[1].doomed = true; return `delete ${r[0]}`; }
-    if (k < 63) { const t = pick(T), m = 2 + R(4), q = R(m); t.rows.forEach(r => { if (r.id % m === q) r.doomed = true; }); return `delete x for x in ${t.name} where x.id % ${m} == ${q}`; }
+    if (k < 60) { const r = row(pick(T)); if (!r) return null; r[1].doomed = true; const d = `delete ${r[0]}`; if (chance(60)) return d; out.push(`cascade ${cascade()}`); return `${d}\nprint("cascade", cascade())`; }
+    if (k < 62) { const t = pick(T), m = 2 + R(4), q = R(m); t.rows.forEach(r => { if (r.id % m === q) r.doomed = true; }); return `delete x for x in ${t.name} where x.id % ${m} == ${q}`; }
     if (k < 67) { const t = pick(T), f = pick(t.f.filter(f => f.kind === 'opt')); if (!f) return null; const m = 2 + R(5), n = [...t.rows]; n.forEach(r => { const id = r.id % m + 1; setLink(r, f, f.to.rows.find(x => x.id === id) || null); }); return `for x in ${t.name} { x.${f.name} = ${f.to.name}[x.id % ${m} + 1] }`; }
     if (k < 76) return noCommit ? null : (commit(), 'commit');
     if (k < 84) return declare(pick(['row', 'row', 'orow', 'list', 'pair', 'goal', 'goals']));
     if (k < 87) { const vs = scopes[scopes.length - 1].filter(v => v.mut); if (!vs.length) return null; const v = pick(vs), x = { row, orow, list, pair, goal, goals: t => many(() => goal(t)) }[v.kind](v.t); if (!x) return null; v.val = x[1]; v.weak = false; return `${v.name} = ${x[0]}`; }
+    if (k === 87 || k === 62) { out.push(`cascade ${cascade()}`); return 'print("cascade", cascade())'; }
     if (k < 91) { const vs = scopes[scopes.length - 1]; if (!vs.length) return null; const v = pick(vs); out.push(`${v.name} ${valVar(v)}`); return `print("${v.name}", ${showVar(v)})`; }
     if (k < 93) return dump();
     if (noFn || depth > 2) return null;

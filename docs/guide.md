@@ -157,6 +157,51 @@ print(all, len(Job))
 1761 1000
 ```
 
+### What would go along?
+
+Before a deletion, people want to know what else will disappear. `cascade()` marks every row that the next `commit` would take along, and says how many it marked. Inside a question, that is a preview:
+
+```rust relva
+table Customer { name: text key }
+table Order { by: Customer, total: int }
+table Parcel { order: Order }
+table Review { by: Customer?, stars: int }
+
+struct Loss { orders: int, worth: int, parcels: int, nameless: int }
+
+pure fn if_deleted(c: Customer) -> Loss = attempt {
+  delete c
+  cascade()
+  reject Loss(
+    count(o for o in Order where doomed(o)),
+    sum(o.total for o in Order where doomed(o)),
+    count(p for p in Parcel where doomed(p)),
+    count(r for r in Review where doomed(r.by)))
+}
+
+let ada = new Customer("Ada")
+let bob = new Customer("Bob")
+new Parcel(new Order(ada, 40))
+new Order(ada, 25)
+new Order(bob, 10)
+new Review(ada, 5)
+
+let l = if_deleted(ada)
+print("{l.orders} orders worth {l.worth}, {l.parcels} parcel, {l.nameless} review without a name")
+print(len(Customer), len(Order), len(Parcel))
+```
+
+```text prints
+2 orders worth 65, 1 parcel, 1 review without a name
+2 3 1
+```
+
+The preview can't disagree with the deletion, because both use the same code. If a table is added later that needs an `Order`, its rows are marked too, and a `count` for it is one more line.
+
+* **`cascade()` is more than a question.** Outside an `attempt` its marks stay, and those rows go at the next `commit`, even if you change their links after it. Without it, only the `commit` decides who goes along.
+* **It empties no links.** Until the `commit`, `review.by` still shows a customer who is marked. So ask `doomed(review.by)`, as above.
+* **It can run where a `commit` can't:** inside `attempt`, inside a loop over a table, and in the middle of an expression. In a `par for` it has to be inside an `attempt`.
+
 * **Every worker has a world of its own**, so a trial may change anything in it: other rows, links, new rows and deletions. What stays is what a `par for` may always change: numbers, bools and links in its own row, and sums.
 * **The answer is the same on any number of processors**, and if a trial stops the program, it stops at the same row with the same message.
 * **It pays off when the questions take a few milliseconds in all.** A native program measures its first rows, and starts more workers only if that saves time. As WebAssembly, on Windows and in a C library, the rows take turns.
@@ -173,6 +218,7 @@ print(all, len(Job))
 | `id: int key` | fast lookup: `T[5]` gives a `T?` |
 | `kids: back Person.parent` | every row that links here, always up to date |
 | `delete x`, `commit`, `clear T`, `doomed(x)` | mark a row, remove all marked rows, mark a whole table, ask whether a row is marked |
+| `cascade()` | mark every row that the next `commit` would take along, and say how many that were |
 | `if let`, `let ... else`, `while let`, `??`, `?.`, `!` | dealing with what may be missing |
 | `for x in T where ... order by ... desc` | loops over tables, lists, ranges and back links |
 | `[x.a for x in T where ...]` | the same, as a list |

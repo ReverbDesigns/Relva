@@ -10,7 +10,7 @@
 
 Relva is a programming language with undo built in. Lasting data lives in tables, like a small database inside the program, and a *link* names a row. That makes three things simple that are hard to get right by hand:
 
-* **Asking what if.** A question makes the change for real, reads the answer, and takes everything back. It runs the same code as the real change, so the two can't disagree.
+* **Asking what if.** A question makes the change for real, reads the answer, and takes everything back. It runs the same code as the real change, so the two can't disagree. That includes what a deletion would take along.
 * **All of it, or none of it.** One `reject` undoes a whole block: values, links, lists, rows added and deleted, and text it printed.
 * **Using all processors.** A question can go to every row at once. A parallel loop runs only if the compiler can prove that the answer doesn't depend on the timing.
 
