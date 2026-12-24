@@ -28,7 +28,7 @@ static inline i64 relva_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__buil
   for (const g of prog.globals) w(`static ${CT[g.t]} ${g.id};`);
   prog.texts.forEach((t, i) => { const b = new TextEncoder().encode(t); w(`static const struct { i32 rc, n; char b[${b.length + 1}]; } tx${i} = { -1, ${b.length}, "${[...b].map(x => x === 34 || x === 92 || x === 63 ? '\\' + String.fromCharCode(x) : x >= 32 && x < 127 ? String.fromCharCode(x) : '\\' + x.toString(8).padStart(3, '0')).join('')}" };`); });
   const ret = f => { if (!f.rets.length) return 'void'; if (f.rets.length === 1) return CT[f.rets[0]]; const k = 'R_' + f.rets.map(t => ({ i32: 'w', i64: 'i', f64: 'd', f32: 'f', r: 'r', p: 'p' })[t]).join(''); if (!sigs.has(k)) { sigs.set(k, 1); w(`typedef struct { ${f.rets.map((t, i) => `${CT[t]} v${i};`).join(' ')} } ${k};`); } return k; };
-  const heads = prog.funcs.map(f => { const cold = /\$(grow|rehash)$/.test(f.name) || f.name === 'relva_commit' || f.name === 'relva_fini'; return `static ${cold || lib && f.name.startsWith('js$') ? '__attribute__((noinline)) ' : ''}${ret(f)} ${cn(f.name)}(${f.params.map(p => `${CT[f.locals[p]]} l${p}`).join(', ') || 'void'})`; });
+  const heads = prog.funcs.map(f => { const cold = /\$(grow|rehash|tidy|tidy\$u)$/.test(f.name) || f.name === 'relva_commit' || f.name === 'relva_fini'; return `static ${cold || lib && f.name.startsWith('js$') ? '__attribute__((noinline)) ' : ''}${ret(f)} ${cn(f.name)}(${f.params.map(p => `${CT[f.locals[p]]} l${p}`).join(', ') || 'void'})`; });
   heads.forEach(h => w(h + ';'));
   const fm = new Map(prog.funcs.map(f => [f.name, f]));
 

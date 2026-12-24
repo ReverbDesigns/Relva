@@ -8,7 +8,7 @@ export { formatError, lineCol, describeEffects, effectText };
 
 // which fields the compiler decided to keep side by side in memory
 export function describeLayout(prog) {
-  const out = new Map(); for (const S of prog.stores) { const cols = S.cols.filter(c => !c.name.includes('$$')).map(c => c.name.split('$').slice(1).join('.')); if (!out.has(S.table.name)) out.set(S.table.name, []); if (cols.length) out.get(S.table.name).push(cols); }
+  const out = new Map(); for (const S of prog.stores) { if (S.table.pool) continue; const cols = S.cols.filter(c => !c.name.includes('$$')).map(c => c.name.split('$').slice(1).join('.')); if (!out.has(S.table.name)) out.set(S.table.name, []); if (cols.length) out.get(S.table.name).push(cols); }
   return [...out].map(([table, groups]) => ({ table, groups }));
 }
 // `load` finds the text of a file that a program uses: it gets the path, seen from the main file, and returns null if there is none
@@ -35,9 +35,9 @@ export function check(src, { name = 'main.rv', load = null, js = false } = {}) {
   }
 }
 // `js` keeps the functions that JavaScript (true) or C ('C') may call, and describes them in `prog.js` for emit_js.js. `lib` does the same for C. It comes from `asLib` in emit_lib.js, so that the page doesn't have to carry it
-export function compile(src, { target = 'wasm', checked = false, leaks = false, runtime, name, load, sweeps, js, lib } = {}) {
+export function compile(src, { target = 'wasm', checked = false, leaks = false, runtime, name, load, sweeps, tidy, long, js, lib } = {}) {
   if (lib) { js = 'C'; target = 'c'; } const r = check(src, { name, load, js }); if (!r.ok) return r;
-  const prog = lower(r.ck, r.files, { ptr: target === 'c' ? 8 : 4, checked, leaks, sweeps });
+  const prog = lower(r.ck, r.files, { ptr: target === 'c' ? 8 : 4, checked, leaks, sweeps, tidy, long });
   if (lib) {
     if (!prog.js) return { ...r, prog, lib: null }; const files = r.files.map(f => f.name.split(/[\\/]/).pop()), x = lib(prog.js, files[0]);
     return { ...r, prog, lib: x, ...(x.error ? {} : { header: x.header, c: emitC(prog, { runtime, files, lib: x }) }) };
