@@ -655,3 +655,19 @@ This changes every call from C. A call that chooses the current world would have
 **How:** tables and counters keep their fixed addresses. When a call names another world than the last one, the state of the old one is put aside and that of the new one put in place, about 35 ns. Programs with one world pay nothing. A world and a row are numbers for C: 26 bits for the turn, 12 for the world, 26 for the place.
 
 **Left for later, if somebody needs it:** worlds on several threads at once. Then all state has to hang on one pointer. I tried that with the seven speed programs. Five didn't change, ranking web pages took 7% longer, and the game world 8 to 12%. The calls in C would stay the same.
+
+## From trying Verdigris on Windows
+
+### 44. Loops over several columns were slow on processors from AMD
+
+**Status:** fixed. It has nothing to do with Windows, but that is where it came up: `bench/particles.vg` took longer as a native program than as WebAssembly.
+
+**Happened:** every column got its own range of addresses, and all of them began at the same place within it. So the fields of one row had addresses that differ only in their highest bits. Processors from AMD sort their fast memory by the lower ones, and each field pushed the last one out.
+
+**Now:** each column begins a few pages and a line further along than the one before.
+
+| | AMD EPYC 7763, before | after | Intel Xeon 2.3 GHz, before | after |
+|---|---|---|---|---|
+| `particles` | 826 ms | 72 ms | 168 ms | 167 ms |
+| `nbody` | 588 ms | 363 ms | 239 ms | 242 ms |
+| `graph` | 1,323 ms | 982 ms | 1,220 ms | 963 ms |

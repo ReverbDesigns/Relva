@@ -130,11 +130,11 @@ static inline i64 vg_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__builtin
     const own = [...prog.stores.map(S => [S.name, stT(S) + ' *']), ...prog.globals.map(g => [g.id, CT[g.t] + ' '])];
     w(`typedef struct { ${own.map(([, t], k) => `${t}k${k};`).join(' ')} char none; } VgKept;\nstatic void vg_keep(VgKept *k) { ${own.map(([n], k) => `k->k${k} = ${n};`).join(' ')} }\nstatic void vg_bring(const VgKept *k) { ${own.map(([n], k) => `${n} = k->k${k};`).join(' ')} }`);
     if (fm.has('vg_fini')) w('#define VG_FINI'); w(`#define LIB_NAME "${lib.name}"\n#define LIB_TABLES ${lib.tables}\n#include "${runtime.replace(/rt\.c$/, 'lib.c')}"`);
-    w(`static void vg_begin(void) { ${prog.main}(); }\nstatic void vg_open(void) {\n  rt_files = vg_files;\n#ifndef VG_ASAN`); for (const S of prog.stores) w(`  ${S.name} = (${stT(S)} *)rt_col_reserve(sizeof(${stT(S)}));`);
-    w('#endif\n}\nstatic void vg_close(void) {'); for (const S of prog.stores) w(`  if (${S.name}) rt_col_drop((P)${S.name}, sizeof(${stT(S)}));`);
+    w(`static void vg_begin(void) { ${prog.main}(); }\nstatic void vg_open(void) {\n  rt_files = vg_files;\n#ifndef VG_ASAN`); prog.stores.forEach((S, k) => w(`  ${S.name} = (${stT(S)} *)rt_col_reserve(sizeof(${stT(S)}), ${k});`));
+    w('#endif\n}\nstatic void vg_close(void) {'); prog.stores.forEach((S, k) => w(`  if (${S.name}) rt_col_drop((P)${S.name}, sizeof(${stT(S)}), ${k});`));
     w(`}\n${lib.doors}`); return out.join('\n') + '\n';
   }
-  w('int main(int argc, char **argv) {\n  rt_files = vg_files; rt_argc = argc; rt_argv = argv;'); if (out.some(l => l.includes('#pragma omp'))) w('  #pragma omp parallel'); w('  rt_guard();'); w('#ifndef VG_ASAN'); for (const S of prog.stores) w(`  ${S.name} = (${stT(S)} *)rt_col_reserve(sizeof(${stT(S)}));`); w('#endif');
+  w('int main(int argc, char **argv) {\n  rt_files = vg_files; rt_argc = argc; rt_argv = argv;'); if (out.some(l => l.includes('#pragma omp'))) w('  #pragma omp parallel'); w('  rt_guard();'); w('#ifndef VG_ASAN'); prog.stores.forEach((S, k) => w(`  ${S.name} = (${stT(S)} *)rt_col_reserve(sizeof(${stT(S)}), ${k});`)); w('#endif');
   w(`  ${prog.main}();`); if (prog.frame) w(`  for (int i = 0; i < 60; i++) ${prog.frame}(i / 60.0);`); w('  rt_flush();'); if (fm.has('vg_fini')) w('  vg_fini(); if (rt_live) { fflush(stdout); fprintf(stderr, "LEAK: %lld blocks still held\\n", (long long)rt_live); return 99; }'); w('  return 0;\n}');
   return out.join('\n') + '\n';
 }

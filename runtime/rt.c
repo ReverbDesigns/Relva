@@ -185,20 +185,25 @@ RT(rt_col_grow) P rt_col_grow(P b, i32 w, i32 oldcap, i32 newcap) {
   P q = rt_alloc((i64)newcap * w); if (b) { memcpy(q, b, (size_t)oldcap * w); rt_free(b, (i64)oldcap * w); } rt_live -= b ? 0 : 1; return q;
 }
 #elif defined(VG_ASAN)
-static __attribute__((unused)) P rt_col_reserve(i32 w) { (void)w; return 0; }
-static __attribute__((unused)) void rt_col_drop(P b, i32 w) { (void)b; (void)w; } // it is a block like all others
+static __attribute__((unused)) P rt_col_reserve(i32 w, i32 k) { (void)w; (void)k; return 0; }
+static __attribute__((unused)) void rt_col_drop(P b, i32 w, i32 k) { (void)b; (void)w; (void)k; } // it is a block like all others
 static P rt_col_grow(P b, i32 w, i32 oldcap, i32 newcap) { P q = rt_get((size_t)newcap * w); if (b) { memcpy(q, b, (size_t)oldcap * w); rt_give(b); } return q; }
 #else
 // A column gets its whole address range up front and is backed with memory as it fills. It never moves and is never copied.
-static P rt_col_reserve(i32 w) {
-  P p = mmap(0, ((size_t)1 << 31) * w, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
-  if (p == MAP_FAILED) rt_trap_(T_MEM, 0, 0, 0); return p;
+// Column number k begins a few pages and a line further into its range than the one before. If all of them began at the same place, the fields of one row would compete for the same places
+// in the fast memory of the processor. Those from AMD then took up to eleven times as long for a loop over six columns.
+#define RT_ROWS ((size_t)1 << 31)
+#define RT_ASIDE(k) ((size_t)((k) & 63) * (5 * 4096 + 64))
+#define RT_RANGE(w) (RT_ROWS * (size_t)(w) + ((size_t)1 << 21))
+static P rt_col_reserve(i32 w, i32 k) {
+  P p = mmap(0, RT_RANGE(w), PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+  if (p == MAP_FAILED) rt_trap_(T_MEM, 0, 0, 0); return p + RT_ASIDE(k);
 }
-static __attribute__((unused)) void rt_col_drop(P b, i32 w) { munmap(b, ((size_t)1 << 31) * w); }
+static __attribute__((unused)) void rt_col_drop(P b, i32 w, i32 k) { munmap(b - RT_ASIDE(k), RT_RANGE(w)); }
 static COLD P rt_col_grow(P b, i32 w, i32 oldcap, i32 newcap) {
-  size_t a = ((size_t)(u32)oldcap * w + 4095) & ~(size_t)4095, z = ((size_t)(u32)newcap * w + 4095) & ~(size_t)4095;
-  if (z > a && mprotect(b + a, z - a, PROT_READ | PROT_WRITE)) rt_trap_(T_MEM, 0, 0, 0);
-  if (z >= (4u << 20)) madvise(b, z, MADV_HUGEPAGE);
+  size_t p = (size_t)b & ~(size_t)4095, a = oldcap ? ((size_t)b + (size_t)(u32)oldcap * w + 4095) & ~(size_t)4095 : p, z = ((size_t)b + (size_t)(u32)newcap * w + 4095) & ~(size_t)4095;
+  if (z > a && mprotect((P)a, z - a, PROT_READ | PROT_WRITE)) rt_trap_(T_MEM, 0, 0, 0);
+  if (z - p >= (4u << 20)) madvise((P)p, z - p, MADV_HUGEPAGE);
   return b;
 }
 #endif
