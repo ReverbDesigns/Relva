@@ -154,6 +154,11 @@ table P { x: int }
 var seen = 0
 par for p in P { p.x = attempt { seen += 1; reject seen } }
 //! workers can't read `seen` while they are adding to it
+=== race: a trial that calls a function that draws
+table P { x: int, y: int = 0 }
+fn mark(p: P) { p.x += 1; draw_dot(1.0, 1.0, 0) }
+par for p in P { p.y = attempt { mark(p); reject p.x } }
+//! it prints or draws
 === race: printing
 table P { x: int }
 par for p in P { print(p.x) }
