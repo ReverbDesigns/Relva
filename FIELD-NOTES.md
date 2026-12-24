@@ -1,6 +1,6 @@
 # Field notes
 
-Problems met while using Verdigris 0.03 for real programs: a simulation of 230,000 linked beads, a search that plays moves out inside `attempt`, a two-player game that guesses ahead and takes the guess back, and a small drawing program that is changed at random. Each note says what I tried, what happened and what I expected.
+Problems met while using Relva 0.03 for real programs: a simulation of 230,000 linked beads, a search that plays moves out inside `attempt`, a two-player game that guesses ahead and takes the guess back, and a small drawing program that is changed at random. Each note says what I tried, what happened and what I expected.
 
 Two things that also came up are not listed, because 0.04 was already about them: a `reject` now takes back what the block printed, and JavaScript can call a program. A test that looks at the state halfway through a rejected attempt has to use `assert`, not `print`.
 
@@ -144,7 +144,7 @@ A game that runs on two computers and only sends moves needs both to get the sam
 
 **Tried:** `a && b`, `a || b`, `elif`, `n++` and `/* a note */`.
 
-**Happened:** `&&` says "there are no references in Verdigris". The others say that a value or a new line was expected.
+**Happened:** `&&` says "there are no references in Relva". The others say that a value or a new line was expected.
 
 **Expected:** how it is written here, as `!a` already does: "use `not` to negate".
 
@@ -312,7 +312,7 @@ arm.body = other      // without the line above, this saves the arm. With it, th
 commit
 ```
 
-I ran both by hand, with a loop that deletes every arm whose body is doomed in place of `doomed()`: the arm stays without that loop and goes with it. So give it the name of something that is done. My choice is `cascade()`, which is what SQL calls it. It gives the number of rows that it marked, everything else stays as proposed, and `vg effects` should name what it can delete. A program that has a function called `cascade` would have to rename it, so the change log should say so.
+I ran both by hand, with a loop that deletes every arm whose body is doomed in place of `doomed()`: the arm stays without that loop and goes with it. So give it the name of something that is done. My choice is `cascade()`, which is what SQL calls it. It gives the number of rows that it marked, everything else stays as proposed, and `relva effects` should name what it can delete. A program that has a function called `cascade` would have to rename it, so the change log should say so.
 
 The guide should also say what it does not do: `arm.boss` still shows a boss who is marked, because links are only emptied at the `commit`. A look at "only what is left" has to ask `doomed(...)` for optional links too.
 
@@ -360,7 +360,7 @@ The guide should also say what it does not do: `arm.boss` still shows a boss who
 
 **Status:** fixed in 0.04, for browsers as well. In WebAssembly, a loop in code that runs once is now a function of its own, which is called for 1 round, then for 2, 4, 8 and so on, so the fast code gets its chance early. In Chromium `nbody` went from 2,240 to 524 ms, `particles` from 1,626 to 498 and `sieve` from 1,718 to 961; in Node the gain is as large. `tests/cost.mjs` compares such a loop with the same loop in a function.
 
-**Tried:** the benchmarks with `vg run --wasm`, which is also what happens on a computer without `gcc`.
+**Tried:** the benchmarks with `relva run --wasm`, which is also what happens on a computer without `gcc`.
 
 **Happened:** `nbody` takes 1,275 ms instead of 334, `particles` 1,055 instead of 291, `sieve` 995 instead of 407. Node and Chrome first compile quickly and swap in the fast code later, but only at the next call of a function. The main program is called once. The same loop inside a function ran in 308 ms instead of 1,142.
 
@@ -368,7 +368,7 @@ The guide should also say what it does not do: `arm.boss` still shows a boss who
 
 ### 25. A function that calls itself 10,000 deep stops in WebAssembly
 
-**Status:** fixed in 0.04 for `vg run --wasm`. A program with recursion now runs on a thread with a stack of 256 MB, which has room for millions of calls. Other programs start as before. In a browser the size of the stack can't be changed, so there the limit stays; the guide now says so.
+**Status:** fixed in 0.04 for `relva run --wasm`. A program with recursion now runs on a thread with a stack of 256 MB, which has room for millions of calls. Other programs start as before. In a browser the size of the stack can't be changed, so there the limit stays; the guide now says so.
 
 **Tried:** a depth-first walk along a chain of 20,000 rows.
 
@@ -432,7 +432,7 @@ o...o...
 
 **Status:** fixed.
 
-**Tried:** to use Verdigris in an empty project, as somebody would who has just found it.
+**Tried:** to use Relva in an empty project, as somebody would who has just found it.
 
 **Happened:** the README only said how to clone the repository. `npm install github:ReverbDesigns/verdigris-lang` worked, but it brought 5.2 MB: the tests, the pictures and the website as well.
 
@@ -519,11 +519,11 @@ print(first(p for p in Player where p.team == red)!.name)   // Ann
 print(first(p for p in red.players)!.name)                  // Bob
 ```
 
-**Proposal:** switch only where the order can't be seen: `count`, `any`, `all`, and sums of whole numbers. Everywhere else, `vg check` could point to the back-link and say that the order may differ. The guide now says which of the two looks at every row, and the airline in [`bench/whatif`](bench/whatif) uses the back-link.
+**Proposal:** switch only where the order can't be seen: `count`, `any`, `all`, and sums of whole numbers. Everywhere else, `relva check` could point to the back-link and say that the order may differ. The guide now says which of the two looks at every row, and the airline in [`bench/whatif`](bench/whatif) uses the back-link.
 
 ## Calling a program from C and C++
 
-`vg build game.vg --lib` writes a library and a header. It uses the doors that `border` in `src/lower.js` makes for JavaScript, so what may cross is still decided in one place. New: `src/emit_lib.js` and `runtime/lib.c`, and `VG_LIB` in `runtime/rt.c`.
+`relva build game.rv --lib` writes a library and a header. It uses the doors that `border` in `src/lower.js` makes for JavaScript, so what may cross is still decided in one place. New: `src/emit_lib.js` and `runtime/lib.c`, and `RELVA_LIB` in `runtime/rt.c`.
 
 ### 35. A loop up to the largest number never runs
 
@@ -546,9 +546,9 @@ print(k)
 
 **Status:** fixed.
 
-**Tried:** `vg build` with `--lib` for a program with `pub fn f(mut n: int)`.
+**Tried:** `relva build` with `--lib` for a program with `pub fn f(mut n: int)`.
 
-**Happened:** "it changes `n` for its caller, and JavaScript has no variable that Verdigris could change". C does have such variables. A pointer could do it one day.
+**Happened:** "it changes `n` for its caller, and JavaScript has no variable that Relva could change". C does have such variables. A pointer could do it one day.
 
 **Expected:** reasons that fit whoever asks. `check(src, { js: 'C' })` now writes them for C, and `then` may stay there, because C has no promises.
 
@@ -578,7 +578,7 @@ Now the guess is made anew whenever the index is: a look at up to 64 rows shows 
 
 **What was missing:** asking a thousand questions at once is what a planner would want, and what several processors are for.
 
-**How it works now:** in a native program each worker is a copy of the whole process, so every trial has a world of its own, and the ordinary compiled code runs in it. Only the numbers, bools and links in each worker's own rows and the parts of each sum come back. `runtime/split.h` does it, in about 100 lines. In [`bench/whatif/teams.vg`](bench/whatif/teams.vg), 240,000 questions took 1.0 to 1.4 seconds on one core and 0.36 to 0.38 on four. A loop that is too short for that costs about 5 ns more for each row.
+**How it works now:** in a native program each worker is a copy of the whole process, so every trial has a world of its own, and the ordinary compiled code runs in it. Only the numbers, bools and links in each worker's own rows and the parts of each sum come back. `runtime/split.h` does it, in about 100 lines. In [`bench/whatif/teams.rv`](bench/whatif/teams.rv), 240,000 questions took 1.0 to 1.4 seconds on one core and 0.36 to 0.38 on four. A loop that is too short for that costs about 5 ns more for each row.
 
 **Still open:** as WebAssembly, on Windows and in a C library, the rows take turns.
 
@@ -620,15 +620,15 @@ Now the guess is made anew whenever the index is: a look at up to 64 rows shows 
 
 ## From a comparison with Lyric
 
-An outside comparison named three things that set Verdigris apart: transactions, trying things out, and work on several processors. It asked for them to be efficient, to combine, and to be checked before the program runs.
+An outside comparison named three things that set Relva apart: transactions, trying things out, and work on several processors. It asked for them to be efficient, to combine, and to be checked before the program runs.
 
-### 43. `pure` and `vg effects` don't know that a trial leaves nothing behind
+### 43. `pure` and `relva effects` don't know that a trial leaves nothing behind
 
 **Status:** fixed.
 
 **Tried:** `pure fn quote(t: Team, hours: int) -> int = attempt { book(t, hours); reject ... }`.
 
-**Happened:** "`quote` is marked `pure`, but it adds to `Job`". `vg effects` listed the job as added, too.
+**Happened:** "`quote` is marked `pure`, but it adds to `Job`". `relva effects` listed the job as added, too.
 
 **Expected:** nothing is left of it, and the compiler can know that. An `attempt` with an answer always ends in `reject`. One that may succeed still counts as a change.
 
@@ -656,11 +656,11 @@ This changes every call from C. A call that chooses the current world would have
 
 **Left for later, if somebody needs it:** worlds on several threads at once. Then all state has to hang on one pointer. I tried that with the seven speed programs. Five didn't change, ranking web pages took 7% longer, and the game world 8 to 12%. The calls in C would stay the same.
 
-## From trying Verdigris on Windows
+## From trying Relva on Windows
 
 ### 44. Loops over several columns were slow on processors from AMD
 
-**Status:** fixed. It has nothing to do with Windows, but that is where it came up: `bench/particles.vg` took longer as a native program than as WebAssembly.
+**Status:** fixed. It has nothing to do with Windows, but that is where it came up: `bench/particles.rv` took longer as a native program than as WebAssembly.
 
 **Happened:** every column got its own range of addresses, and all of them began at the same place within it. So the fields of one row had addresses that differ only in their highest bits. Processors from AMD sort their fast memory by the lower ones, and each field pushed the last one out.
 

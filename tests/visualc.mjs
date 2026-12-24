@@ -1,8 +1,8 @@
 // On Windows, most programs are made with Visual C++ and not with gcc. This builds a library with gcc, and calls it from a C and a C++ program made with Visual C++.   node tests/visualc.mjs
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { spawnSync } from 'node:child_process'; import { fileURLToPath } from 'node:url';
 const finder = path.join(process.env['ProgramFiles(x86)'] ?? '', 'Microsoft Visual Studio/Installer/vswhere.exe'); if (process.platform !== 'win32' || !fs.existsSync(finder)) { console.log('skipped: Visual C++ was not found'); process.exit(0); }
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vgvc-')), at = f => path.join(dir, f), sh = (c, a, o = {}) => { const r = spawnSync(c, a, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 120000, ...o }); return ((r.error?.message ?? '') + r.stdout + r.stderr).replaceAll('\r\n', '\n'); };
-fs.writeFileSync(at('game.vg'), `pub table Player { name: text, x: float, friend: Player? }
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'relva-vc-')), at = f => path.join(dir, f), sh = (c, a, o = {}) => { const r = spawnSync(c, a, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 120000, ...o }); return ((r.error?.message ?? '') + r.stdout + r.stderr).replaceAll('\r\n', '\n'); };
+fs.writeFileSync(at('game.rv'), `pub table Player { name: text, x: float, friend: Player? }
 pub struct Spot { x: float, y: float }
 pub enum Shape { Dot, Circle(r: float), Named(name: text, at: Spot) }
 pub fn join(name: text, x: float) -> Player = new Player(name, x, none)
@@ -38,10 +38,10 @@ a| half of 8
 b! too much recursion: a function kept calling itself
 1 0
 a| half of 3
-a! this assert is false (line 11 of game.vg)
-a! half: this world stopped earlier, so it takes no more calls: this assert is false (line 11 of game.vg)
+a! this assert is false (line 11 of game.rv)
+a! half: this world stopped earlier, so it takes no more calls: this assert is false (line 11 of game.rv)
 `;
-let bad = 0; const built = sh('node', [path.join(path.dirname(fileURLToPath(import.meta.url)), '../bin/vg.js'), 'build', 'game.vg', '--lib', '-o', 'game.dll']), vars = path.join(sh(finder, ['-latest', '-property', 'installationPath']).trim(), 'VC/Auxiliary/Build/vcvars64.bat');
+let bad = 0; const built = sh('node', [path.join(path.dirname(fileURLToPath(import.meta.url)), '../bin/relva.js'), 'build', 'game.rv', '--lib', '-o', 'game.dll']), vars = path.join(sh(finder, ['-latest', '-property', 'installationPath']).trim(), 'VC/Auxiliary/Build/vcvars64.bat');
 for (const [f, more] of [['main.c', ''], ['main.cpp', '/EHsc']]) {
   fs.writeFileSync(at(f), main); fs.writeFileSync(at('make.bat'), `@call "${path.win32.normalize(vars)}" >nul\r\n@cl /nologo /W3 /WX ${more} ${f} game.lib\r\n`); fs.rmSync(at('main.exe'), { force: true }); const said = sh('cmd', ['/c', 'make.bat']), got = fs.existsSync(at('main.exe')) ? sh(at('main.exe'), []) : 'NOT BUILT\n' + built + said;
   if (got !== want) { bad++; console.log(`FAIL ${f}\n--- wanted\n${want}--- got\n${got}`); }

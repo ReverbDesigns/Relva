@@ -1,6 +1,6 @@
-// Verdigris: typed tree -> LIR, a small structured machine language shared by both back ends.
+// Relva: typed tree -> LIR, a small structured machine language shared by both back ends.
 // Values are tuples of scalars held in locals. Heap blocks (text, lists) have exactly one owner per count,
-// tables are plain columns, and links are row numbers that `vg_commit` keeps valid.
+// tables are plain columns, and links are row numbers that `relva_commit` keeps valid.
 import { lineCol, fileAt } from './syntax.js';
 import { LINKS } from './check.js';
 import { planLayout } from './layout.js';
@@ -28,7 +28,7 @@ export class Lower {
   run() {
     const ck = this.ck; this.mortal = ck.mortal;
     this.plan = planLayout(ck, [ck.main, ck.frame, ...ck.exports].filter(Boolean)); this.stores = []; this.tables = ck.tables.map(t => this.table(t)); this.tmap = new Map(this.tables.map(t => [t.d, t]));
-    if (this.mortal.size) this.global('vg_dead', 'i32');
+    if (this.mortal.size) this.global('relva_dead', 'i32');
     this.main = this.need(ck.main); this.frame = ck.frame ? this.need(ck.frame) : null; const js = ck.exports.length ? this.border(ck.exports) : null;
     while (this.todo.length) this.todo.shift()();
     for (const t of this.tables) if (t.usedNew || t.used) this.tableFns(t);
@@ -307,11 +307,11 @@ export class Lower {
   kill(T, r) {
     this.iff(this.not(this.tmp(CO(T.dead, r))), () => {
       this.touch(T.dead, r); this.cst(T.dead, r, I(1)); const pd = this.parDel?.get(T); if (this.parDel) { this.set(pd, B('add', 'i32', pd, I(1))); return; }
-      this.gset(T.nd, B('add', 'i32', T.nd, I(1))); this.gset(G('i32', 'vg_dead'), B('add', 'i32', G('i32', 'vg_dead'), I(1)));
+      this.gset(T.nd, B('add', 'i32', T.nd, I(1))); this.gset(G('i32', 'relva_dead'), B('add', 'i32', G('i32', 'relva_dead'), I(1)));
     });
   }
-  sClear(s) { const T = this.tmap.get(s.table), d = G('i32', 'vg_dead'); this.usesTable(T); if (this.trail) this.callv(this.saveAll(T.dead), []); this.gset(d, B('add', 'i32', d, B('sub', 'i32', T.n, T.nd))); this.gset(T.nd, T.n); this.emit({ s: 'cfill', c: T.dead, v: 1, n: T.n }); }
-  sCommit(s) { this.usesCommit = true; if (!this.mortal.size) return; const r = this.spill(s.roots); this.callv('vg_commit', []); this.unspill(r); }
+  sClear(s) { const T = this.tmap.get(s.table), d = G('i32', 'relva_dead'); this.usesTable(T); if (this.trail) this.callv(this.saveAll(T.dead), []); this.gset(d, B('add', 'i32', d, B('sub', 'i32', T.n, T.nd))); this.gset(T.nd, T.n); this.emit({ s: 'cfill', c: T.dead, v: 1, n: T.n }); }
+  sCommit(s) { this.usesCommit = true; if (!this.mortal.size) return; const r = this.spill(s.roots); this.callv('relva_commit', []); this.unspill(r); }
   // links held in local variables ride along through a commit and come back renumbered, or gone
   moves(t) { return t.mv ??= this.ty.leaves(t).some(l => (l.kind === 'link' && this.mortal.has(l.table)) || (l.kind === 'list' && l.elem !== t && this.movesList(l.elem))); }
   movesList(t, seen = new Set()) { if (seen.has(t)) return false; seen.add(t); return this.ty.leaves(t).some(l => (l.kind === 'link' && this.mortal.has(l.table)) || (l.kind === 'list' && this.movesList(l.elem, seen))); }
@@ -364,7 +364,7 @@ export class Lower {
     if (c.undo) return c.undo; const w = { u8: 1, i64: 8, f64: 8, p: this.ptr }[c.w] || 4, heap = c.kind === 'text' || c.kind === 'list', sh = heap ? 0 : Math.max(0, Math.min(4, Math.floor(Math.log2(64 / c.store.size)))); // one cache line of the table at a time
     this.undos.push(c); return c.undo = { w, heap, sh, size: 16 + Math.ceil((w << sh) / 8) * 8, stamp: this.global('us$' + c.name, 'p'), log: this.global('ul$' + c.name, 'p') };
   }
-  now() { return this.global('vg_now', 'i64'); } // the number of the attempt that is running
+  now() { return this.global('relva_now', 'i64'); } // the number of the attempt that is running
   since(T) { return this.global('u0$' + T.name, 'i32'); } // rows from here on are newer than the attempt: they just go
   blockOf(u, r) { return u.sh ? B('shr', 'i32', r, I(u.sh)) : r; }
   // copies the cells of block b between column c and an entry of the log, a full block in a straight line, which is much faster than a loop. Only the last block can be shorter
@@ -438,10 +438,10 @@ export class Lower {
     const cols = new Set([...[...eff.writes.keys()].flatMap(f => this.tmap.get(f.owner).f.get(f)), ...dels.map(T => T.dead)]);
     for (const R of this.tables) for (const f of R.d.fields) if (f.chain && (news.includes(R) || eff.writes.has(f))) { const T = this.tmap.get(f.chain.owner), a = T.f.get(f.chain), b = R.lk.get(f.chain); for (const c of [a.head, a.tail, a.cnt, b.next, b.prev]) cols.add(c); }
     const tabs = new Set([...news, ...[...cols].map(c => c.table)]); for (const T of tabs) this.usesTable(T);
-    this.push(); const printed = eff.prints ? this.tmp(this.call('rt_hold', 'i64', [])) : null, outer = nested && tabs.size ? this.tmp(this.now()) : null, last = tabs.size ? this.global('vg_attempts', 'i64') : null; if (last) { this.gset(last, B('add', 'i64', last, J(1))); this.gset(this.now(), last); }
+    this.push(); const printed = eff.prints ? this.tmp(this.call('rt_hold', 'i64', [])) : null, outer = nested && tabs.size ? this.tmp(this.now()) : null, last = tabs.size ? this.global('relva_attempts', 'i64') : null; if (last) { this.gset(last, B('add', 'i64', last, J(1))); this.gset(this.now(), last); }
     const at = [...tabs].map(T => { const was = nested ? this.tmp(this.since(T)) : null, n = this.tmp(T.n); this.gset(this.since(T), n); return { T, was, n }; }), n0 = new Map(at.map(x => [x.T, x.n]));
     const logs = [...cols].map(c => { const u = this.undoOf(c); this.iff(cmp('ge', this.blockOf(u, c.table.n), LEN(u.stamp)), () => this.callv(this.roomFn(c), [])); return { c, u, m: nested ? this.tmp(LEN(u.log)) : I(0) }; });
-    const nd = dels.map(T => [T, this.tmp(T.nd)]), dead = dels.length ? this.tmp(G('i32', 'vg_dead')) : null;
+    const nd = dels.map(T => [T, this.tmp(T.nd)]), dead = dels.length ? this.tmp(G('i32', 'relva_dead')) : null;
     const vs = vars.map(v => { const m = this.vmap.get(v), fl = m.flag ? this.tmp({ ...m.flag }) : null; return this.onlyGrows(v, what) ? { v, m, fl, len: this.tmp(LEN(m.l[0])) } : { v, m, fl, l: this.copy(v.t, m.l.map(e => this.tmp({ ...e }))) }; });
     const leave = () => { if (outer) { for (const { T, was } of at) this.gset(this.since(T), was); this.gset(this.now(), outer); } };
     this.blk(done => {
@@ -457,7 +457,7 @@ export class Lower {
         for (const c of T.cols) if (c.kind === 'text' || c.kind === 'list') { const r = this.loc('r'), x = this.into(() => this.dropLeaf(c.leaf, this.tmp(CO(c, r)))); this.emit({ s: 'for', id: r.id, t: 'r', lo, hi: n, body: x.r }); } this.gset(T.n, lo);
       }
       for (const { c, u, m } of logs) this.iff(cmp('gt', LEN(u.log), m), () => this.callv(this.backFn(c), [m]));
-      if (printed) this.callv('rt_unhold', [printed]); leave(); for (const [T, n] of nd) this.gset(T.nd, n); if (dead) this.gset(G('i32', 'vg_dead'), dead);
+      if (printed) this.callv('rt_unhold', [printed]); leave(); for (const [T, n] of nd) this.gset(T.nd, n); if (dead) this.gset(G('i32', 'relva_dead'), dead);
       for (const x of vs) {
         if (x.l) { this.drop(x.v.t, x.m.l); x.m.l.forEach((e, i) => this.set(e, x.l[i])); }
         else { const p = x.m.l[0], el = x.v.t.of; this.iff(cmp('gt', LEN(p), x.len), () => { if (this.heap(el)) { const i = this.loc('i32'), y = this.into(() => this.drop(el, this.loadAt(el, this.tmp(this.elem(p, i, el))))); this.emit({ s: 'for', id: i.id, t: 'i32', lo: x.len, hi: this.tmp(LEN(p)), body: y.r }); } this.st('i32', p, 0, x.len); }); }
@@ -521,7 +521,7 @@ export class Lower {
         }, 'i32', { par, red: red.filter(r => !ids.has(r.id)), turns: [...ids] });
       } else this.forN(n, each, 'r', { indep: !!s?.indep && !this.trail, par, red });
       this.parDel = save; this.trail = trail;
-      for (const [T2, l] of pd) { const d = G('i32', 'vg_dead'); this.gset(T2.nd, B('add', 'i32', T2.nd, l)); this.gset(d, B('add', 'i32', d, l)); }
+      for (const [T2, l] of pd) { const d = G('i32', 'relva_dead'); this.gset(T2.nd, B('add', 'i32', T2.nd, l)); this.gset(d, B('add', 'i32', d, l)); }
       return;
     }
     if (g.kind === 'back') {
@@ -1012,8 +1012,8 @@ export class Lower {
   }
   genCommit() {
     if (!this.mortal.size) return;
-    const M = this.tables.filter(t => t.mortal && t.used), all = this.tables.filter(t => t.used), dead = G('i32', 'vg_dead'), fields = T => T.d.fields.filter(f => !f.back);
-    this.func('vg_commit', [], [], () => {
+    const M = this.tables.filter(t => t.mortal && t.used), all = this.tables.filter(t => t.used), dead = G('i32', 'relva_dead'), fields = T => T.d.fields.filter(f => !f.back);
+    this.func('relva_commit', [], [], () => {
       this.iff(this.not(dead), () => this.ret());
       // 1. a row that needs a deleted row goes too, until nothing changes
       const casc = M.map(T => [T, fields(T).filter(f => this.dies(f.t))]).filter(x => x[1].length);
@@ -1058,6 +1058,6 @@ export class Lower {
       this.gset(dead, I(0));
     });
   }
-  genFini() { this.func('vg_fini', [], [], () => { for (const T of this.tables) if (T.used) { for (const c of T.cols) if (!c.hid && (c.kind === 'text' || c.kind === 'list')) this.forN(this.tmp(T.n), r => this.dropLeaf(c.leaf, this.tmp(CO(c, r)))); if (T.h) this.iff(T.hc, () => this.callv('rt_free', [T.h, B('mul', 'i64', this.ext(T.hc), J(8))])); } for (const { undo: u } of this.undos) { this.iff(LEN(u.log), () => this.emit({ s: 'unreachable' })); this.callv('rt_list_free', [u.log, J(u.size)]); this.callv('rt_list_free', [u.stamp, J(8)]); } }); }
+  genFini() { this.func('relva_fini', [], [], () => { for (const T of this.tables) if (T.used) { for (const c of T.cols) if (!c.hid && (c.kind === 'text' || c.kind === 'list')) this.forN(this.tmp(T.n), r => this.dropLeaf(c.leaf, this.tmp(CO(c, r)))); if (T.h) this.iff(T.hc, () => this.callv('rt_free', [T.h, B('mul', 'i64', this.ext(T.hc), J(8))])); } for (const { undo: u } of this.undos) { this.iff(LEN(u.log), () => this.emit({ s: 'unreachable' })); this.callv('rt_list_free', [u.log, J(u.size)]); this.callv('rt_list_free', [u.stamp, J(8)]); } }); }
 }
 export function lower(ck, src, opt) { return new Lower(ck, src, opt).run(); }

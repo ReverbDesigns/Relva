@@ -76,7 +76,7 @@ let s = "héllo wörld"
 print(len(s), s.upper(), "ABC".lower(), "[{"  pad ".trim()}]", s.contains("wör"), s.find("w"), s.find("zzz"))
 print("a,b,,c".split(","), "one two  three".words(), "x\ny\n".lines(), "añb".chars())
 print("hello"[1], "hello"[1..3], "hello"[..2], "hello"[3..], "ab" + "cd", "ab" < "b", "b" <= "a", "a" == "a")
-print("banana".replace("an", "[]"), "ab".repeat(3), "file.vg".ends_with(".vg"), "file".starts_with("fi"))
+print("banana".replace("an", "[]"), "ab".repeat(3), "file.rv".ends_with(".rv"), "file".starts_with("fi"))
 print("42".to_int(), " -7 ".to_int(), "4x".to_int(), "2.5e3".to_float(), "abc".to_float() ?? -1.0, "".to_int())
 print("{1:>4}|{2:<4}|{"ab":>5}|{3.14159:8.3}|{"é":>3}|")
 print(["a", "b"].join("-"), text(5) + "!", "tab\there", "\u{1F600} \{ok\} \\")
@@ -96,7 +96,7 @@ print(acc, keep)
 === constants
 const G = 9.81
 const DOUBLE = 2
-const NAME = "vg"
+const NAME = "relva"
 //! a constant name should start with a lowercase letter
 === a name in capitals gets a name worth taking as advice
 const MAX_SPEED = 3

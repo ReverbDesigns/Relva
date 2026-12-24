@@ -1,4 +1,4 @@
-// Verdigris: types and their flattening into machine-level "leaves".
+// Relva: types and their flattening into machine-level "leaves".
 // Every value in the language is a flat tuple of scalars. Nothing ever has an address.
 const base = (k, name) => ({ k, key: name, name });
 export const INT = base('int', 'int'), I32 = base('i32', 'i32'), BYTE = base('byte', 'byte'), FLOAT = base('float', 'float'),

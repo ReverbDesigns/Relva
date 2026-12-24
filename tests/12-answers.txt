@@ -182,7 +182,7 @@ let x = attempt { n = 0; print("before"); if n == 0 { fail("stopped") }; reject 
 print(x)
 //> before
 //x stopped
-=== a pure function may try things, and vg effects says what it takes back
+=== a pure function may try things, and relva effects says what it takes back
 table Team { name: text, hours: int, bid: int = 0, jobs: back Job.team }
 table Job { team: Team, hours: int }
 fn load(t: Team) -> int = sum(j.hours for j in t.jobs)

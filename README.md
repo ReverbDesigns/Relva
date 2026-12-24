@@ -1,8 +1,8 @@
 <p align="center">
-  <a href="https://reverbdesigns.github.io/verdigris-lang/"><img src="assets/pond.gif" width="800" alt="Copper and white koi chasing crumbs in a green pond, drawn by a Verdigris program"></a>
+  <a href="https://reverbdesigns.github.io/verdigris-lang/"><img src="assets/pond.gif" width="800" alt="Copper and white koi chasing crumbs in a green pond, drawn by a Relva program"></a>
 </p>
 
-# Verdigris
+# Relva
 
 **A programming language that can try a change on its real data, and take it back.**
 
@@ -16,11 +16,11 @@ Lasting data lives in tables, like a small database inside the program, and a *l
 
 Under all three lies one promise: nothing can point at something that is gone. Delete a row, and one `commit` repairs every link to it in the whole program. There is no garbage collector and no borrow checker.
 
-**[Open the playground](https://reverbdesigns.github.io/verdigris-lang/)**. The whole compiler runs in your browser, on a phone too. The pond above is [a 101-line Verdigris program](examples/koi.vg), and in the playground you can feed the fish.
+**[Open the playground](https://reverbdesigns.github.io/verdigris-lang/)**. The whole compiler runs in your browser, on a phone too. The pond above is [a 101-line Relva program](examples/koi.rv), and in the playground you can feed the fish.
 
 ## What if?
 
-```rust verdigris
+```rust relva
 table Flight { number: int key, late: int = 0, cost: int = 0, next: Flight? = none }
 let last = new Flight(3)
 let second = new Flight(2, next: last)
@@ -53,12 +53,12 @@ The question and the real change call the same function, so they can't come to d
   <img src="assets/rota.png" width="720" alt="A weekly rota as a rack of coloured cards. Priya is ill on Friday. A card is held over Mina, and the page shows what the week would cost then. Everybody else has a higher price and a reason in red.">
 </p>
 
-[`bench/whatif`](bench/whatif) asks such questions 50,000 times about a larger airline, in Verdigris and in three kinds of JavaScript, and checks that all of them give the same answers. In short, for one question:
+[`bench/whatif`](bench/whatif) asks such questions 50,000 times about a larger airline, in Relva and in three kinds of JavaScript, and checks that all of them give the same answers. In short, for one question:
 
-* **`attempt` takes about as long as careful undo by hand in JavaScript.** For a late flight, both take 34 ns in a browser. If bookings move too, both take 360. In Node, Verdigris is slightly ahead. That isn't true of every program: an outside evaluation moved two bookings among 100,000, and `attempt` took about twice as long as undo by hand ([field note 39](FIELD-NOTES.md)).
+* **`attempt` takes about as long as careful undo by hand in JavaScript.** For a late flight, both take 34 ns in a browser. If bookings move too, both take 360. In Node, Relva is slightly ahead. That isn't true of every program: an outside evaluation moved two bookings among 100,000, and `attempt` took about twice as long as undo by hand ([field note 39](FIELD-NOTES.md)).
 * **Copying everything first, the way that can't go wrong in JavaScript, costs about 500,000 ns.**
 * **Four processors answer three times as fast.** 240,000 questions about 4,000 teams took 1.0 to 1.4 seconds on one, and under 0.4 on four, with the same answer.
-* **A slip of one line spoiled the data without a word** in 13 of 59 cases in JavaScript with undo by hand, and in none of 36 in Verdigris.
+* **A slip of one line spoiled the data without a word** in 13 of 59 cases in JavaScript with undo by hand, and in none of 36 in Relva.
 
 `node bench/whatif/run.mjs` repeats the speed test in a few seconds.
 
@@ -66,7 +66,7 @@ The question and the real change call the same function, so they can't come to d
 
 `reject` undoes the whole `attempt`, including rows it added and deleted, and text it printed. An `attempt` costs what it changes, however large the tables are.
 
-```rust verdigris
+```rust relva
 table Account { owner: text, cents: int }
 let ann = new Account("Ann", 100_00)
 let bob = new Account("Bob", 20_00)
@@ -88,7 +88,7 @@ not enough money
 
 ## Delete anything
 
-```rust verdigris
+```rust relva
 table City { name: text key }
 table Road { from: City, to: City }
 table Person { name: text, home: City? }
@@ -129,9 +129,9 @@ A road cannot exist without both of its cities, so it goes. A person's `home` ma
 
 `pub` shares a name, and `use` brings it in. Everything else stays private to its file. The compiler still sees the whole program, so one `commit` repairs links in every file.
 
-```rust verdigris
-// main.vg
-use Reader, leave from "readers.vg"
+```rust relva
+// main.rv
+use Reader, leave from "readers.rv"
 table Book { title: text, reader: Reader? }
 
 let ada = new Reader("Ada")
@@ -140,7 +140,7 @@ leave(ada)
 
 for b in Book { print(b.title, b.reader?.name ?? "is on the shelf") }
 
-// readers.vg
+// readers.rv
 pub table Reader { name: text }
 pub fn leave(r: Reader) {
   delete r
@@ -152,13 +152,13 @@ pub fn leave(r: Reader) {
 Dune is on the shelf
 ```
 
-`readers.vg` has never heard of books, and the book still comes back.
+`readers.rv` has never heard of books, and the book still comes back.
 
 ## In a web page
 
-`vg build game.vg --js` makes a module that a page, or Node, can load. JavaScript calls the functions marked `pub`, and the rows it holds stay right as well.
+`relva build game.rv --js` makes a module that a page, or Node, can load. JavaScript calls the functions marked `pub`, and the rows it holds stay right as well.
 
-```rust verdigris
+```rust relva
 pub table Player { name: text }
 table Drone { target: Player? }
 
@@ -185,13 +185,13 @@ true 1
 
 `leave` never mentions the drones, and nothing told JavaScript. One `commit` took care of both.
 
-**C and C++ can do the same**, for example inside a game engine: `vg build game.vg --lib` writes a library and `game.h`. [The guide](docs/guide.md#from-c-and-c) shows how.
+**C and C++ can do the same**, for example inside a game engine: `relva build game.rv --lib` writes a library and `game.h`. [The guide](docs/guide.md#from-c-and-c) shows how.
 
 ## Mistakes that do not compile
 
 After a `commit`, a link you held in a variable may be empty. The compiler makes you look before you use it.
 
-```rust verdigris refused
+```rust relva refused
 table Monster { name: text, health: int }
 
 let dragon = new Monster("Dragon", 100)
@@ -212,7 +212,7 @@ error: `dragon` may have been deleted by a `commit`
 
 A parallel loop runs only if the compiler can prove that no two workers touch the same data.
 
-```rust verdigris refused
+```rust relva refused
 table Cell { heat: float, next: Cell? }
 
 par for c in Cell {
@@ -234,7 +234,7 @@ Also refused: using a value that may be missing, forgetting a case in a `match`,
 
 **Links go both ways.** A `back` field lists every row that links here, always up to date.
 
-```rust verdigris
+```rust relva
 table Star {
   name: text
   planets: back Planet.sun
@@ -253,7 +253,7 @@ print([p.name for p in sol.planets])
 
 **Ask questions of your data.** The same words work on tables and lists.
 
-```rust verdigris
+```rust relva
 table Sale { who: text, amount: int }
 new Sale("Ann", 40)
 new Sale("Bob", 95)
@@ -278,7 +278,7 @@ Ann 30
 
 **One of several shapes.** Structs of numbers add and scale without extra code, and functions without types work for any type that fits.
 
-```rust verdigris
+```rust relva
 struct V { x: float, y: float }
 enum Shape {
   Circle(r: float)
@@ -316,7 +316,7 @@ The [guide](docs/guide.md) has the whole language on one page, the safety argume
   </picture>
 </p>
 
-Shorter is faster, and each test has its own scale. Against Rust written the usual safe way, Verdigris was faster in three of the seven tests, level in two and slower in two. Against Rust tuned by hand, partly with `unsafe`, it was level or ahead in two of five, up to a quarter slower in two, and 2.4 times slower at counting words.
+Shorter is faster, and each test has its own scale. Against Rust written the usual safe way, Relva was faster in three of the seven tests, level in two and slower in two. Against Rust tuned by hand, partly with `unsafe`, it was level or ahead in two of five, up to a quarter slower in two, and 2.4 times slower at counting words.
 
 It is quick because the compiler sees every use of every field, and no program can observe where a field is kept. So fields that are used together are stored together, and fields that loops scan alone get an array of their own.
 
@@ -328,7 +328,7 @@ It is quick because the compiler sees every use of every field, and no program c
 Best of 41 runs, taken in turns, on a two-core Intel Xeon server at 2.3 GHz. rustc 1.97 (`opt-level=3`, `target-cpu=native`, one codegen unit) and gcc 13 (`-O3 -march=native`), standard library only. Size counts words and symbols in the source.
 
 <!-- results -->
-| | Verdigris | Safe Rust | Tuned Rust | Size, Verdigris / safe Rust |
+| | Relva | Safe Rust | Tuned Rust | Size, Relva / safe Rust |
 |---|---|---|---|---|
 | Move a million particles | 172 ms, 46 MB | 355 ms, 44 MB | 171 ms, 50 MB | 150 / 342 |
 | Build and walk trees | 176 ms, 36 MB | 913 ms, 66 MB | 156 ms, 18 MB | 148 / 235 |
@@ -340,7 +340,7 @@ Best of 41 runs, taken in turns, on a two-core Intel Xeon server at 2.3 GHz. rus
 | All seven | | | | 1,644 / 3,255 |
 <!-- /results -->
 
-Verdigris loses at orbits because it follows links where Rust uses a small fixed array, and at words because it copies each word before looking it up. No tuned version was written for the last two tests.
+Relva loses at orbits because it follows links where Rust uses a small fixed array, and at words because it copies each word before looking it up. No tuned version was written for the last two tests.
 
 The server is shared, so times vary, and small differences mean little. Up to version 0.03 this table showed web pages a quarter ahead of safe Rust. Sixty direct comparisons with the same code now put the two level.
 
@@ -356,9 +356,9 @@ To use it in a project of your own:
 
 ```sh
 npm install --save-dev github:ReverbDesigns/verdigris-lang
-npx vg run game.vg
-npx vg build game.vg --js
-npx vg build game.vg --lib
+npx relva run game.rv
+npx relva build game.rv --js
+npx relva build game.rv --lib
 ```
 
 To look around and try the examples:
@@ -366,13 +366,13 @@ To look around and try the examples:
 ```sh
 git clone https://github.com/ReverbDesigns/verdigris-lang
 cd verdigris-lang
-node bin/vg.js run examples/cities.vg
-node bin/vg.js build examples/maze.vg
+node bin/relva.js run examples/cities.rv
+node bin/relva.js build examples/maze.rv
 ./maze
-node bin/vg.js run examples/library/main.vg -- lend "Dune" Ada
-node bin/vg.js effects examples/library/main.vg
-node bin/vg.js build examples/drones/drones.vg --js -o examples/drones/drones.js
-node bin/vg.js build examples/rota/rota.vg --js -o examples/rota/rota.js
+node bin/relva.js run examples/library/main.rv -- lend "Dune" Ada
+node bin/relva.js effects examples/library/main.rv
+node bin/relva.js build examples/drones/drones.rv --js -o examples/drones/drones.js
+node bin/relva.js build examples/rota/rota.rv --js -o examples/rota/rota.js
 python3 -m http.server
 ```
 
@@ -419,7 +419,7 @@ If you find a program that compiles and then crashes, that is a bug worth report
 
 Most of the parts aren't new. Databases have cleaned up after a delete for decades. In [Loglan '82](https://github.com/loglan/loglan), `kill` empties every reference to an object, and in [NetLogo](https://docs.netlogo.org/dictionary.html#die) a dead agent becomes `nobody` in every variable. In [Verse](https://dev.epicgames.com/documentation/fortnite/speculative-execution), the language of Epic Games for Fortnite, an expression that fails takes back what it changed. Haskell has [transactions over memory](https://hackage.haskell.org/package/stm). [SETL](https://doi.org/10.1145/567752.567771) picked data structures from the way a program used them, in 1979.
 
-The closest relative is [Lyric](https://github.com/waywardgeek/lyric) by Bill Cox, one of the people behind Google's [Rune](https://github.com/google/rune). It is older than Verdigris, and its compiler is written in Lyric. It declares which objects own which, keeps both ends of a link right, and refuses a variable whose object may be gone. Lyric is the more general language, with interfaces that span several classes, for example. Verdigris repairs that variable instead, and is more about changing such data: undo, questions that take everything back, and parallel loops that are proven safe.
+The closest relative is [Lyric](https://github.com/waywardgeek/lyric) by Bill Cox, one of the people behind Google's [Rune](https://github.com/google/rune). It is older than Relva, and its compiler is written in Lyric. It declares which objects own which, keeps both ends of a link right, and refuses a variable whose object may be gone. Lyric is the more general language, with interfaces that span several classes, for example. Relva repairs that variable instead, and is more about changing such data: undo, questions that take everything back, and parallel loops that are proven safe.
 
 The [Flecs](https://github.com/SanderMertens/flecs) game library cleans up links on delete. [Hylo](https://github.com/hylo-lang/hylo) builds on plain values, [Vale](https://vale.dev) checks old references as a program runs, and [Dex](https://github.com/google-research/dex-lang) keeps parallel loops safe through its types.
 
@@ -427,11 +427,11 @@ We haven't found another language that puts all of this together. If you know of
 
 ## Who made it
 
-Verdigris was created by [Reverb Designs](https://github.com/ReverbDesigns), with assistance from Claude Opus (Anthropic) and Astra (OpenAI).
+Relva was created by [Reverb Designs](https://github.com/ReverbDesigns), with assistance from Claude Opus (Anthropic) and Astra (OpenAI).
 
 The Rust programs it is compared with were written for this project too, not by outside experts, so corrections to them are especially welcome.
 
-The name is the green layer that forms on copper and protects it. Rust eats iron.
+Up to version 0.07 the language was called Verdigris.
 
 ## License
 

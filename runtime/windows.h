@@ -38,13 +38,13 @@ static inline void rt_watch_stack(long (*f)(void *)) { // once per thread: keep 
   static int once; U4 room = 1 << 16; SetThreadStackGuarantee(&room); if (!__atomic_exchange_n(&once, 1, __ATOMIC_SEQ_CST)) AddVectoredExceptionHandler(1, f);
 }
 
-#ifdef VG_LIB
+#ifdef RELVA_LIB
 SYS void GetCurrentThreadStackLimits(size_t *lo, size_t *hi);
 static inline void rt_stack_ends(void **lo, size_t *n) { size_t a, z; GetCurrentThreadStackLimits(&a, &z); *lo = (void *)a; *n = z - a; }
 #endif
 static inline f64 rt_clock(void) { i64 t, s; QueryPerformanceCounter(&t); QueryPerformanceFrequency(&s); return (f64)(t / s) + (f64)(t % s) / (f64)s; }
 
-// ---------------------------------------------------------------- files. Names are UTF-8, as everywhere in Verdigris, and Windows wants UTF-16
+// ---------------------------------------------------------------- files. Names are UTF-8, as everywhere in Relva, and Windows wants UTF-16
 static wchar_t rt_wide1[33000], rt_wide2[33000];
 static int rt_wide(const char *f, wchar_t *w) {
   int n = MultiByteToWideChar(UTF8, 8 /* or not at all */, f, -1, w, 32000); if (!n) return 0; if (n < 240) return 1;

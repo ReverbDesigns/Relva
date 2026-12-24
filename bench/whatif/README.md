@@ -14,7 +14,7 @@ Five versions get the same questions, in turns. The run stops if one of them giv
 * **Only calculates** ([plain.js](plain.js)): works the answer out without changing anything. That is the fastest way, and a second copy of the rules, which somebody has to keep right.
 * **Undo by hand** ([byhand.js](byhand.js)): changes the real day, notes every change, and puts it back.
 * **Copies everything** ([plain.js](plain.js)): changes a `structuredClone` of the day and throws it away.
-* **Verdigris** ([airline.vg](airline.vg)): changes the real day inside an `attempt`. All the questions in one call, and one call for each.
+* **Relva** ([airline.rv](airline.rv)): changes the real day inside an `attempt`. All the questions in one call, and one call for each.
 
 All of them know for each city which flights go there, so nobody has to search through all flights for a free seat.
 
@@ -27,8 +27,8 @@ The middle of several runs for one question, each of 21 to 25 rounds:
 | JavaScript, only calculates | 21 ns | 20 ns | 271 ns | 200 ns |
 | JavaScript, undo by hand | 44 ns | 34 ns | 443 ns | 360 ns |
 | JavaScript, copies everything | 574 µs | 494 µs | 545 µs | 509 µs |
-| Verdigris, one call for all | 46 ns | 42 ns | 395 ns | 380 ns |
-| Verdigris, one call for each | 42 ns | 34 ns | 365 ns | 360 ns |
+| Relva, one call for all | 46 ns | 42 ns | 395 ns | 380 ns |
+| Relva, one call for each | 42 ns | 34 ns | 365 ns | 360 ns |
 
 Measured on a shared cloud server with an Intel Xeon, all of it in the same hour, because the times vary by a third from run to run. So small differences mean nothing: read it as "about as long as undo by hand". Version 0.04 needed 184 ns for a late flight and 786 ns for a cancelled one, in Node on another server.
 
@@ -41,7 +41,7 @@ Measured on a shared cloud server with an Intel Xeon, all of it in the same hour
 
 `mistakes.mjs` makes every slip of one line, one after the other, and asks 144 questions each time. A slip leaves out a line. In `byhand.js` there is one more kind: writing `f.late = late` or `list.push(b)`, as everywhere else in JavaScript, where it has to be `set(f, 'late', late)` or `add(list, b)`.
 
-| | Undo by hand | Verdigris |
+| | Undo by hand | Relva |
 |---|---|---|
 | Slips | 59 | 36 |
 | Refused before it runs | 14 | 22 |
@@ -50,18 +50,18 @@ Measured on a shared cloud server with an Intel Xeon, all of it in the same hour
 | **The day is spoiled, and nothing says so** | **13** | **0** |
 | No difference here | 8 | 6 |
 
-In JavaScript, 7 of the 13 are in the rules themselves, so every new rule brings new ones. With version 0.04 of Verdigris it was 4 of 48. All 4 were in the double block that a yes or no needed to get out of a rejected `attempt`. Now `reject` can carry the answer, and that block is gone ([field note 19](../../FIELD-NOTES.md)).
+In JavaScript, 7 of the 13 are in the rules themselves, so every new rule brings new ones. With version 0.04 of Relva it was 4 of 48. All 4 were in the double block that a yes or no needed to get out of a rejected `attempt`. Now `reject` can carry the answer, and that block is gone ([field note 19](../../FIELD-NOTES.md)).
 
 ## What this doesn't show
 
-* The JavaScript was written by the makers of Verdigris too. If you can make it better, please open an issue or a pull request.
+* The JavaScript was written by the makers of Relva too. If you can make it better, please open an issue or a pull request.
 * Leaving out lines is not how people really make mistakes. It is only a way to try all of one kind without choosing.
 * Types would catch some of the JavaScript slips, but not the 13: each of those is correct TypeScript as well.
 * It is one small problem, not proof that a large program gets easier.
 
 ## Many questions on several cores
 
-[`teams.vg`](teams.vg) asks 240,000 questions about 4,000 teams and 200,000 jobs. Each one books a job, hands some of the team's other jobs to other teams, reads off what that would cost, and takes it all back. `par for` in place of `for` is the only difference.
+[`teams.rv`](teams.rv) asks 240,000 questions about 4,000 teams and 200,000 jobs. Each one books a job, hands some of the team's other jobs to other teams, reads off what that would cost, and takes it all back. `par for` in place of `for` is the only difference.
 
 | Cores | Time, three runs each |
 |---|---|
@@ -71,4 +71,4 @@ In JavaScript, 7 of the 13 are in the rules themselves, so every new rule brings
 | 4 | 357 to 381 ms |
 | WebAssembly, always one | 1,417 ms, one run |
 
-`OMP_NUM_THREADS=1 vg run bench/whatif/teams.vg` sets the number of cores. The answer is the same every time.
+`OMP_NUM_THREADS=1 relva run bench/whatif/teams.rv` sets the number of cores. The answer is the same every time.

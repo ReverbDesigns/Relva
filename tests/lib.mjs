@@ -2,9 +2,9 @@
 // Part one: programs written by hand, each built three ways: as an archive for C, the same under memory detectors, and as a shared library for C++.
 // Part two: random programs with made-up types. Every call is made from JavaScript and from C, and both have to give the same answers and the same errors.
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import { execFile } from 'node:child_process'; import { fileURLToPath } from 'node:url';
-import { compile, formatError } from '../src/verdigris.js'; import { emitJs } from '../src/emit_js.js'; import { asLib } from '../src/emit_lib.js'; import { gccOptions } from '../src/emit_c.js'; import { dice } from './random/common.mjs';
+import { compile, formatError } from '../src/relva.js'; import { emitJs } from '../src/emit_js.js'; import { asLib } from '../src/emit_lib.js'; import { gccOptions } from '../src/emit_c.js'; import { dice } from './random/common.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url)), read = f => fs.readFileSync(path.join(here, f)), b64 = b => Buffer.from(b).toString('base64'), glue = read('../src/glue.js').toString(), wasm = read('../runtime/rt.wasm'), runtime = path.join(here, '../runtime/rt.c');
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vglib-')), windows = process.platform === 'win32', SAFE = windows ? ['-fsanitize=undefined', '-fsanitize-undefined-trap-on-error'] : ['-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-U_FORTIFY_SOURCE']; process.on('exit', () => fs.rmSync(root, { recursive: true, force: true }));
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'relva-lib-')), windows = process.platform === 'win32', SAFE = windows ? ['-fsanitize=undefined', '-fsanitize-undefined-trap-on-error'] : ['-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-U_FORTIFY_SOURCE']; process.on('exit', () => fs.rmSync(root, { recursive: true, force: true }));
 const lf = s => windows ? s.replaceAll('\r\n', '\n') : s; // what C prints on Windows
 const sh = (cmd, args, o = {}) => new Promise(done => { const c = execFile(cmd, args, { encoding: 'utf8', maxBuffer: 1 << 28, timeout: 120000, ...o }, (e, out, err) => done({ code: e ? e.code ?? (e.signal || 'timeout') : 0, out: lf(out), err: lf(err) })); c.stdin.on('error', () => {}); c.stdin.end(o.input ?? ''); }); // some programs end before they have read anything
 const need = r => { if (r.code) throw new Error(r.err.slice(0, 3000) || `exit ${r.code}`); return r.out; };
@@ -136,20 +136,20 @@ await test('a stop ends the world but not the program, and the next world starts
 | half of 10
 5
 | half of 3
-error: this assert is false (line 3 of main.vg)
+error: this assert is false (line 3 of main.rv)
 0 1
-error: Row_n: this world stopped earlier, so it takes no more calls: this assert is false (line 3 of main.vg)
+error: Row_n: this world stopped earlier, so it takes no more calls: this assert is false (line 3 of main.rv)
 0 1
-error: half: this world stopped earlier, so it takes no more calls: this assert is false (line 3 of main.vg)
+error: half: this world stopped earlier, so it takes no more calls: this assert is false (line 3 of main.rv)
 | ready
 1 0 6
 error: Row_n: this Row is gone. Ask it_Row_gone first
 b
-error: index 2 is outside a list of length 2 (line 4 of main.vg)
+error: index 2 is outside a list of length 2 (line 4 of main.rv)
 1
 | ready
 3
-error: no more than 8, please (line 5 of main.vg)
+error: no more than 8, please (line 5 of main.rv)
 0
 ${`| ready
 101
@@ -169,20 +169,20 @@ inside 1
 | half of 2
 10
 | half of 1
-error: this assert is false (line 3 of main.vg)
+error: this assert is false (line 3 of main.rv)
 | ready
 restarted 1
 0
 1
 | half of 1
-error: this assert is false (line 3 of main.vg)
+error: this assert is false (line 3 of main.rv)
 | ready
 restarted 1
 0
 | half of 2
 1
 | half of 1
-error: this assert is false (line 3 of main.vg)
+error: this assert is false (line 3 of main.rv)
 0
 0
 | ready
@@ -211,10 +211,10 @@ b| ready
 c| ready
 1 1
 b| half of 3
-b! this assert is false (line 3 of main.vg)
+b! this assert is false (line 3 of main.rv)
 101 010
-b! half: this world stopped earlier, so it takes no more calls: this assert is false (line 3 of main.vg)
-b! Row_n: this world stopped earlier, so it takes no more calls: this assert is false (line 3 of main.vg)
+b! half: this world stopped earlier, so it takes no more calls: this assert is false (line 3 of main.rv)
+b! Row_n: this world stopped earlier, so it takes no more calls: this assert is false (line 3 of main.rv)
 c| half of 4
 c! Row_n: needs a Row, but got NULL
 c! half: needs a world, but got NULL. it_world_start gives you one
@@ -245,9 +245,9 @@ assert(len(Row) < 100)
 `, it: STOPS }, `static int told; static void count(const char *s, void *u) { told += !strncmp(s, "this assert", 11); if (told <= 2) oops(s, u); } static void once(const char *s, void *u) { if (told < 2) line(s, u); }
 int main(void) { it_begin(NULL); it_Row *r = it_add(it_w, 4); dud_world_options o = { once, count, 0, 0 }; int none = 0; for (int i = 0; i < 6000; i++) none += dud_world_start(&o) == NULL; printf("%d %d\\n", none, told); printf("%d\\n", (int)it_Row_n(r)); it_world_end(it_w); return dud_w != NULL; }`, `ready
 | so far
-error: this assert is false (line 5 of main.vg)
+error: this assert is false (line 5 of main.rv)
 | so far
-error: this assert is false (line 5 of main.vg)
+error: this assert is false (line 5 of main.rv)
 6000 6000
 4`, { ways: ['C'] });
 await test('a C++ handler may throw', { it: STOPS }, `#include <stdexcept>
@@ -258,7 +258,7 @@ int main() { it_world_options o{}; o.print = loud; o.error = raise; it_begin(&o)
   try { it_Row_n(NULL); puts("not here"); } catch (const std::exception &e) { printf("caught %s\\n", e.what()); } try { it_half(it_w, 8); puts("not here"); } catch (const std::string &e) { printf("caught %s\\n", e.c_str()); }
   printf("%d\\n", (int)it_half(it_w, 4)); it_world_end(it_w); }`, `| ready
 ${`| half of 3
-caught this assert is false (line 3 of main.vg)
+caught this assert is false (line 3 of main.rv)
 0
 | ready
 `.repeat(3)}caught Row_n: needs a Row, but got NULL
@@ -285,7 +285,7 @@ int main(void) { game_world_options o = { line, oops, 0, 0 }; it_world_options q
   for (int i = 0; i < rounds; i++) { game_begin(&o); game_Player *p = NULL; for (int k = 0; k < 40; k++) { p = game_arrive(game_w, big, k, i); game_shoot(game_w, p, k); } for (int k = 0; k < 40; k++) { game_Player_list l = game_players(game_w); for (size_t j = 0; j < l.count; j++) if (game_Player_name(l.items[j])[0] != 'x') puts("wrong"); if (k % 8 == 0) game_leave(game_w, p = l.items[l.count - 1]); game_world_tidy(game_w); }
     if (!game_Player_gone(p)) puts("still here");
     if (i % 20 == 0) { q.error = oops; q.print = NULL; it_begin(&q); it_build(it_w, 9); } if (i == rounds / 10) early = used(); }
-  game_world_end(game_w); it_world_end(it_w); printf("%d\\n", used() < early + 2000); printf("%d errors\\n", errors); return 0; }`.replace('ROUNDS', '400'), `${'ready\nerror: no more than 8, please (line 5 of main.vg)\n'.repeat(20)}1\n20 errors`, { ways: ['C'] });
+  game_world_end(game_w); it_world_end(it_w); printf("%d\\n", used() < early + 2000); printf("%d errors\\n", errors); return 0; }`.replace('ROUNDS', '400'), `${'ready\nerror: no more than 8, please (line 5 of main.rv)\n'.repeat(20)}1\n20 errors`, { ways: ['C'] });
 if (!windows) await test('a text used after tidying up is found by the memory detectors', { game: GAME }, `int main(void) {
   game_world_options o = { line, oops, 0, 0 }; game_begin(&o); const char *s = game_Player_name(game_arrive(game_w, "Ada", 1, 2)); printf("%s\\n", s); fflush(stdout); game_world_tidy(game_w); printf("%s\\n", s); return 0; }`, 'Ada', { ways: ['memory'], end: 1, says: /heap-use-after-free/ });
 await test('rows that come and go take the same few places', { game: GAME }, `${USED}
@@ -372,18 +372,18 @@ int main(void) { big_world_options o = { line, oops, 0, 0 }; big_begin(&o); size
 
 // ---- the command itself: names, and what it says when something can't be done
 if (!process.env.ONLY) {
-  const dir = path.join(root, 'cli'), at = f => path.join(dir, f); fs.mkdirSync(dir); for (const [f, src] of Object.entries({ 'my-game.vg': GAME, 'b.vg': 'pub fn set(n: int) -> int = n', 'world.vg': 'pub fn world_start() {}', 'none.vg': 'fn f() {}', 'out.vg': 'pub fn up(mut n: int) { n += 1 }\npub fn dots() { draw_clear(0) }\npub fn then() -> int = 1', 'up.vg': 'pub fn up(mut n: int) { n += 1 }' })) fs.writeFileSync(at(f), src + '\n');
-  const says = async (args, want, ...files) => { n++; const r = await sh('node', [path.join(here, '../bin/vg.js'), ...args.split(' ')], { cwd: dir }), missing = files.filter(f => !fs.existsSync(at(f))); if (want.test(r.out + r.err) && !missing.length && !/JavaScript/.test(r.out + r.err)) return; bad++; console.log(`FAIL vg ${args}\n  wanted ${want} ${missing}\n  got    ${r.out + r.err}`); };
-  await says('build my-game.vg --lib', /^libmy_game\.a, \d+ KB, and my_game\.h\. C and C\+\+ can call arrive, leave, .*\nfor example: gcc main\.c libmy_game\.a -lm\n$/, 'libmy_game.a', 'my_game.h'); await says('build b.vg --lib', /can't be called `b`.*\n.*-o libgame\.a/); const so = windows ? 'dll' : 'so'; await says(`build b.vg --lib -o libgame.${so}`, new RegExp(`^libgame\\.${so}, .* game\\.h\\..* call set\n`), `libgame.${so}`, 'game.h');
-  await says('build b.vg --lib -o game', /has to end in `\.a`/); await says('build b.vg --lib -o no/libgame.a', /there is no folder `no`/); await says('build world.vg --lib', /`world_start` and a name that every library has would both be called `world_world_start`/); await says('build none.vg --lib', /so C would have nothing to call/);
-  await says('build out.vg --lib', /can call then\nleft out: `up`, because it changes `n` for its caller, and that ends at the border.*\nleft out: `dots`, because it draws, and C has no screen/, 'libout.a'); await says('build up.vg --lib', /C can call none of the functions marked `pub`\nleft out: `up`/); await says('run up.vg --lib', /`--lib` goes with `build`/);
+  const dir = path.join(root, 'cli'), at = f => path.join(dir, f); fs.mkdirSync(dir); for (const [f, src] of Object.entries({ 'my-game.rv': GAME, 'b.rv': 'pub fn set(n: int) -> int = n', 'world.rv': 'pub fn world_start() {}', 'none.rv': 'fn f() {}', 'out.rv': 'pub fn up(mut n: int) { n += 1 }\npub fn dots() { draw_clear(0) }\npub fn then() -> int = 1', 'up.rv': 'pub fn up(mut n: int) { n += 1 }' })) fs.writeFileSync(at(f), src + '\n');
+  const says = async (args, want, ...files) => { n++; const r = await sh('node', [path.join(here, '../bin/relva.js'), ...args.split(' ')], { cwd: dir }), missing = files.filter(f => !fs.existsSync(at(f))); if (want.test(r.out + r.err) && !missing.length && !/JavaScript/.test(r.out + r.err)) return; bad++; console.log(`FAIL relva ${args}\n  wanted ${want} ${missing}\n  got    ${r.out + r.err}`); };
+  await says('build my-game.rv --lib', /^libmy_game\.a, \d+ KB, and my_game\.h\. C and C\+\+ can call arrive, leave, .*\nfor example: gcc main\.c libmy_game\.a -lm\n$/, 'libmy_game.a', 'my_game.h'); await says('build b.rv --lib', /can't be called `b`.*\n.*-o libgame\.a/); const so = windows ? 'dll' : 'so'; await says(`build b.rv --lib -o libgame.${so}`, new RegExp(`^libgame\\.${so}, .* game\\.h\\..* call set\n`), `libgame.${so}`, 'game.h');
+  await says('build b.rv --lib -o game', /has to end in `\.a`/); await says('build b.rv --lib -o no/libgame.a', /there is no folder `no`/); await says('build world.rv --lib', /`world_start` and a name that every library has would both be called `world_world_start`/); await says('build none.rv --lib', /so C would have nothing to call/);
+  await says('build out.rv --lib', /can call then\nleft out: `up`, because it changes `n` for its caller, and that ends at the border.*\nleft out: `dots`, because it draws, and C has no screen/, 'libout.a'); await says('build up.rv --lib', /C can call none of the functions marked `pub`\nleft out: `up`/); await says('run up.rv --lib', /`--lib` goes with `build`/);
 }
 
 // ---- the same calls from JavaScript and from C. `call` makes each one in JavaScript straight away and writes it down for C
 const hex = x => { if (x !== x) return 'nan'; const b = new DataView(new ArrayBuffer(8)); b.setFloat64(0, x); return b.getBigUint64(0).toString(16); };
 async function twin(src, script, more = {}) {
   const js = compile(src, { js: true }), own = compile(src, { lib: asLib('it'), runtime }); for (const r of [js, own]) if (!r.ok) throw new Error(r.errors.map(e => formatError(src, e)).join('\n'));
-  const { start } = await import('data:text/javascript;base64,' + b64(emitJs({ js: js.prog.js, bytes: js.bytes, data: js.data, files: js.files.map(f => f.name), leftOut: js.ck.leftOut }, { name: 'it.vg', glue, runtime: wasm, base64: b64 }).text));
+  const { start } = await import('data:text/javascript;base64,' + b64(emitJs({ js: js.prog.js, bytes: js.bytes, data: js.data, files: js.files.map(f => f.name), leftOut: js.ck.leftOut }, { name: 'it.rv', glue, runtime: wasm, base64: b64 }).text));
   const { types, rows, doors } = own.prog.js, { type, names, field } = own.lib, want = [], c = [], held = [], worlds = []; let at = 0, values = 0; // `at`: which of the worlds gets the calls
   const str = v => `"${[...new TextEncoder().encode(v)].map(b => b > 34 && b < 127 && b !== 92 && b !== 63 || b === 32 ? String.fromCharCode(b) : '\\' + b.toString(8).padStart(3, '0')).join('')}"`, plain = t => t[2].every(v => !v[1].length);
   // how both sides write a value down. Floats by their bits, and a row as its number among all rows that ever came out
@@ -424,7 +424,7 @@ int main(void) { ${Array.from({ length: Math.ceil(c.length / 200) }, (_, k) => `
 }
 let twins = 0, answers = 0, values = 0; const same = async (name, f) => { if (process.env.ONLY && !name.includes(process.env.ONLY)) return; n++; try { const r = await f(); answers += r.lines; values += r.values; } catch (e) { bad++; console.log(`FAIL ${name}\n${e.stack.slice(0, 6000)}\n`); } };
 
-await same('the drones give the same positions to the last bit', () => twin(read('../examples/drones/drones.vg').toString(), async w => {
+await same('the drones give the same positions to the last bit', () => twin(read('../examples/drones/drones.rv').toString(), async w => {
   const { R } = dice(3, 40503); await w.begin(); const here = []; for (let k = 0; k < 120; k++) { if (R(4) === 0) here.push(w.call('arrive', R(1200), R(700) + 0.5)); if (R(9) === 0 && here.length) w.call('leave', here.splice(R(here.length), 1)[0]); w.call('tick', 1200, 700); if (k % 20 === 19) w.call('drones'); w.gone(); }
 }));
 await same('rows through thousands of deletions', () => twin(`pub table Player { name: text, x: int, pets: back Pet.of }

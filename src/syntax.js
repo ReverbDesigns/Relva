@@ -1,5 +1,5 @@
-// Verdigris: lexer and parser.  Source text -> plain-object syntax tree.
-export class VgError extends Error {
+// Relva: lexer and parser.  Source text -> plain-object syntax tree.
+export class RelvaError extends Error {
   constructor(msg, pos, hint) { super(msg); this.pos = pos; this.hint = hint; }
 }
 
@@ -15,7 +15,7 @@ const HABITS = [[/&&/y, 'use `and`'], [/\|\|/y, 'use `or`'], [/\+\+/y, 'write `n
 export function lex(src, base = 0) {
   const toks = [], n = src.length;
   let i = 0, nl = false;
-  const fail = (m, p, h) => { throw new VgError(m, base + p, h); };
+  const fail = (m, p, h) => { throw new RelvaError(m, base + p, h); };
   const push = (t, p) => { t.pos = base + p; t.end = base + i; t.nl = nl; nl = false; toks.push(t); };
   while (i < n) {
     const c = src[i], p = i;
@@ -52,7 +52,7 @@ export function lex(src, base = 0) {
       if (code > 127) fail('character literals are single bytes; use text for this one', p);
       push({ k: 'int', v: BigInt(code) }, p); continue;
     }
-    for (const [re, h] of HABITS) { re.lastIndex = i; const m = re.exec(src); if (m) fail(`there is no \`${m[0]}\` in Verdigris`, p, h); }
+    for (const [re, h] of HABITS) { re.lastIndex = i; const m = re.exec(src); if (m) fail(`there is no \`${m[0]}\` in Relva`, p, h); }
     const op = OPS.find(o => src.startsWith(o, i));
     if (!op) fail(`I don't know the character \`${c}\``, p);
     i += op.length; push({ k: op }, p);
@@ -115,7 +115,7 @@ class Parser {
   get p() { return this.t[this.i]; }
   at(k) { return this.t[this.i].k === k; }
   word(w) { const t = this.p; return t.k === 'id' && t.v === w; }
-  fail(m, h, t = this.p) { throw new VgError(m, t.pos, h); }
+  fail(m, h, t = this.p) { throw new RelvaError(m, t.pos, h); }
   eat(k) { if (this.at(k)) return this.t[this.i++]; return null; }
   eatWord(w) { if (this.word(w)) return this.t[this.i++]; return null; }
   need(k, what) { return this.eat(k) || this.fail(`expected ${what || '`' + k + '`'} here, found ${show(this.p)}`); }
@@ -143,7 +143,7 @@ class Parser {
     }
     return { items, top };
   }
-  // use Circle, area as circle_area from "shapes.vg"
+  // use Circle, area as circle_area from "shapes.rv"
   use() {
     const pos = this.p.pos, names = []; this.i++;
     do {
@@ -151,7 +151,7 @@ class Parser {
       if (upper(n.v) !== upper(as.v)) this.fail(`\`${n.v}\` and \`${as.v}\` have to start the same way`, 'capitals are for tables and types', as);
       names.push({ name: n.v, as: as.v, pos: n.pos, asPos: as.pos });
     } while (this.eat(','));
-    if (!this.eatWord('from')) this.fail(`expected \`from\` here, found ${show(this.p)}`, 'for example `use area from "shapes.vg"`');
+    if (!this.eatWord('from')) this.fail(`expected \`from\` here, found ${show(this.p)}`, 'for example `use area from "shapes.rv"`');
     const f = this.need('str', 'a file name in quotes'); if (f.parts.some(p => typeof p !== 'string')) this.fail('a file name has to be plain text', undefined, f);
     this.end(); return { k: 'Use', names, path: f.parts.join(''), pathPos: f.pos, pos };
   }
@@ -306,7 +306,7 @@ class Parser {
     }
     if (t.k === '~') { this.i++; return { k: 'Un', op: '~', e: this.unary(), pos: t.pos }; }
     if (t.k === '!') this.fail('use `not` to negate', undefined, t);
-    if (t.k === '&') this.fail('there are no references in Verdigris', 'pass the value itself; the compiler avoids the copy. To let a function change it, use `mut`', t);
+    if (t.k === '&') this.fail('there are no references in Relva', 'pass the value itself; the compiler avoids the copy. To let a function change it, use `mut`', t);
     return this.postfix(this.primary());
   }
   postfix(e) {
@@ -368,7 +368,7 @@ class Parser {
       case 'new': { const n = this.cap('a table name'); return { k: 'New', table: n.v, args: this.at('(') ? this.args() : [], pos }; }
       case 'if': {
         const conds = this.conds(), then = this.block();
-        const w = this.p, x = this.t[this.i + 1]; if (w.k === 'id' && /^(elif|elsif|elseif)$/.test(w.v) && !(w.nl && (x.nl || ASSIGN.has(x.k) || x.k === '.' || x.k === '('))) this.fail(`there is no \`${w.v}\` in Verdigris`, 'use `else if`');
+        const w = this.p, x = this.t[this.i + 1]; if (w.k === 'id' && /^(elif|elsif|elseif)$/.test(w.v) && !(w.nl && (x.nl || ASSIGN.has(x.k) || x.k === '.' || x.k === '('))) this.fail(`there is no \`${w.v}\` in Relva`, 'use `else if`');
         let els = null; if (this.eat('else')) els = this.at('if') ? [{ k: 'ExprS', e: this.primary(), pos: this.p.pos }] : this.block();
         return { k: 'If', conds, then, els, pos };
       }

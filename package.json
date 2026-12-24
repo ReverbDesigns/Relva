@@ -1,9 +1,9 @@
 {
-  "name": "verdigris-lang",
+  "name": "relva",
   "version": "0.0.7",
   "type": "module",
   "bin": {
-    "vg": "bin/vg.js"
+    "relva": "bin/relva.js"
   },
   "description": "A programming language that can try a change on its real data, and take it back",
   "keywords": ["programming-language", "compiler", "webassembly", "what-if", "rollback", "undo", "transactions", "speculative-execution", "parallel", "memory-safety", "referential-integrity", "simulation", "game-development"],

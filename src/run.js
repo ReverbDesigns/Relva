@@ -1,4 +1,4 @@
-// Verdigris: runs a program as WebAssembly in Node, with real files. The playground doesn't use this.
+// Relva: runs a program as WebAssembly in Node, with real files. The playground doesn't use this.
 import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url'; import { isatty, WriteStream } from 'node:tty'; import { Worker, isMainThread, workerData } from 'node:worker_threads';
 import { instantiate, Stop } from './host.js'; import { diskFiles } from './disk.js';
 
@@ -19,6 +19,6 @@ function run({ bytes, data, files, args, piped }) {
 // A thread can have a large stack, with room for millions of calls inside each other instead of some thousands. Only a program with recursion waits for one to start.
 export function runWasm(r, args) {
   const job = { bytes: r.bytes, data: r.data, files: r.files.map(f => f.name), args, piped: !process.stdin.isTTY };
-  if (!r.recursive) process.exitCode = run(job); else new Worker(new URL(import.meta.url), { workerData: { verdigris: job }, resourceLimits: { stackSizeMb: 256 } }).on('exit', c => { process.exitCode = c; });
+  if (!r.recursive) process.exitCode = run(job); else new Worker(new URL(import.meta.url), { workerData: { relva: job }, resourceLimits: { stackSizeMb: 256 } }).on('exit', c => { process.exitCode = c; });
 }
-if (!isMainThread && workerData?.verdigris) process.exitCode = run(workerData.verdigris);
+if (!isMainThread && workerData?.relva) process.exitCode = run(workerData.relva);

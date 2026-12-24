@@ -1,11 +1,11 @@
 // Calling programs from JavaScript.   node tests/js.mjs [first seed] [how many random programs]
 import fs from 'node:fs'; import path from 'node:path'; import assert from 'node:assert/strict'; import { fileURLToPath } from 'node:url'; import v8 from 'node:v8'; import vm from 'node:vm';
-import { check, compile, formatError } from '../src/verdigris.js'; import { emitJs } from '../src/emit_js.js'; import { dice } from './random/common.mjs';
+import { check, compile, formatError } from '../src/relva.js'; import { emitJs } from '../src/emit_js.js'; import { dice } from './random/common.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url)), read = f => fs.readFileSync(path.join(here, f)), glue = read('../src/glue.js').toString(), b64 = b => Buffer.from(b).toString('base64'), RUNTIMES = { normal: read('../runtime/rt.wasm'), checking: read('rt-check.wasm') };
 v8.setFlagsFromString('--expose-gc'); const gc = vm.runInNewContext('gc'), collect = async () => { for (let i = 0; i < 3; i++) { await new Promise(setImmediate); gc(); } await new Promise(setImmediate); }; // really throws away the rows that nothing refers to
 // `$end` gives the number of memory blocks that are still in use after the program let go of everything, `$places` how many places for rows JavaScript has taken so far
 const load = async (src, runtime = 'normal', more = {}) => {
-  const r = compile(src, { js: true, leaks: true, ...more }); if (!r.ok) throw new Error(r.errors.map(e => formatError(src, e)).join('\n')); const x = emitJs({ js: r.prog.js, bytes: r.bytes, data: r.data, files: r.files.map(f => f.name), leftOut: r.ck.leftOut }, { name: 'test.vg', glue: glue.replace('return Object.freeze(world);', 'world.$end = () => { P.fini(); return Number(rt.rt_blocks()) - (data.length ? 1 : 0); }; world.$places = () => rt.rt_root_count(); return Object.freeze(world);'), runtime: RUNTIMES[runtime], base64: b64 });
+  const r = compile(src, { js: true, leaks: true, ...more }); if (!r.ok) throw new Error(r.errors.map(e => formatError(src, e)).join('\n')); const x = emitJs({ js: r.prog.js, bytes: r.bytes, data: r.data, files: r.files.map(f => f.name), leftOut: r.ck.leftOut }, { name: 'test.rv', glue: glue.replace('return Object.freeze(world);', 'world.$end = () => { P.fini(); return Number(rt.rt_blocks()) - (data.length ? 1 : 0); }; world.$places = () => rt.rt_root_count(); return Object.freeze(world);'), runtime: RUNTIMES[runtime], base64: b64 });
   if (x.error) throw new Error(x.error); return { ...await import('data:text/javascript;base64,' + b64(x.text)), dts: x.dts };
 };
 let n = 0, bad = 0; const test = async (name, f) => { for (const runtime of Object.keys(RUNTIMES)) { n++; try { await f((src, more) => load(src, runtime, more)); } catch (e) { bad++; console.log(`FAIL ${name} [${runtime} runtime]\n${String(e.stack).split('\n').slice(0, 14).join('\n')}\n`); break; } } }, says = (f, kind, text) => assert.throws(f, e => { if (e.name === kind && e.message.includes(text)) return true; throw new Error(`wanted ${kind} with "${text}", got ${e.name}: ${e.message}`); });
@@ -33,7 +33,7 @@ pub fn deep(n: int) -> int { if n == 0 { return 0 }; return deep(n - 1) + 1 }`),
   const other = await start(); says(() => other.age(a), 'TypeError', 'age: `c` needs a Cat, but got a Cat of another world');
   assert.equal(w.first_goes(), true); assert.equal(a.gone, true); assert.equal(b.gone, false); assert.equal(w.age(b), 5); assert.equal(b.age, 5); says(() => w.age(a), 'Gone', 'age: `c`: this Cat is gone'); assert.equal(w.cat(8).age, 8); assert.equal(w.age(b), 5); // the rows moved
   again = () => { again = null; w.away(b); }; assert.equal(w.say(7), 7); assert.equal(b.gone, true); assert.deepEqual(out, ['say 7']); // a print that calls the program again
-  assert.equal(w.deep(1000), 1000); assert.equal(w.half(4), 2); says(() => w.half(3), 'Stopped', 'this assert is false (line 12 of main.vg)'); assert.deepEqual(out, ['say 7', 'before', 'before']); says(() => w.say(1), 'Stopped', 'this world stopped earlier, so it takes no more calls: this assert is false (line 12 of main.vg)');
+  assert.equal(w.deep(1000), 1000); assert.equal(w.half(4), 2); says(() => w.half(3), 'Stopped', 'this assert is false (line 12 of main.rv)'); assert.deepEqual(out, ['say 7', 'before', 'before']); says(() => w.say(1), 'Stopped', 'this world stopped earlier, so it takes no more calls: this assert is false (line 12 of main.rv)');
   says(() => other.deep(1e8), 'Stopped', 'too much recursion: a function kept calling itself'); says(() => other.deep(1), 'Stopped', 'this world stopped earlier, so it takes no more calls: too much recursion: a function kept calling itself');
 });
 
@@ -106,9 +106,9 @@ pub fn draws() -> int { draw_clear(0); return 1 }
 pub fn swap(mut a: int, mut b: int) { let t = a; a = b; b = t }
 pub fn twice(x) = x + x
 fn hidden() { }`); const said = [], w = await start({ print: l => said.push(l) }), p = w.add(1); assert.equal(w.at(2), 3);
-  assert.throws(() => w.at(7), e => e instanceof Stopped && e.message === 'index 7 is outside a list of length 3 (line 4 of main.vg)' && e.line === 4); assert.deepEqual(said, ['looking', 'looking']); says(() => w.at(1), 'Stopped', 'takes no more calls: index 7'); says(() => p.n, 'Stopped', 'takes no more calls'); assert.equal(p.gone, false);
-  const v = await start({ print() {} }); assert.equal(v.at(0), 1); says(() => v.deep(0), 'Stopped', 'too much recursion'); const u = await start(); says(() => u.no(), 'Stopped', 'on purpose (line 6 of main.vg)');
-  const s = await start(); says(() => s.full(), 'Stopped', 'the stack is full (line 7 of main.vg)');
+  assert.throws(() => w.at(7), e => e instanceof Stopped && e.message === 'index 7 is outside a list of length 3 (line 4 of main.rv)' && e.line === 4); assert.deepEqual(said, ['looking', 'looking']); says(() => w.at(1), 'Stopped', 'takes no more calls: index 7'); says(() => p.n, 'Stopped', 'takes no more calls'); assert.equal(p.gone, false);
+  const v = await start({ print() {} }); assert.equal(v.at(0), 1); says(() => v.deep(0), 'Stopped', 'too much recursion'); const u = await start(); says(() => u.no(), 'Stopped', 'on purpose (line 6 of main.rv)');
+  const s = await start(); says(() => s.full(), 'Stopped', 'the stack is full (line 7 of main.rv)');
   const t = await start(); says(() => t.draws(), 'TypeError', "JavaScript can't call `draws`: it draws"); says(() => t.swap(1, 2), 'TypeError', "JavaScript can't call `swap`: it changes `a` for its caller"); says(() => t.twice(1), 'TypeError', 'its parameters have no types'); assert.equal(t.hidden, undefined);
 });
 await test('rows that move while an answer is on its way', async load => {
@@ -147,11 +147,11 @@ pub fn spots() -> [Spot] = [s for s in Spot]`); const w = await start();
   says(() => w.u8(Float32Array.of(1, 300)), 'TypeError', 'u8: `xs`[1] needs a whole number from 0 to 255, but got 300'); says(() => w.f64(new DataView(new ArrayBuffer(8))), 'TypeError', 'needs a list'); w.spot(1.5, 2); w.spot(-1, 3); assert.equal(JSON.stringify(w.spots()), '[{"x":1.5,"y":2,"on":[true]},{"x":-1,"y":3,"on":[true]}]'); assert.equal(w.$end(), 0);
 });
 await test('the example for web pages', async load => {
-  const { start } = await load(read('../examples/drones/drones.vg').toString()), w = await start({ seed: 3 }), a = w.arrive(100, 100), b = w.arrive(300, 200), lost = () => w.drones().filter(d => d.lost).length; assert.equal(lost(), 0); for (let i = 0; i < 20; i++) w.tick(640, 480);
+  const { start } = await load(read('../examples/drones/drones.rv').toString()), w = await start({ seed: 3 }), a = w.arrive(100, 100), b = w.arrive(300, 200), lost = () => w.drones().filter(d => d.lost).length; assert.equal(lost(), 0); for (let i = 0; i < 20; i++) w.tick(640, 480);
   w.leave(a); assert.deepEqual([a.gone, b.gone, b.x, w.drones().length], [true, false, 300, 4000]); assert.ok(lost() > 1000 && lost() < 3000); assert.ok(w.drones().every(d => d.x >= 2 && d.x <= 638 && d.y >= 2 && d.y <= 478)); for (let i = 0; i < 2500; i++) w.tick(640, 480); assert.equal(lost(), 0); assert.equal(w.$end(), 0);
 });
 await test('the example with a rota: every offer is what really happens, and asking changes nothing', async load => {
-  const source = read('../examples/rota/rota.vg').toString(), page = read('../examples/rota/index.html').toString(), shown = page.match(/<pre>([^]*?)<\/pre>/)[1].replaceAll('&gt;', '>').split('\n\n'); assert.equal(shown.length, 2); for (const part of shown) assert.ok(source.includes(part), 'the page shows other code than the program has: ' + part);
+  const source = read('../examples/rota/rota.rv').toString(), page = read('../examples/rota/index.html').toString(), shown = page.match(/<pre>([^]*?)<\/pre>/)[1].replaceAll('&gt;', '>').split('\n\n'); assert.equal(shown.length, 2); for (const part of shown) assert.ok(source.includes(part), 'the page shows other code than the program has: ' + part);
   const { start } = await load(source), w = await start(), people = w.people(), shifts = w.shifts(), name = n => people.find(p => p.name === n), all = () => { const { cost, open, problems } = w.week(); return JSON.stringify([cost, open, problems.map(p => p.who.name + ' ' + p.what), shifts.map(s => s.who?.name)]); };
   const open = shifts.filter(s => !s.who); assert.equal(open.length, 1); assert.deepEqual(w.week().problems, []); const cost = w.week().cost; assert.deepEqual(w.offers(open[0]).filter(o => !o.problems.length).map(o => [o.who.name, o.cost - cost, o.hours]), [['Mina', 128, 24]]);
   w.give(open[0], name('Ruth')); assert.deepEqual(w.offers(shifts.find(s => s.day === 1 && s.oven)).find(o => o.who.name === 'Ruth').problems, ['can’t work the oven on Tuesday']); w.give(open[0], null); // the same rule once more
@@ -170,7 +170,7 @@ await test('the example with a rota: every offer is what really happens, and ask
 await test('a function that has to stay out is told so in the words of whoever asks', async () => {
   const src = 'pub fn up(mut n: int) { n += 1 }\npub fn dots() { draw_clear(0) }\npub fn twice(x) = x + x\npub fn then() -> int = 3', why = js => new Map(check(src, { js }).ck.leftOut), out = why(true), inC = why('C');
   assert.deepEqual([...out.keys()], ['up', 'dots', 'twice', 'then']); assert.deepEqual([...inC.keys()], ['up', 'dots', 'twice']); // C has no promises, so `then` is a name like any other
-  assert.equal(out.get('up'), 'it changes `n` for its caller, and JavaScript has no variable that Verdigris could change'); assert.equal(inC.get('up'), 'it changes `n` for its caller, and that ends at the border. Let it return the new value'); assert.match(inC.get('dots'), /^it draws, and C has no screen/);
+  assert.equal(out.get('up'), 'it changes `n` for its caller, and JavaScript has no variable that Relva could change'); assert.equal(inC.get('up'), 'it changes `n` for its caller, and that ends at the border. Let it return the new value'); assert.match(inC.get('dots'), /^it draws, and C has no screen/);
   for (const [js, who] of [[true, 'JavaScript'], ['C', 'C']]) { const { ok, errors: [e] } = check('print(1)', { js }); assert.equal(ok, false); assert.equal(e.message + e.hint, `nothing in this file is marked \`pub\`, so ${who} would have nothing to callwrite \`pub fn\` instead of \`fn\` for every function that ${who} may call`); }
   assert.doesNotMatch([...inC.values()].join(), /JavaScript/);
 });
@@ -223,6 +223,6 @@ for (let seed = from; seed < from + many; seed++) {
   const ts = Array.from({ length: 4 }, () => type(0)), src = () => `${defs.join('\n')}\npub table P { n: int }\npub fn row(n: int) -> P = new P(n)\n${ts.map((t, i) => `pub table T${i} { v: ${name(t)}, n: int }\npub fn echo${i}(v: ${name(t)}) -> ${name(t)} = v\npub fn keep${i}(v: ${name(t)}) -> T${i} = new T${i}(v, ${i})\npub fn many${i}(v: ${name(t)}, n: int) -> [${name(t)}] = [v for i in 0..n]`).join('\n')}\npub fn settle(p: P) { delete p; commit }\n`;
   try {
     for (const runtime of Object.keys(RUNTIMES)) { const { start } = await load(src(), runtime), w = await start(), rows = [0, 1, 2].map(n => w.row(n)), extra = w.row(9); for (let k = 0; k < 6; k++) for (let i = 0; i < 4; i++) { const v = value(ts[i], rows); assert.deepEqual(w[`echo${i}`](v), v); const kept = w[`keep${i}`](v); assert.deepEqual(kept.v, v); if (k === 3 && i === 0) w.settle(extra); assert.deepEqual(kept.v, v); assert.deepEqual(w[`many${i}`](v, 2), [v, v]); assert.equal(kept.n, i); echoes += 5; } assert.equal(w.$end(), 0); }
-  } catch (e) { if (bad++ < 3) { fs.writeFileSync(`/tmp/js-${seed}.vg`, src()); console.log(`seed ${seed} /tmp/js-${seed}.vg\n${String(e.stack).split('\n').slice(0, 12).join('\n').slice(0, 1200)}`); } }
+  } catch (e) { if (bad++ < 3) { fs.writeFileSync(`/tmp/js-${seed}.rv`, src()); console.log(`seed ${seed} /tmp/js-${seed}.rv\n${String(e.stack).split('\n').slice(0, 12).join('\n').slice(0, 1200)}`); } }
 }
 console.log(`${n - bad0} of ${n} checks of the border to JavaScript pass, and ${echoes} random values came back unchanged${bad ? `; ${bad} problems` : ''}`); process.exit(bad ? 1 : 0);

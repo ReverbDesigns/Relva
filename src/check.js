@@ -1,6 +1,6 @@
-// Verdigris: names, types, and the safety rules.  Syntax tree -> typed tree ("HIR").
+// Relva: names, types, and the safety rules.  Syntax tree -> typed tree ("HIR").
 //   HIR expressions have {h, t}; statements have {s}; patterns have {p}; loops sources have {gen}.
-import { VgError } from './syntax.js';
+import { RelvaError } from './syntax.js';
 import { Types, INT, I32, BYTE, FLOAT, F32, BOOL, TEXT, UNIT, NEVER, NONE, BASE, isInt, isFloat, isNum, tstr } from './types.js';
 
 const upper = s => /^[A-Z]/.test(s);
@@ -41,16 +41,16 @@ export class Checker {
     this.insts = new Map(); this.errors = []; this.varId = 0; this.fieldId = 0;
     this.notes = [];
   }
-  err(msg, pos, hint) { throw new VgError(msg, pos, hint); }
+  err(msg, pos, hint) { throw new RelvaError(msg, pos, hint); }
   guard(f) { const { fx, mod } = this; try { return f(); } catch (e) { this.keep(e); this.fx = fx; this.mod = mod; return null; } }
   // An echo of a mistake that was reported already is thrown like any other, and not shown. So is a name that doesn't exist, from its second use on.
-  echo() { throw Object.assign(new VgError('', 0), { silent: true }); }
-  keep(e) { if (!(e instanceof VgError)) throw e; if (this.errors.some(x => x.message === e.message && (x.pos === e.pos || e.message.startsWith('there is no')))) e.silent = true; this.errors.push(e); }
+  echo() { throw Object.assign(new RelvaError('', 0), { silent: true }); }
+  keep(e) { if (!(e instanceof RelvaError)) throw e; if (this.errors.some(x => x.message === e.message && (x.pos === e.pos || e.message.startsWith('there is no')))) e.silent = true; this.errors.push(e); }
   // After a mistake, goes on with the next statement. What the broken one would have made is unknown from here on, and nothing is said about where the program goes.
   recover(s, f) {
     const { fx, mod } = this, scopes = fx.scopes.length, loops = fx.loops.length, was = this.save();
     try { f(); } catch (e) {
-      const d = fx.inst.decl; if (e instanceof VgError && !e.silent && d.params.some(p => !p.type)) e.message += ` (while using \`${d.name}\` with ${fx.inst.params.map(p => '`' + tstr(p.t) + '`').join(', ')})`;
+      const d = fx.inst.decl; if (e instanceof RelvaError && !e.silent && d.params.some(p => !p.type)) e.message += ` (while using \`${d.name}\` with ${fx.inst.params.map(p => '`' + tstr(p.t) + '`').join(', ')})`;
       this.keep(e); this.fx = fx; this.mod = mod; fx.scopes.length = scopes; fx.loops.length = loops; this.load(was); fx.dead = fx.warned = fx.failed = true;
       if (s.k === 'Let') this.declare(s.name, INT, s.pos, true).lost = true; if (s.k === 'Assign' && s.place.k === 'Name') this.fx.weak.delete(this.seek(s.place.n));
     }
@@ -129,7 +129,7 @@ export class Checker {
   doors() {
     const inC = this.forJs === 'C', who = inC ? 'C' : 'JavaScript', all = this.ast.items.filter(d => d.k === 'Fn' && d.pub); if (!all.length) this.err(`nothing in this file is marked \`pub\`, so ${who} would have nothing to call`, undefined, `write \`pub fn\` instead of \`fn\` for every function that ${who} may call`);
     for (const d of all) {
-      const inst = [...this.insts.values()].find(i => i.decl === d), mut = d.params.find(p => p.mut), why = d.params.some(p => !p.type) ? 'its parameters have no types' : mut ? `it changes \`${mut.name}\` for its caller, and ${inC ? 'that ends at the border. Let it return the new value' : 'JavaScript has no variable that Verdigris could change'}` : inst?.eff.draws ? `it draws, and ${who} has no screen that belongs to Verdigris. Let it return what should be drawn` : d.name === 'then' && !inC ? 'JavaScript would take the whole program for a promise. Give it another name' : null;
+      const inst = [...this.insts.values()].find(i => i.decl === d), mut = d.params.find(p => p.mut), why = d.params.some(p => !p.type) ? 'its parameters have no types' : mut ? `it changes \`${mut.name}\` for its caller, and ${inC ? 'that ends at the border. Let it return the new value' : 'JavaScript has no variable that Relva could change'}` : inst?.eff.draws ? `it draws, and ${who} has no screen that belongs to Relva. Let it return what should be drawn` : d.name === 'then' && !inC ? 'JavaScript would take the whole program for a promise. Give it another name' : null;
       if (why) this.leftOut.push([d.name, why]); else if (inst) this.exports.push(inst);
     }
   }
@@ -798,7 +798,7 @@ export class Checker {
     }
     const d = this.fnOf(f);
     if (d) return this.callFn(d, args, e, ok);
-    if (BUILTINS.has(name)) try { return this.builtin(name, args, e, want); } catch (x) { if (x instanceof VgError && this.fns.has(name)) x.hint = `after a dot, \`${name}\` is the built-in one. Yours is called like this: \`${name}(...)\``; throw x; }
+    if (BUILTINS.has(name)) try { return this.builtin(name, args, e, want); } catch (x) { if (x instanceof RelvaError && this.fns.has(name)) x.hint = `after a dot, \`${name}\` is the built-in one. Yours is called like this: \`${name}(...)\``; throw x; }
     if (this.find(name)) this.err(`\`${name}\` is a value, not a function`, e.pos);
     const g = near(name, [...this.fns.keys(), ...BUILTINS]); this.err(`there is no function called \`${name}\``, e.pos, g ? `did you mean \`${g}\`?` : undefined);
   }
@@ -826,7 +826,7 @@ export class Checker {
     });
     let inst;
     try { inst = this.instance(d, ts, e.pos); }
-    catch (er) { if (d.params.every(p => p.type) || !(er instanceof VgError)) throw er; er.message += ` (while using \`${d.name}\` with ${ts.map(t => '`' + tstr(t) + '`').join(', ')})`; throw er; }
+    catch (er) { if (d.params.every(p => p.type) || !(er instanceof RelvaError)) throw er; er.message += ` (while using \`${d.name}\` with ${ts.map(t => '`' + tstr(t) + '`').join(', ')})`; throw er; }
     if (inst.bad) this.echo();
     const h = { h: 'Call', fn: inst, args: out, t: inst.ret, pos: e.pos };
     if (inst.commits) {
