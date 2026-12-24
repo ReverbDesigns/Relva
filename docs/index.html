@@ -1890,6 +1890,12 @@ class Checker {
     return fn.via = out;
   }
   contracts() {
+    // a link that may be missing is emptied when its row goes. In a key, that would change the key, and two rows could end up with the same one
+    const gone = [...new Set([...this.deleted, ...this.cascading])];
+    for (const t of this.tables) for (const f of t.fields) if (f.key) this.guard(() => {
+      const of = gone.find(g => this.loosens(f.t, new Set([g]))); if (!of) return;
+      this.err(`\`${f.name}\` is a key, but it would lose its link when a row of \`${of.name}\` goes`, f.pos, `then two rows could end up with the same key. ${f.t.k === 'opt' && f.t.of.k === 'link' ? `Make it \`${of.name} key\`, and the row goes along` : 'Leave the `?` out, and the row goes along'}, or use something else as the key, such as a number`);
+    });
     for (const i of this.insts.values()) this.guard(() => {
       if (i.decl.pure) {
         const e = i.eff, w = [...e.last.writes.keys()][0], d = [...e.last.dels.keys()][0], n = [...e.last.news][0];

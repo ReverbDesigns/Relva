@@ -679,3 +679,15 @@ This changes every call from C. A call that chooses the current world would have
 **Happened:** `gcc -o p0` makes `p0.exe` on Windows, so `fs.rmSync(f)` stops the test because there is no `p0`.
 
 **Expected:** `fs.rmSync(f, { force: true })`. The folder with everything in it is removed at the end anyway.
+
+### 46. Two rows with the same key
+
+**Status:** fixed. An outside review of the code found it. The tests are in `tests/02-tables.txt`.
+
+**Tried:** `table T { k: Other? key }`, two rows with different keys, and then `delete` for both rows of `Other`.
+
+**Happened:** the `commit` emptied both links, so both rows had the key `none`. `T[none]` found only the first one, and nothing was said. The same happened with an `Other?` inside a struct or an enum.
+
+**Expected:** a key never changes, and no two rows share one.
+
+**Now:** the compiler refuses such a key if the program ever deletes rows of `Other`, or if they can go along with something else. Programs that never do keep working.
