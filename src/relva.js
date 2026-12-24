@@ -1,5 +1,5 @@
-// Verdigris: the compiler's front door.
-import { parse, formatError, lineCol, fileAt, VgError } from './syntax.js';
+// Relva: the compiler's front door.
+import { parse, formatError, lineCol, fileAt, RelvaError } from './syntax.js';
 import { Checker, describeEffects, effectText } from './check.js';
 import { lower } from './lower.js';
 import { emitC } from './emit_c.js';
@@ -12,7 +12,7 @@ export function describeLayout(prog) {
   return [...out].map(([table, groups]) => ({ table, groups }));
 }
 // `load` finds the text of a file that a program uses: it gets the path, seen from the main file, and returns null if there is none
-export function check(src, { name = 'main.vg', load = null } = {}) {
+export function check(src, { name = 'main.rv', load = null, js = false } = {}) {
   const files = [{ name, path: name.split(/[\\/]/).pop(), text: src, base: 0 }], home = name.slice(0, name.length - files[0].path.length);
   const place = e => { const i = fileAt(files, e.pos ?? 0); return i ? Object.assign(e, { pos: e.pos - files[i].base, file: { name: files[i].name, text: files[i].text } }) : e; };
   try {
@@ -20,22 +20,27 @@ export function check(src, { name = 'main.vg', load = null } = {}) {
       const f = files[i]; f.ast = parse(f.text, f.base);
       for (const u of f.ast.items) if (u.k === 'Use') u.from = open(f, u);
     }
-    const ck = new Checker(files).run(); return { ok: !ck.errors.length, errors: ck.errors.filter(e => !e.silent).map(place), ck, files };
-  } catch (e) { if (!(e instanceof VgError)) throw e; return { ok: false, errors: [place(e)], files }; }
+    const ck = new Checker(files); ck.forJs = js; ck.run(); return { ok: !ck.errors.length, errors: ck.errors.filter(e => !e.silent).sort((a, b) => a.pos - b.pos).map(place), ck, files };
+  } catch (e) { if (!(e instanceof RelvaError)) throw e; return { ok: false, errors: [place(e)], files }; }
   function open(f, u) {
-    const bad = (m, h) => { throw new VgError(m, u.pathPos, h); };
-    if (/^[\\/]|\\|^\w+:|\0/.test(u.path)) bad('write this path with `/`, starting from the folder this file is in', 'for example `"shapes.vg"` or `"../lib/shapes.vg"`');
-    if (!u.path.endsWith('.vg')) bad('a file you use has to end in `.vg`', `try \`"${u.path.split('/').pop()}.vg"\``);
+    const bad = (m, h) => { throw new RelvaError(m, u.pathPos, h); };
+    if (/^[\\/]|\\|^\w+:|\0/.test(u.path)) bad('write this path with `/`, starting from the folder this file is in', 'for example `"shapes.rv"` or `"../lib/shapes.rv"`');
+    if (!u.path.endsWith('.rv')) bad('a file you use has to end in `.rv`', `try \`"${u.path.split('/').pop().replace(/\.\w+$/, '')}.rv"\``);
     const parts = f.path.split('/').slice(0, -1); for (const p of u.path.split('/')) if (p === '..' && parts.length && parts[parts.length - 1] !== '..') parts.pop(); else if (p && p !== '.') parts.push(p);
     let path = parts.join('/'); if (load?.real) path = load.real(path); const have = files.find(x => x.path === path); if (have) return have;
-    if (!load) bad('this program is on its own here, so it can\'t use other files', 'run it on your computer with `vg run`');
+    if (!load) bad('this program is on its own here, so it can\'t use other files', 'run it on your computer with `relva run`');
     const text = load(path); if (text === null) bad(`I can't find \`${home + path}\``);
     if (files.length > 126) bad('a program can have at most 127 files');
     const last = files[files.length - 1], x = { name: home + path, path, text, base: last.base + last.text.length + 1 }; files.push(x); return x;
   }
 }
-export function compile(src, { target = 'wasm', checked = false, leaks = false, runtime, name, load, sweeps } = {}) {
-  const r = check(src, { name, load }); if (!r.ok) return r;
+// `js` keeps the functions that JavaScript (true) or C ('C') may call, and describes them in `prog.js` for emit_js.js. `lib` does the same for C. It comes from `asLib` in emit_lib.js, so that the page doesn't have to carry it
+export function compile(src, { target = 'wasm', checked = false, leaks = false, runtime, name, load, sweeps, js, lib } = {}) {
+  if (lib) { js = 'C'; target = 'c'; } const r = check(src, { name, load, js }); if (!r.ok) return r;
   const prog = lower(r.ck, r.files, { ptr: target === 'c' ? 8 : 4, checked, leaks, sweeps });
+  if (lib) {
+    if (!prog.js) return { ...r, prog, lib: null }; const files = r.files.map(f => f.name.split(/[\\/]/).pop()), x = lib(prog.js, files[0]);
+    return { ...r, prog, lib: x, ...(x.error ? {} : { header: x.header, c: emitC(prog, { runtime, files, lib: x }) }) };
+  }
   return { ...r, prog, ...(target === 'c' ? { c: emitC(prog, { runtime, files: r.files.map(f => f.name) }) } : emitWasm(prog)) };
 }

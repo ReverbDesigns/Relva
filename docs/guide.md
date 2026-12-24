@@ -1,8 +1,8 @@
-# The Verdigris guide
+# The Relva guide
 
 The whole language, why a program cannot touch freed memory, and what that costs. Every code block here is run by `node tests/docs.mjs`.
 
-[Two kinds of data](#two-kinds-of-data) · [Delete and commit](#delete-and-commit) · [The language](#the-language) · [Several files](#several-files) · [Reading and writing files](#reading-and-writing-files) · [Why it is safe](#why-a-program-cannot-touch-freed-memory) · [What stops a program](#what-stops-a-running-program) · [What it costs](#what-it-costs) · [Inside the compiler](#inside-the-compiler)
+[Two kinds of data](#two-kinds-of-data) · [Delete and commit](#delete-and-commit) · [The language](#the-language) · [Several files](#several-files) · [Reading and writing files](#reading-and-writing-files) · [From JavaScript](#from-javascript) · [From C and C++](#from-c-and-c) · [Why it is safe](#why-a-program-cannot-touch-freed-memory) · [What stops a program](#what-stops-a-running-program) · [What it costs](#what-it-costs) · [Inside the compiler](#inside-the-compiler)
 
 ## Two kinds of data
 
@@ -19,7 +19,7 @@ No expression gives you a memory address. The compiler knows every table, so it 
 
 A dead link empties the smallest optional or list entry that holds it. If there is none, the row goes too, and the rule is applied again until nothing changes.
 
-```rust verdigris
+```rust relva
 table Team { name: text }
 table Person { name: text, team: Team, friends: [Person], boss: Person? }
 
@@ -44,9 +44,9 @@ Cat ["Bob"] Bob
 
 Ann needs her team, so she goes with it. She disappears from both lists of friends, and Bob no longer has a boss.
 
-A `?` decides whether something goes or stays, so it is worth seeing before you delete. `vg effects` shows it:
+A `?` decides whether something goes or stays, so it is worth seeing before you delete. `relva effects` shows it:
 
-```rust verdigris
+```rust relva
 table Property { address: text key }
 table Lease { property: Property, tenant: text }
 table Receipt { lease: Lease?, paid: int }
@@ -81,6 +81,86 @@ After a `commit`, or a call that may commit, a link in a variable counts as poss
 
 `commit` is refused where a row number could be in use: inside a loop over a table, inside `attempt` and `par`, and in the middle of an expression.
 
+## All or nothing
+
+An `attempt` tries something. If it gets to its end, all of it happened. If it meets a `reject`, none of it did, and the `else` block runs.
+
+```rust relva
+table Purse { coins: int }
+let mine = new Purse(100)
+
+attempt {
+  mine.coins -= 150
+  print("Paid 150, {mine.coins} left")
+  if mine.coins < 0 { reject }
+} else {
+  print("Not enough, still {mine.coins}")
+}
+```
+
+```text prints
+Not enough, still 100
+```
+
+* **A `reject` takes back everything the block changed:** rows, links, your variables, and the text it printed. Printed text waits until the outermost `attempt` has succeeded. If the program stops with an error halfway, you see that text after all.
+* **What can't be taken back isn't allowed inside:** writing files, drawing and `input()`. The compiler looks through every function you call.
+* **A look ahead may draw.** That is a block that always ends in `reject`: `attempt { step(); step(); show(); reject }` shows the world two steps from now, and the world itself stays where it is.
+* **Random numbers move on**, even after a `reject`. Otherwise another try would always meet the same bad luck. For a look ahead that has to come true, `let here = seed()` notes where the numbers are, and `seed(here)` goes back there.
+* **To say why something was rejected, use the `else` block**, because the text from the rejected block is gone.
+
+### What if?
+
+A `reject` can carry an answer. Then the `attempt` is a value: everything it did is taken back, and only the answer comes out.
+
+```rust relva
+table Task { name: text key, days: int, after: Task? = none }
+let dig = new Task("dig", 5)
+let build = new Task("build", 20, dig)
+let paint = new Task("paint", 4, build)
+
+fn ready(t: Task) -> int = t.days + (if let a = t.after { ready(a) } else { 0 })
+
+fn ready_if(late: Task, days: int) -> int = attempt {
+  late.days += days
+  reject ready(Task["paint"]!)
+}
+print(ready(paint), ready_if(dig, 3), ready(paint))
+```
+
+```text prints
+29 32 29
+```
+
+* **Every way through the block has to end in a `reject` with a value**, and all of them need the same type. The compiler checks both. So such a block needs no `else`, and it may draw.
+* **It can stand wherever a value can**: after `let`, in a condition, in a list, as the last line of a function. Inside another `attempt` as well, so a function can try a move, and then every reply to it.
+* **The compiler knows what is only tried.** A question can be a `pure fn`, which promises to change nothing. `relva effects` then says `tries    Task.days (and takes it back)`.
+* **The answer can be anything you can keep in a variable.** A row can be the answer only if the block adds no rows to its table. Otherwise it might be one that is about to vanish, and the compiler refuses it.
+
+Many questions at once, one for each row, on all processors:
+
+```rust relva
+table Team { name: text, hours: int, extra: int = 0, jobs: back Job.team }
+table Job { team: Team, hours: int }
+fn load(t: Team) -> int = sum(j.hours for j in t.jobs)
+fn quote(t: Team, hours: int) -> int = attempt { new Job(t, hours); reject max(0, load(t) - t.hours) }
+
+for i in 0..1000 { let t = new Team("team {i}", 30 + i % 12); new Job(t, 28) }
+var all = 0
+par for t in Team {
+  t.extra = quote(t, 8)
+  all += t.extra
+}
+print(all, len(Job))
+```
+
+```text prints
+1761 1000
+```
+
+* **Every worker has a world of its own**, so a trial may change anything in it: other rows, links, new rows and deletions. What stays is what a `par for` may always change: numbers, bools and links in its own row, and sums.
+* **The answer is the same on any number of processors**, and if a trial stops the program, it stops at the same row with the same message.
+* **It pays off when the questions take a few milliseconds in all.** A native program measures its first rows, and starts more workers only if that saves time. As WebAssembly, on Windows and in a C library, the rows take turns.
+
 ## The language
 
 | | |
@@ -96,19 +176,21 @@ After a `commit`, or a call that may commit, a link in a variable counts as poss
 | `if let`, `let ... else`, `while let`, `??`, `?.`, `!` | dealing with what may be missing |
 | `for x in T where ... order by ... desc` | loops over tables, lists, ranges and back links |
 | `[x.a for x in T where ...]` | the same, as a list |
-| `sum count min max any all first argmin argmax` | the same, as one answer |
+| `sum count min max any all first argmin argmax` | the same, as one answer; `argmin(x.a for x in T)` is the row with the smallest `a` |
+| `first(T)`, `len(T)` | the first row of a table, or `none`, and how many rows it has |
 | `fn f(a: int) -> int { }`, `fn f(a: int) -> int = a + 1` | functions; leave the types out and it works for any type that fits |
 | `fn f(mut a: int)`, called as `f(mut x)` | the function may change your variable, and both sides say so |
-| `pure fn` | promises to touch nothing, and the compiler checks it |
-| `par for x in T { }` | runs on all processors, if the compiler can prove that is safe |
+| `pure fn` | promises to change nothing, and the compiler checks it. What it only tries and takes back is fine |
+| `par for x in T { }` | runs on all processors, if the compiler can prove that is safe; the answer is the same on any number of them. It may [ask what if](#what-if) for every row |
 | `attempt { ... reject ... } else { ... }` | all of the block happens, or none of it |
+| `let x = attempt { ... reject value }` | none of the block happens, and `x` is the answer to "what if?" |
 | `"{name} is {x:.2}"` | text with values in it |
-| `use area from "shapes.vg"`, `pub fn` | bring in a name from another file, share one |
+| `use area from "shapes.rv"`, `pub fn` | bring in a name from another file, share one |
 | `read_file write_file append_file args` | files, and the words the program was started with |
 
 A longer example, with keys, optionals and formatting:
 
-```rust verdigris
+```rust relva
 table Word { spelling: text key, count: int = 0 }
 
 for w in "to be or not to be".words() {
@@ -127,7 +209,7 @@ share of 'to': 0.33
 
 Parallel loops, with a shared total:
 
-```rust verdigris
+```rust relva
 table Cell { heat: float }
 for i in 0..100_000 { new Cell(float(i % 8)) }
 
@@ -145,7 +227,7 @@ print(total)
 
 A promise the compiler checks:
 
-```rust verdigris refused
+```rust relva refused
 table Log { line: text }
 pure fn double(n: int) -> int { new Log("doubling"); return n * 2 }
 print(double(2))
@@ -160,14 +242,14 @@ error: `double` is marked `pure`, but it adds to `Log`
 
 ## Several files
 
-```rust verdigris
-// main.vg
-use Shape, area, unit as size from "shapes.vg"
+```rust relva
+// main.rv
+use Shape, area, unit as size from "shapes.rv"
 
 let shapes: [Shape] = [Circle(1.0), Square(2.0)]
 for s in shapes { print("{area(s):.2} {size}") }
 
-// shapes.vg
+// shapes.rv
 pub enum Shape { Circle(r: float), Square(side: float) }
 pub const unit = "cm2"
 const pi = 3.14159
@@ -187,14 +269,14 @@ pub fn area(s: Shape) -> float {
 
 * **`pub` shares, everything else is private.** Two files can each have their own `Item` or `helper` without a clash.
 * **You name what you use**, so every name in a file is either made there or listed at a `use`. `as` gives it another name. An enum brings its variants along.
-* **Paths start from the folder of the file they are written in**, use `/`, and end in `.vg`.
+* **Paths start from the folder of the file they are written in**, use `/`, and end in `.rv`.
 * **Files may use each other in circles**, because the whole program is compiled as one. That is also why `commit` still sees every link, in every file.
 * **Only the file you run has statements outside functions.** Using a file never runs anything.
 * **A private table is private by name only.** A function may still hand out one of its rows, and whoever holds a row can read, change or delete it.
 
 ## Reading and writing files
 
-```rust verdigris
+```rust relva
 table Score { name: text key, points: int }
 
 fn save(path: text) -> bool = write_file(path, ["{s.name},{s.points}" for s in Score].join("\n"))
@@ -225,16 +307,16 @@ print([s.name for s in Score], sum(s.points for s in Score))
 | `read_file(path) -> text?` | the whole file, or `none` if it can't be read |
 | `write_file(path, text) -> bool` | replaces the file, and says whether that worked |
 | `append_file(path, text) -> bool` | adds to the end |
-| `args() -> [text]` | `vg run file.vg -- a b` gives `["a", "b"]` |
+| `args() -> [text]` | `relva run file.rv -- a b` gives `["a", "b"]` |
 
 * **A failure can't be missed.** Reading gives a `text?`, and a write whose answer is ignored does not compile.
 * **A failed write leaves the old file alone.** The new one is finished next to it and then swapped in. That is not possible for symbolic and hard links, for devices, or in a folder where the program can't make files. Those are written directly.
 * **No writing inside `attempt`.** Its promise is all or nothing, and a file on disk can't be rolled back. The compiler looks through every function you call.
-* **`pure fn` and `par for` can't touch files**, and `vg effects` lists every function that does.
+* **`pure fn` and `par for` can't touch files**, and `relva effects` lists every function that does.
 
 In the playground, files live in memory and vanish when the program ends.
 
-```rust verdigris refused
+```rust relva refused
 fn save(n: int) { if not write_file("n.txt", "{n}") { fail("disk") } }
 var n = 1
 attempt { n = 2; save(n) }
@@ -248,6 +330,114 @@ error: `save` writes a file, so it can't run inside `attempt`
    = try: a file on disk can't be rolled back: write it after the block
 ```
 
+## From JavaScript
+
+`relva build game.rv --js` writes `game.js`, a module for web pages and Node, and `game.d.ts`, which describes it to editors and TypeScript. JavaScript can call every function of `game.rv` that is marked `pub`.
+
+```rust relva
+pub table Player { name: text, x: float = 0.0 }
+table Shot { by: Player }
+struct Spot { x: float, y: float }
+
+pub fn join(name: text) -> Player = new Player(name)
+pub fn shoot(p: Player) { new Shot(p) }
+pub fn leave(p: Player) { delete p; commit }
+pub fn shots() -> [Spot] = [Spot(s.by.x, 0.0) for s in Shot]
+```
+
+```js
+import { start } from './game.js'
+
+const game = await start()
+const ada = game.join('Ada')
+const bob = game.join('Bob')
+game.shoot(ada)
+game.shoot(bob)
+
+game.leave(ada)
+console.log(ada.gone, bob.gone, bob.name)
+console.log(game.shots())
+try { game.shoot(ada) } catch (e) { console.log(e.message) }
+```
+
+```text prints
+true false Bob
+[ { x: 0, y: 0 } ]
+shoot: `p`: this Player is gone
+```
+
+* **A row that JavaScript holds is a link like any other.** A `commit` repairs it, or its `gone` becomes true. Using a row that is gone is an error. Only where a function takes a `Player?`, it counts as `none`.
+* **Everything else is copied.** Lists become arrays and structs become objects. `none` becomes `null`. An enum without values becomes text, as in `'Red'`, and one with values an object, as in `{ kind: 'Circle', r: 3 }`.
+* **Nothing is converted silently.** A value that doesn't fit is an error that says where: ``place: `spots`[3].x needs a number, but got "7"``. So is an `int` that is too large for a JavaScript number.
+* **Only the program changes its rows.** JavaScript can read the fields if the table is `pub`. To remember something about a row, use a `Map` with the row as the key.
+* **Each `start()` makes a world of its own.** It takes options: `print` is a function that gets every line, `files` is a `Map` from names to texts, and there are `seed`, `args` and `input`.
+* **If the program stops with an error, that world is over.** The call throws `Stopped`, and so does every later one. Other worlds go on.
+* **Calls go one way.** The program can't call JavaScript. Let a function return what the page needs to know. What `draw_...` draws isn't shown either.
+
+A call with plain values takes a few hundredths of a microsecond, and handing over 10,000 positions as a list about a tenth of a millisecond. The file starts at about 100 KB, or 40 KB as a server sends it. A page has to come from a web server, because browsers don't load modules from a folder. Node before 20.19 wants another name for a module: add `-o game.mjs`. [`examples/drones`](../examples/drones) is a small page to start from. [`examples/rota`](../examples/rota) is one that asks "what if?" about every person while you hold a card.
+
+## From C and C++
+
+`relva build game.rv --lib` writes `libgame.a`, a library, and `game.h`, which describes it. C and C++ can call every function of `game.rv` that is marked `pub`. So a game engine can bring the window, the controls and the sound, while the program looks after the world.
+
+```rust relva
+pub table Player { name: text, x: float = 0.0 }
+table Shot { by: Player }
+struct Spot { x: float, y: float }
+
+pub fn join(name: text) -> Player = new Player(name)
+pub fn shoot(p: Player) { new Shot(p) }
+pub fn leave(p: Player) { delete p; commit }
+pub fn shots() -> [Spot] = [Spot(s.by.x, 0.0) for s in Shot]
+```
+
+```c
+#include <stdio.h>
+#include "game.h"
+
+static void oops(const char *message) { printf("%s\n", message); }
+
+int main(void) {
+  game_world_start(&(game_world_options){ .error = oops });
+  game_Player *ada = game_join("Ada");
+  game_Player *bob = game_join("Bob");
+  game_shoot(ada);
+  game_shoot(bob);
+
+  game_leave(ada);
+  printf("%d %d %s\n", game_Player_gone(ada), game_Player_gone(bob), game_Player_name(bob));
+
+  game_Spot_list shots = game_shots();
+  for (size_t i = 0; i < shots.count; i++) printf("%g %g\n", shots.items[i].x, shots.items[i].y);
+
+  game_shoot(ada);
+  game_world_end();
+}
+```
+
+```text prints
+1 0 Bob
+0 0
+shoot: `p`: this Player is gone
+```
+
+`gcc main.c libgame.a -lm` puts the two together.
+
+* **A row is a pointer that nobody follows.** Keep it, compare it and pass it on for as long as you like. A `commit` keeps it right, or `game_Player_gone` becomes true and stays true. There is nothing to free, and no old pointer can ever mean another row. `NULL` stands for `none` where a function takes a `Player?`.
+* **Texts and lists that a call gives you stay until `game_world_tidy()`.** It lets go of all of them at once, so a game calls it at the end of every frame. Whatever you pass in is copied and stays yours.
+* **The header shows every type.** An `int` is an `int64_t`, a `float` a `double`, and a text a `const char *` in UTF-8. A list has `items` and a `count`, and an optional number has `has` and a `value`. An enum with values has a `kind` and one part for each case: `if (s.kind == game_Shape_Circle) use(s.Circle.r)`.
+* **What you pass is checked.** A row that is gone, a `NULL` in place of a text, or an enum with an unknown number goes to `error` with a message that says where, as in ``place: `spots`[3].name needs a text, but got NULL``. The call gives back zeros, nothing has happened, and the world goes on.
+* **If the program stops with an error, its world is over, but yours isn't.** `error` gets the message, and `game_world_start` begins a new world. Without an `error` function, every mistake shows its message and ends everything, as a failed `assert` does. A C++ program may throw an exception out of it.
+* **There is one world at a time, and it takes calls from one thread at a time.** For a second world next to it, build the library again under another name: `-o libenemy.a` has `enemy_join` and `enemy.h`.
+* **`-o libgame.so` makes a shared library**, for engines and languages that load one while they run.
+* **`--paranoid` turns every memory detector on**, in your part too if you add `-fsanitize=address,undefined`. Then a text used after `game_world_tidy()` is found at once.
+
+**These calls are new and may still change.** Soon, each of them may name its world, so that one library can have several ([field note 42](../FIELD-NOTES.md)).
+
+A library needs `gcc` and works on Linux so far. It runs on every computer of the same kind, and it starts no threads: a `par for` takes its turns one after another. What `draw_...` draws isn't shown, `args()` is empty, and a function that changes a variable of its caller is left out, as the build tells you.
+
+A call takes 5 to 10 ns, reading a field 2 to 3 ns, and handing over 10,000 positions as a list about a hundredth of a millisecond.
+
 ## Why a program cannot touch freed memory
 
 1. **There is nothing to misuse.** No expression names a memory address. Values are copied, and a link is a typed row number.
@@ -258,11 +448,15 @@ error: `save` writes a file, so it can't run inside `attempt`
 6. **Parallel loops** are accepted only if each turn changes nothing but its own row, reads no changing column of another row, and touches shared totals only with `+=`.
 7. **What can't be known early** stops the program with a clear message.
 
-This is an argument, not a mathematical proof. You also have to trust the compiler (about 2,900 dense lines of JavaScript), the runtime (about 570 lines of C), and `gcc` or your browser.
+This is an argument, not a mathematical proof. You also have to trust the compiler (about 3,300 dense lines of JavaScript), the runtime (about 660 lines of C), and `gcc` or your browser.
 
 ## What stops a running program
 
 An index outside a list, division by zero, `!` on nothing, two rows with one key, running out of memory, and runaway recursion. The program prints what it had printed so far, says what went wrong, and on which line of which file, and ends with exit code 101.
+
+Calls inside each other need room. A native program and `relva run --wasm` have enough for some hundred thousand, a browser for some thousand.
+
+A `float` behaves the same everywhere: a program prints the same digits as a native program, in a browser and in Node, on any number of processors.
 
 Whole numbers wrap around when they get too large, unless you compile with `--checked`. That matches Rust's release and debug builds.
 
@@ -275,6 +469,8 @@ Not caught: rows you no longer need but never delete. They stay, as in a databas
 * **An `attempt` costs what it changes.** Just before the first change to a cell, the program saves the 64 bytes around it, and `reject` puts them back. A list that changes is saved whole, except a list in a variable that the block only adds to. A loop that changes a whole table saves the whole column.
 * **Tables stay dense and in order.** Closing the gaps moves the rows after the first deleted one.
 * **Links are 32 bits**, and a table holds at most two billion rows.
+* **`for p in Player where p.team == red` looks at every player.** With `players: back Player.team` in the other table, `for p in red.players` only visits those that link there, in the order in which they were linked.
+* **`T[5]` is fastest when the numbers go up by one** from row to row, from any first number. Then the row is found without the index. A few deletions don't change that, but many scattered ones do. Otherwise the index finds it, which takes longer in large tables.
 * **Lists and text are copied when changed while shared.** A list with one owner is changed in place.
 
 What you get for it: links half the size of a pointer, no counting or checking when a link is followed, and fields laid out by how the program uses them.
@@ -290,7 +486,25 @@ What you get for it: links half the size of a pointer, no counting or checking w
 | `src/emit_c.js`, `src/emit_wasm.js` | simple steps to C or WebAssembly |
 | `runtime/rt.c` | memory, text, numbers, sorting, drawing; `build-runtime.sh` makes the WebAssembly version with clang |
 | `web/` | the playground and the pictures; `node web/build.mjs` writes `docs/index.html` |
-| `src/host.js`, `src/disk.js` | running WebAssembly, and its access to real files |
-| `bin/vg.js` | `run`, `build`, `check`, `effects`, `c`, with `--wasm`, `--checked` and `-o` |
+| `src/host.js`, `src/run.js`, `src/disk.js` | running WebAssembly, in Node with a large stack and real files |
+| `src/emit_js.js`, `src/glue.js` | the module for JavaScript: what is made to measure for a program, and what is the same for all |
+| `src/emit_lib.js`, `runtime/lib.c` | the same two halves for C and C++ |
+| `runtime/maths.c` | `sin`, `cos`, `tan`, `exp`, `ln`, `pow` and `atan2`; the tables come from `runtime/tables.py` |
+| `bin/relva.js` | `run`, `build`, `check`, `effects`, `c`, with `--wasm`, `--js`, `--checked` and `-o` |
 
-Tests: `node tests/run.mjs` runs every program in `tests/*.txt` as WebAssembly, with overflow checks, as native code, and as native code under memory detectors. `node tests/disk.mjs` tries real files, full disks and links, and `node tests/cost.mjs` checks that costs follow the size of a change and not the size of the tables. `node tests/fuzz.mjs 1 1000 50` makes a thousand random programs and compares what they print with a separate model of the rules. There are four kinds, made in `tests/random`: tables with links, nested `attempt` blocks, values that are read and changed in the same statement, and loops over list positions, many of which have to stop at a bad index. Each one runs twice, the second time on a version of the runtime that overwrites freed memory and never uses it again. Every fiftieth of each kind also runs under the memory detectors.
+`npm test` runs all of these but the last, which is `npm run fuzz`:
+
+| | |
+|---|---|
+| `tests/run.mjs` | every program in `tests/*.txt`, four ways: as WebAssembly, with overflow checks, as native code, and as native code under memory detectors |
+| `tests/disk.mjs` | the `relva` command with real files, full disks, links and deep recursion |
+| `tests/cost.mjs` | costs follow the size of a change and not the size of the tables, and a busy loop is as fast in the main program as in a function |
+| `tests/docs.mjs` | every code block in the README and in this guide |
+| `tests/maths.mjs` | `sin` and the others: how far they are off, special values, and the same bits natively and as WebAssembly |
+| `tests/js.mjs` | programs called from JavaScript: values of random types there and back, and rows that stay right through thousands of deletions |
+| `tests/lib.mjs` | programs called from C and C++, also under memory detectors, and random ones that have to give the same answers and errors as in JavaScript |
+| `tests/moved.mjs` | random low-level code, before and after the step that moves busy loops into functions of their own |
+| `tests/parallel.mjs` | random parallel loops, on 1 to 4 threads and row by row |
+| `tests/fuzz.mjs` | random programs, compared with a separate model of the rules |
+
+The random programs of the last one come in four kinds, made in `tests/random`: tables with links, nested `attempt` blocks, values that are read and changed in the same statement, and loops over list positions, many of which have to stop at a bad index. Each one runs twice, the second time on a version of the runtime that overwrites freed memory and never uses it again. Every fiftieth of each kind also runs under the memory detectors.

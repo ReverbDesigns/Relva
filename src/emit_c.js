@@ -1,37 +1,38 @@
-// Verdigris: LIR -> C.  The generated file includes runtime/rt.c, so the C compiler sees and inlines everything.
+// Relva: LIR -> C.  The generated file includes runtime/rt.c, so the C compiler sees and inlines everything.
 const CT = { i32: 'i32', i64: 'i64', f64: 'f64', f32: 'f32', r: 'u32', p: 'P' }, WT = { ...CT, u8: 'u8' }, SZ = { u8: 1, i32: 4, f32: 4, r: 4, i64: 8, f64: 8, p: 8 };
 const BIN = { add: '+', sub: '-', mul: '*', div: '/', and: '&', or: '|', xor: '^', eq: '==', ne: '!=', lt: '<', le: '<=', gt: '>', ge: '>=' };
 
+// How gcc turns the C into a program, fast or with every memory detector on. `-ffp-contract=off` keeps a * b + c in two steps, each with its own rounding,
+// as WebAssembly does it. Left to itself, gcc fuses them on computers that can, and then the same program gives other numbers there.
+// A library travels: it runs on every computer of the same kind, not only on one like this, and it brings no threads of its own. `-fexceptions` lets a C++ handler throw.
+export const gccOptions = (paranoid, lib) => [...(paranoid ? ['-O1', '-g', '-DRELVA_ASAN', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-fno-sanitize=alignment'] : lib ? ['-O3'] : ['-O3', '-march=native', '-fopenmp']), ...(lib ? ['-fPIC', '-fexceptions'] : []),
+  '-w', '-fwrapv', '-fno-math-errno', '-ffp-contract=off', '-fstack-clash-protection'];
+
 const stT = S => S.cols.length > 1 ? 'T$' + S.name : WT[S.cols[0].w];
-export function emitC(prog, { runtime = 'rt.c', files = ['main.vg'], asan = false } = {}) {
-  const out = [], sigs = new Map(), w = s => out.push(s);
-  w(`#include "${runtime}"`);
-  w(`#ifdef VG_ASAN
+// `lib` is what emit_lib.js wrote: then there is no `main`, only doors for a program in C.
+export function emitC(prog, { runtime = 'rt.c', files = ['main.rv'], lib = null } = {}) {
+  const out = [], sigs = new Map(), w = s => out.push(s), again = lib ? circular(prog.funcs) : null, cn = lib ? n => n.replace(/\./g, '$') : n => n;
+  if (lib) w(`#define _GNU_SOURCE\n#define RELVA_LIB\n${lib.header}`); w(`#include "${runtime}"`); if (prog.splits && !lib) w(`#include "${runtime.replace(/rt\.c$/, 'split.h')}"`);
+  w(`#ifdef RELVA_ASAN
 #define HOIST(T, n)
 #define COL(n) n
 #else
 #define HOIST(T, n) T *const l_##n = n;
 #define COL(n) l_##n
 #endif
-static inline i64 vg_add(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__builtin_add_overflow(a, b, &r))) rt_trap(T_OVERFLOW, line, 0, 0); return r; }
-static inline i64 vg_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__builtin_sub_overflow(a, b, &r))) rt_trap(T_OVERFLOW, line, 0, 0); return r; }
-#define m_sin sin
-#define m_cos cos
-#define m_tan tan
-#define m_exp exp
-#define m_log log
-#define m_pow pow
-#define m_atan2 atan2`);
+static inline i64 relva_add(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__builtin_add_overflow(a, b, &r))) rt_trap(T_OVERFLOW, line, 0, 0); return r; }
+static inline i64 relva_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__builtin_sub_overflow(a, b, &r))) rt_trap(T_OVERFLOW, line, 0, 0); return r; }`);
   for (const S of prog.stores) { if (S.cols.length > 1) w(`typedef struct { ${S.cols.map(c => `${WT[c.w]} c${c.id};`).join(' ')} } T$${S.name}; // ${S.cols.map(c => c.name).join(', ')}`); w(`static ${stT(S)} *${S.name};`); }
   for (const g of prog.globals) w(`static ${CT[g.t]} ${g.id};`);
   prog.texts.forEach((t, i) => { const b = new TextEncoder().encode(t); w(`static const struct { i32 rc, n; char b[${b.length + 1}]; } tx${i} = { -1, ${b.length}, "${[...b].map(x => x === 34 || x === 92 || x === 63 ? '\\' + String.fromCharCode(x) : x >= 32 && x < 127 ? String.fromCharCode(x) : '\\' + x.toString(8).padStart(3, '0')).join('')}" };`); });
   const ret = f => { if (!f.rets.length) return 'void'; if (f.rets.length === 1) return CT[f.rets[0]]; const k = 'R_' + f.rets.map(t => ({ i32: 'w', i64: 'i', f64: 'd', f32: 'f', r: 'r', p: 'p' })[t]).join(''); if (!sigs.has(k)) { sigs.set(k, 1); w(`typedef struct { ${f.rets.map((t, i) => `${CT[t]} v${i};`).join(' ')} } ${k};`); } return k; };
-  const heads = prog.funcs.map(f => { const cold = /\$(grow|rehash)$/.test(f.name) || f.name === 'vg_commit' || f.name === 'vg_fini'; return `static ${cold ? '__attribute__((noinline)) ' : ''}${ret(f)} ${f.name}(${f.params.map(p => `${CT[f.locals[p]]} l${p}`).join(', ') || 'void'})`; });
+  const heads = prog.funcs.map(f => { const cold = /\$(grow|rehash)$/.test(f.name) || f.name === 'relva_commit' || f.name === 'relva_fini'; return `static ${cold || lib && f.name.startsWith('js$') ? '__attribute__((noinline)) ' : ''}${ret(f)} ${cn(f.name)}(${f.params.map(p => `${CT[f.locals[p]]} l${p}`).join(', ') || 'void'})`; });
   heads.forEach(h => w(h + ';'));
   const fm = new Map(prog.funcs.map(f => [f.name, f]));
 
   prog.funcs.forEach((f, fi) => {
     const cols = new Set(), alias = new Map(), body = []; let ind = '  ';
+    const any = f.name.startsWith('undo$') ? '_' : ''; // what an `attempt` saves goes over in pieces of 8 bytes, whatever is in them
     const p = s => body.push(ind + s), cast = (t, e) => `((${t})${e})`;
     const ix = e => e.k === 'l' && alias.has(e.id) ? alias.get(e.id) : e.k === 'c' ? String(e.v) : e.t === 'i64' ? x(e) : `(i64)${x(e)}`;
     const col = c => { cols.add(c.store); return `COL(${c.store.name})`; }, at = (c, i) => `${col(c)}[${i}]${c.store.cols.length > 1 ? '.c' + c.id : ''}`;
@@ -48,13 +49,13 @@ static inline i64 vg_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__builtin
         case 'len': return `LLEN(${x(e.p)})`;
         case 'tlen': return `TLEN(${x(e.p)})`;
         case 'ea': return `(${x(e.p)} + ${ix(e.i)} * ${e.st})`;
-        case 'ld': return `*(${WT[e.w]} *)(${x(e.p)}${e.off ? ' + ' + e.off : ''})`;
+        case 'ld': return `*(${WT[e.w]}${any} *)(${x(e.p)}${e.off ? ' + ' + e.off : ''})`;
         case 'col': return at(e.c, ix(e.i));
         case 'cptr': return `((P)${col(e.c)})`;
         case 'sel': return `(${x(e.c)} ? ${x(e.a)} : ${x(e.b)})`;
         case 'full': return `(!${x(e.p)} || ${x(e.n)} == LCAP(${x(e.p)}))`;
         case 'room': return `(!${x(e.p)} || ${x(e.need)} > LCAP(${x(e.p)}))`;
-        case 'chkop': return e.op === 'mul' ? `rt_mul_ov(${x(e.a)}, ${x(e.b)}, ${e.line})` : `vg_${e.op}(${x(e.a)}, ${x(e.b)}, ${e.line})`;
+        case 'chkop': return e.op === 'mul' ? `rt_mul_ov(${x(e.a)}, ${x(e.b)}, ${e.line})` : `relva_${e.op}(${x(e.a)}, ${x(e.b)}, ${e.line})`;
         case 'b': {
           const a = x(e.a), b = x(e.b), t = e.a.t, wide = t === 'i64';
           if (e.op === 'shl') return `(${CT[t]})((${wide ? 'u64' : 'u32'})${a} << (${b} & ${wide ? 63 : 31}))`; if (e.op === 'shr') return `(${a} >> (${b} & ${wide ? 63 : 31}))`; if (e.op === 'shru') return `(${CT[t]})((${wide ? 'u64' : 'u32'})${a} >> (${b} & ${wide ? 63 : 31}))`;
@@ -77,18 +78,20 @@ static inline i64 vg_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__builtin
       switch (s.s) {
         case 'set': return p(`l${s.id} = ${x(s.e)};`);
         case 'gset': return p(`${s.id} = ${x(s.e)};`);
-        case 'st': return p(`*(${WT[s.w]} *)(${x(s.p)}${s.off ? ' + ' + s.off : ''}) = ${x(s.e)};`);
+        case 'st': return p(`*(${WT[s.w]}${any} *)(${x(s.p)}${s.off ? ' + ' + s.off : ''}) = ${x(s.e)};`);
         case 'cst': return p(`${at(s.c, ix(s.i))} = ${x(s.e)};`);
-        case 'call': { const c = `${s.f}(${s.args.map(x).join(', ')})`, g = fm.get(s.f); if (!s.rets.length) return p(c + ';'); if (s.rets.length === 1) return p(`l${s.rets[0]} = ${c};`); return p(`{ ${ret(g)} t = ${c}; ${s.rets.map((r, i) => `l${r} = t.v${i};`).join(' ')} }`); }
+        case 'call': { const c = `${cn(s.f)}(${s.args.map(x).join(', ')})`, g = fm.get(s.f); if (!s.rets.length) return p(c + ';'); if (s.rets.length === 1) return p(`l${s.rets[0]} = ${c};`); return p(`{ ${ret(g)} t = ${c}; ${s.rets.map((r, i) => `l${r} = t.v${i};`).join(' ')} }`); }
         case 'if': { p(`if (${x(s.c)}) {`); const i = ind; ind += '  '; stmts(s.a); ind = i; if (s.b.length) { p('} else {'); ind += '  '; stmts(s.b); ind = i; } return p('}'); }
-        case 'blk': stmts(s.body); if (used.has(s.lb)) p(`B${s.lb}:;`); return;
+        case 'blk': if (s.turn) { if (!lib) p('#pragma omp ordered'); p('{'); } stmts(s.body); if (s.turn) p('}'); if (used.has(s.lb)) p(`B${s.lb}:;`); return;
         case 'loop': { if (!used.has(s.lb)) return stmts(s.body); isTop.add(s.lb); p(`B${s.lb}:;`); return stmts(s.body); }
         case 'br': return p(`goto B${s.lb};`);
         case 'brif': return p(`if (${x(s.c)}) goto B${s.lb};`);
         case 'for': {
           const v = `ix${s.id}`, step = s.step || 1;
-          if (s.par) { const red = new Set(s.red.map(r => r.id)), pr = [...setsIn(s.body, new Set([s.id]))].filter(i => !red.has(i)); p(`#pragma omp parallel for schedule(static) if (${x(s.hi)} > 8192)${pr.length ? ` private(${pr.map(i => 'l' + i).join(',')})` : ''}${s.red.map(r => ` reduction(+:l${r.id})`).join('')}`); }
+          if (s.split && !lib) return apart(s, v);
+          if (s.par && !lib) { const red = new Set([...s.red.map(r => r.id), ...(s.turns || [])]), pr = [...setsIn(s.body, new Set([s.id]))].filter(i => !red.has(i)); p(`#pragma omp parallel for ${s.turns ? 'schedule(static, 1) ordered' : 'schedule(static)'} if (${x(s.hi)} > ${s.turns ? 2 : 8192})${pr.length ? ` private(${pr.map(i => 'l' + i).join(',')})` : ''}${s.red.map(r => ` reduction(+:l${r.id})`).join('')}`); }
           else if (s.indep) p('#pragma GCC ivdep');
+          if (s.last) { p(`if (${x(s.lo)} <= ${x(s.hi)}) { i64 ${v} = ${x(s.lo)}; do {`); const i = ind; ind += '  '; p(`l${s.id} = ${v};`); stmts(s.body); ind = i; return p(`} while (${v}++ < ${x(s.hi)}); }`); } // the largest number has no number after it, so this asks first and counts then
           p(`for (i64 ${v} = ${x(s.lo)}; ${v} < ${s.hi.t === 'i64' ? x(s.hi) : '(i64)' + x(s.hi)}; ${step === 1 ? v + '++' : `${v} += ${step}`}) {`); const i = ind; ind += '  ';
           if (s.t === 'r') alias.set(s.id, v); else p(`l${s.id} = (${CT[s.t]})${v};`); const uses = s.t === 'i32'; if (uses) alias.set(s.id, v);
           if (uses) { const o = alias.get(s.id); alias.set(s.id, o); } stmts(s.body); ind = i; alias.delete(s.id); return p('}');
@@ -105,13 +108,36 @@ static inline i64 vg_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__builtin
       }
       throw new Error('C: ' + s.s);
     };
+    // a loop whose workers are copies of the process: runtime/split.h says how
+    const apart = (s, v) => {
+      const sp = `sp${s.id}`, { own, sums } = s.split, part = (l, k) => `*(${CT[l.t]} *)rt_split_part(&${sp}, ${k}, ${v})`, i = ind, inner = ss => { ind += '  '; stmts(ss); ind = ind.slice(2); };
+      p(`{ Split ${sp}; rt_split_begin(&${sp}, ${x(s.hi)}, ${sums.length * 8 + own.reduce((a, c) => a + SZ[c.w], 0)}); while (rt_split_next(&${sp})) {`); ind += '  ';
+      p(`for (i64 ${v} = ${sp}.lo; ${v} < ${sp}.hi; ${v}++) {`); alias.set(s.id, v); ind += '  ';
+      p(`if (${sp}.got) {${sums.map((l, k) => ` l${l.id} = ${part(l, k)};`).join('')} } else {`); inner(s.body.slice(0, -1)); p('}');
+      if (sums.length) { p(`if (${sp}.kid) {${sums.map((l, k) => ` ${part(l, k)} = l${l.id};`).join('')} } else {`); inner(s.body.slice(-1)); p('}'); }
+      alias.delete(s.id); ind = ind.slice(2); p('}');
+      for (const c of own) p(`rt_split_cells(&${sp}, ${sums.length}, (P)${c.store.cols.length > 1 ? `&${c.store.name}->c${c.id}` : c.store.name}, sizeof(${stT(c.store)}), ${SZ[c.w]});`);
+      p(`rt_split_end(&${sp});`); ind = i; p('} }');
+    };
     // i32 list loops use the wide index for addressing but the plain local for values
     const lx = x; void lx; stmts(f.body);
     w(heads[fi] + ' {'); const ps = new Set(f.params), by = {}; f.locals.forEach((t, i) => { if (!ps.has(i)) (by[CT[t]] ??= []).push('l' + i); });
-    for (const t in by) w(`  ${t === 'P' ? 'P ' + by[t].join(', ') : t + ' ' + by[t].join(', ')};`); for (const c of cols) w(`  HOIST(${stT(c)}, ${c.name})`); body.forEach(w); w('}');
+    for (const t in by) w(`  ${t === 'P' ? 'P ' + by[t].join(', ') : t + ' ' + by[t].join(', ')};`); for (const c of cols) w(`  HOIST(${stT(c)}, ${c.name})`); if (again?.has(f.name)) w('  if (UNLIKELY((P)__builtin_frame_address(0) < rt_low)) rt_trap(T_STACK, 0, 0, 0);'); body.forEach(w); w('}');
   });
-  w(`static const char *const vg_files[] = { ${files.map(f => '"' + [...new TextEncoder().encode(f)].map(b => '\\' + b.toString(8).padStart(3, '0')).join('') + '"').join(', ')} };`);
-  w('int main(int argc, char **argv) {\n  rt_files = vg_files; rt_argc = argc; rt_argv = argv;'); if (out.some(l => l.includes('#pragma omp'))) w('  #pragma omp parallel'); w('  rt_guard();'); w('#ifndef VG_ASAN'); for (const S of prog.stores) w(`  ${S.name} = (${stT(S)} *)rt_col_reserve(sizeof(${stT(S)}));`); w('#endif');
-  w(`  ${prog.main}();`); if (prog.frame) w(`  for (int i = 0; i < 60; i++) ${prog.frame}(i / 60.0);`); w('  rt_flush();'); if (fm.has('vg_fini')) w('  vg_fini(); if (rt_live) { fflush(stdout); fprintf(stderr, "LEAK: %lld blocks still held\\n", (long long)rt_live); return 99; }'); w('  return 0;\n}');
+  w(`static const char *const relva_files[] = { ${files.map(f => '"' + [...new TextEncoder().encode(f)].map(b => '\\' + b.toString(8).padStart(3, '0')).join('') + '"').join(', ')} };`);
+  if (lib) {
+    if (fm.has('relva_fini')) w('#define RELVA_FINI'); w(`#define LIB_NAME "${lib.name}"\n#define LIB_TABLES ${lib.tables}\n#include "${runtime.replace(/rt\.c$/, 'lib.c')}"`);
+    w(`static void relva_begin(void) { ${prog.main}(); }\nstatic void relva_open(void) {\n  rt_files = relva_files;\n#ifndef RELVA_ASAN`); for (const S of prog.stores) w(`  ${S.name} = (${stT(S)} *)rt_col_reserve(sizeof(${stT(S)}));`);
+    w('#endif\n}\nstatic void relva_close(void) {\n#ifndef RELVA_ASAN'); for (const S of prog.stores) w(`  if (${S.name}) munmap(${S.name}, ((size_t)1 << 31) * sizeof(${stT(S)}));`); w('#endif'); for (const g of [...prog.stores.map(S => S.name), ...prog.globals.map(g => g.id)]) w(`  ${g} = 0;`);
+    w(`}\n${lib.doors}`); return out.join('\n') + '\n';
+  }
+  w('int main(int argc, char **argv) {\n  rt_files = relva_files; rt_argc = argc; rt_argv = argv;'); if (out.some(l => l.includes('#pragma omp'))) w('  #pragma omp parallel'); w('  rt_guard();'); w('#ifndef RELVA_ASAN'); for (const S of prog.stores) w(`  ${S.name} = (${stT(S)} *)rt_col_reserve(sizeof(${stT(S)}));`); w('#endif');
+  w(`  ${prog.main}();`); if (prog.frame) w(`  for (int i = 0; i < 60; i++) ${prog.frame}(i / 60.0);`); w('  rt_flush();'); if (fm.has('relva_fini')) w('  relva_fini(); if (rt_live) { fflush(stdout); fprintf(stderr, "LEAK: %lld blocks still held\\n", (long long)rt_live); return 99; }'); w('  return 0;\n}');
   return out.join('\n') + '\n';
+}
+// the functions that can end up calling themselves, straight away or through others
+function circular(funcs) {
+  const calls = new Map(funcs.map(f => { const to = new Set(), go = ss => { for (const s of ss) { if (s.s === 'call') to.add(s.f); for (const b of [s.body, s.a, s.b]) if (Array.isArray(b)) go(b); } }; go(f.body); return [f.name, to]; })), r = new Set();
+  for (const f of calls.keys()) { const seen = new Set(), todo = [...calls.get(f)]; while (todo.length) { const g = todo.pop(); if (g === f) { r.add(f); break; } if (!seen.has(g)) { seen.add(g); todo.push(...calls.get(g) ?? []); } } }
+  return r;
 }

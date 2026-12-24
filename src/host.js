@@ -1,4 +1,4 @@
-// Verdigris: runs a compiled program next to the shared runtime, in a browser or in Node.
+// Relva: runs a compiled program next to the shared runtime, in a browser or in Node.
 export class Stop extends Error {}
 // Without a real disk, files last as long as the program does.
 export function memoryFiles() { const m = new Map(); return { read: p => m.get(p) ?? null, write: (p, b, append) => { const o = append && m.get(p); if (o) { const r = new Uint8Array(o.length + b.length); r.set(o); r.set(b, o.length); b = r; } m.set(p, b); return true; } }; }
@@ -12,8 +12,7 @@ export function instantiate(rtModule, bytes, data, { write, input = '', args = [
     trap: (code, line, a, b) => { const e = new Stop(code === 4 ? dec.decode(mem().slice(Number(a) + 8, Number(a) + 8 + Number(b))) : WHY[code] ? WHY[code](a, b) : 'stopped'); e.line = line & 0xFFFFFF; e.file = line >> 24; throw e; },
   } });
   const x = rt.exports, db = data.length ? x.rt_alloc(BigInt(data.length)) : 0; if (data.length) mem().set(data, db); const live0 = data.length ? 1 : 0;
-  const math = { m_sin: Math.sin, m_cos: Math.cos, m_tan: Math.tan, m_exp: Math.exp, m_log: Math.log, m_pow: Math.pow, m_atan2: Math.atan2 };
-  const prog = new WebAssembly.Instance(new WebAssembly.Module(bytes), { rt: x, math, env: { db } });
+  const prog = new WebAssembly.Instance(new WebAssembly.Module(bytes), { rt: x, env: { db } });
   const run = f => { try { return f(); } catch (e) { if (e instanceof Stop) throw e; if (e instanceof RangeError || /stack|recursion/i.test(e.message)) throw Object.assign(new Stop('too much recursion: a function kept calling itself'), { line: 0 }); throw e; } finally { x.rt_flush(); } };
   return { main: () => run(() => prog.exports.main()), frame: prog.exports.frame && (t => run(() => prog.exports.frame(t))), fini: prog.exports.fini && (() => { prog.exports.fini(); return Number(x.rt_blocks()) - live0; }), screen: (w, h) => x.rt_screen(w, h), pixels: (p, w, h) => new Uint8ClampedArray(x.memory.buffer, p, w * h * 4), touch: (a, b, d) => x.rt_touch(a, b, d ? 1 : 0), memory: () => x.memory.buffer.byteLength };
 }

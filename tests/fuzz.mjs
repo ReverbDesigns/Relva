@@ -1,16 +1,16 @@
 // Random programs against an independent model.   node tests/fuzz.mjs [first seed] [how many] [every n-th of each kind also natively under memory detectors]
-// Of every eight, one is about links, one about `attempt`, one about values and five about loops over lists, which are the quickest to try. They are made in tests/random.
+// Of every eight, one is about links, one about `attempt`, with and without an answer, one about values and five about loops over lists, which are the quickest to try. They are made in tests/random.
 // Every program runs on the normal runtime and on one that overwrites freed memory and never hands it out again, so that reading something too late shows.
 // Half of the first two kinds settle deletions link by link from the start, which the compiler normally keeps for deep chains.
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import { spawn } from 'node:child_process'; import { fileURLToPath } from 'node:url';
-import { compile, formatError, describeEffects } from '../src/verdigris.js'; import { instantiate, Stop } from '../src/host.js';
+import { compile, formatError, describeEffects } from '../src/relva.js'; import { gccOptions } from '../src/emit_c.js'; import { instantiate, Stop } from '../src/host.js';
 import { TooBig } from './random/common.mjs'; import { makeLinks } from './random/links.mjs'; import { makeUndo } from './random/undo.mjs'; import { makeValues } from './random/values.mjs'; import { makeLoops } from './random/loops.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url)), load = f => new WebAssembly.Module(fs.readFileSync(path.join(here, f))), runtimes = [['normal runtime', load('../runtime/rt.wasm')], ['checking runtime', load('rt-check.wasm')]], rtc = path.join(here, '../runtime/rt.c');
 const kind = seed => [null, makeLinks, makeUndo, makeValues][seed % 8] || makeLoops, program = seed => { for (let k = 0; ; k++) try { return kind(seed)(seed + k * 1e7); } catch (e) { if (!(e instanceof TooBig)) throw e; } };
-const from = +(process.argv[2] || 1), n = +(process.argv[3] || 500), every = +(process.argv[4] || 0), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vgf-')), jobs = []; let ok = 0, bad = 0, nat = 0, lines = 0, stops = 0;
+const from = +(process.argv[2] || 1), n = +(process.argv[3] || 500), every = +(process.argv[4] || 0), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'relva-f-')), jobs = []; let ok = 0, bad = 0, nat = 0, lines = 0, stops = 0;
 const opt = seed => ({ leaks: true, sweeps: seed & 8 ? 1 : undefined }), made = new Map(), nth = f => { const k = made.get(f) || 0; made.set(f, k + 1); return k; };
 const sh = (c, a, env) => new Promise(r => { const p = spawn(c, a, { env: { ...process.env, ...env } }); let out = '', err = ''; p.stdout.on('data', d => out += d); p.stderr.on('data', d => err += d); p.on('close', (code, sig) => r({ out, err, code: sig || code })); });
-const report = (seed, how, p, msg) => { if (bad++ < 5) { fs.writeFileSync(`/tmp/fuzz-${seed}.vg`, p.src); console.log(`seed ${seed} [${how}] /tmp/fuzz-${seed}.vg\n  ${msg}`); } return false; };
+const report = (seed, how, p, msg) => { if (bad++ < 5) { fs.writeFileSync(`/tmp/fuzz-${seed}.rv`, p.src); console.log(`seed ${seed} [${how}] /tmp/fuzz-${seed}.rv\n  ${msg}`); } return false; };
 // the output has to match, and the program has to end the way the model says
 function judge(seed, how, p, out, stop) {
   const a = p.out.trimEnd().split('\n'), b = out.trimEnd().split('\n'), i = Array.from({ length: Math.max(a.length, b.length) }).findIndex((_, j) => a[j] !== b[j]);
@@ -31,7 +31,7 @@ for (let seed = from; seed < from + n && bad < 5; seed++) {
 }
 await Promise.all([0, 1].map(async () => { while (jobs.length) {
   const [seed, p] = jobs.shift(), f = path.join(tmp, 's' + seed); fs.writeFileSync(f + '.c', compile(p.src, { ...opt(seed), target: 'c', runtime: rtc }).c);
-  const g = await sh('gcc', ['-O1', '-g', '-DVG_ASAN', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-fno-sanitize=alignment', '-w', '-fwrapv', '-o', f, f + '.c', '-lm']); if (g.code) { report(seed, 'gcc', p, g.err.slice(0, 800)); continue; }
+  const g = await sh('gcc', [...gccOptions(true), '-o', f, f + '.c', '-lm']); if (g.code) { report(seed, 'gcc', p, g.err.slice(0, 800)); continue; }
   const x = await sh(f, [], p.stop ? { ASAN_OPTIONS: 'detect_leaks=0' } : {}); if (x.code && x.code !== 101) report(seed, `memory detectors, exit ${x.code}`, p, x.err.slice(0, 1500)); else if (judge(seed, 'memory detectors', p, x.out, x.code ? x.err.trim() : '')) nat++; fs.rmSync(f); fs.rmSync(f + '.c');
 } }));
 fs.rmSync(tmp, { recursive: true, force: true });

@@ -1,5 +1,5 @@
-// Verdigris: lexer and parser.  Source text -> plain-object syntax tree.
-export class VgError extends Error {
+// Relva: lexer and parser.  Source text -> plain-object syntax tree.
+export class RelvaError extends Error {
   constructor(msg, pos, hint) { super(msg); this.pos = pos; this.hint = hint; }
 }
 
@@ -8,10 +8,14 @@ const KW = new Set(('table struct enum fn let var if else match for in while bre
 const OPS = ['..=', '<<=', '>>=', '->', '=>', '==', '!=', '<=', '>=', '<<', '>>', '+=', '-=', '*=', '/=', '%=', '|=', '&=', '^=',
   '??', '?.', '..', '+', '-', '*', '/', '%', '<', '>', '=', '(', ')', '[', ']', '{', '}', ',', ':', ';', '.', '?', '!', '|', '&', '^', '~', '_'];
 
+// habits from other languages that can't mean anything here, and what to write instead
+const HABITS = [[/&&/y, 'use `and`'], [/\|\|/y, 'use `or`'], [/\+\+/y, 'write `n += 1`'], [/--(?=[ \t\r]*([\n;)}]|\/\/|$))/y, 'write `n -= 1`'],
+  [/\/\*/y, 'a comment starts with `//` and ends with the line'], [/#/y, 'a comment starts with `//`']];
+
 export function lex(src, base = 0) {
   const toks = [], n = src.length;
   let i = 0, nl = false;
-  const fail = (m, p, h) => { throw new VgError(m, base + p, h); };
+  const fail = (m, p, h) => { throw new RelvaError(m, base + p, h); };
   const push = (t, p) => { t.pos = base + p; t.end = base + i; t.nl = nl; nl = false; toks.push(t); };
   while (i < n) {
     const c = src[i], p = i;
@@ -48,6 +52,7 @@ export function lex(src, base = 0) {
       if (code > 127) fail('character literals are single bytes; use text for this one', p);
       push({ k: 'int', v: BigInt(code) }, p); continue;
     }
+    for (const [re, h] of HABITS) { re.lastIndex = i; const m = re.exec(src); if (m) fail(`there is no \`${m[0]}\` in Relva`, p, h); }
     const op = OPS.find(o => src.startsWith(o, i));
     if (!op) fail(`I don't know the character \`${c}\``, p);
     i += op.length; push({ k: op }, p);
@@ -69,7 +74,7 @@ export function lex(src, base = 0) {
   function str() {
     const parts = []; let cur = ''; const start = i - 1;
     for (;;) {
-      if (i >= n || src[i] === '\n') fail('this text is missing its closing quote', start);
+      if (i >= n || src[i] === '\n') fail('this text is missing its closing quote', start, 'end it on the same line, and write `\\n` where a new line should start');
       const c = src[i++];
       if (c === '"') { if (cur || !parts.length) parts.push(cur); return parts; }
       if (c === '\\') { cur += esc(); continue; }
@@ -106,11 +111,11 @@ const show = t => NAMES[t.k] ? (t.k === 'id' ? `\`${t.v}\`` : NAMES[t.k]) : `\`$
 const upper = s => /^[A-Z]/.test(s);
 
 class Parser {
-  constructor(toks) { this.t = toks; this.i = 0; this.depth = 0; }
+  constructor(toks) { this.t = toks; this.i = 0; this.depth = 0; this.says = false; }
   get p() { return this.t[this.i]; }
   at(k) { return this.t[this.i].k === k; }
   word(w) { const t = this.p; return t.k === 'id' && t.v === w; }
-  fail(m, h, t = this.p) { throw new VgError(m, t.pos, h); }
+  fail(m, h, t = this.p) { throw new RelvaError(m, t.pos, h); }
   eat(k) { if (this.at(k)) return this.t[this.i++]; return null; }
   eatWord(w) { if (this.word(w)) return this.t[this.i++]; return null; }
   need(k, what) { return this.eat(k) || this.fail(`expected ${what || '`' + k + '`'} here, found ${show(this.p)}`); }
@@ -118,7 +123,7 @@ class Parser {
     const t = this.p; if (t.k === 'id') { this.i++; return t; }
     return this.fail(`expected ${what}, found ${show(t)}`, KW.has(t.k) ? `\`${t.k}\` is a reserved word` : undefined);
   }
-  lower(what) { const t = this.name(what); if (upper(t.v)) this.fail(`${what} should start with a lowercase letter`, `capitals are for tables and types: try \`${t.v[0].toLowerCase() + t.v.slice(1)}\``, t); return t; }
+  lower(what) { const t = this.name(what); if (upper(t.v)) this.fail(`${what} should start with a lowercase letter`, `capitals are for tables and types: try \`${t.v === t.v.toUpperCase() ? t.v.toLowerCase() : t.v[0].toLowerCase() + t.v.slice(1)}\``, t); return t; }
   cap(what) { const t = this.name(what); if (!upper(t.v)) this.fail(`${what} should start with a capital letter`, `try \`${t.v[0].toUpperCase() + t.v.slice(1)}\``, t); return t; }
   // ---- items
   program() {
@@ -138,7 +143,7 @@ class Parser {
     }
     return { items, top };
   }
-  // use Circle, area as circle_area from "shapes.vg"
+  // use Circle, area as circle_area from "shapes.rv"
   use() {
     const pos = this.p.pos, names = []; this.i++;
     do {
@@ -146,7 +151,7 @@ class Parser {
       if (upper(n.v) !== upper(as.v)) this.fail(`\`${n.v}\` and \`${as.v}\` have to start the same way`, 'capitals are for tables and types', as);
       names.push({ name: n.v, as: as.v, pos: n.pos, asPos: as.pos });
     } while (this.eat(','));
-    if (!this.eatWord('from')) this.fail(`expected \`from\` here, found ${show(this.p)}`, 'for example `use area from "shapes.vg"`');
+    if (!this.eatWord('from')) this.fail(`expected \`from\` here, found ${show(this.p)}`, 'for example `use area from "shapes.rv"`');
     const f = this.need('str', 'a file name in quotes'); if (f.parts.some(p => typeof p !== 'string')) this.fail('a file name has to be plain text', undefined, f);
     this.end(); return { k: 'Use', names, path: f.parts.join(''), pathPos: f.pos, pos };
   }
@@ -231,10 +236,11 @@ class Parser {
       case 'par': { this.i++; if (!this.at('for')) this.fail('`par` goes in front of `for`'); return this.for(true, pos); }
       case 'for': return this.for(false, pos);
       case 'return': { this.i++; const e = this.p.nl || this.at('}') || this.at(';') ? null : this.expr(); this.end(); return { k: 'Return', e, pos }; }
-      case 'break': case 'continue': case 'reject': case 'commit':
+      case 'break': case 'continue': case 'commit':
         this.i++; this.end(); return { k: t.k[0].toUpperCase() + t.k.slice(1), pos };
+      case 'reject': { this.i++; const e = this.p.nl || ['}', ';', ',', 'eof'].includes(this.p.k) ? null : this.expr(); if (e) this.says = true; this.end(); return { k: 'Reject', e, pos }; }
       case 'delete': { this.i++; const e = this.expr(), gens = this.gens(); this.end(); return { k: 'Delete', e, gens, pos }; }
-      case 'attempt': { this.i++; const body = this.block(); return { k: 'Attempt', body, els: this.eat('else') ? this.block() : null, pos }; }
+      case 'attempt': { const a = this.attempt(); if (this.eat('else')) a.els = this.block(); return a; }
       case '{': return { k: 'Block', body: this.block(), pos };
       case 'fn': case 'table': case 'struct': case 'enum': this.fail(`\`${t.k}\` belongs at the top level of the file`);
     }
@@ -243,6 +249,8 @@ class Parser {
     if (ASSIGN.has(this.p.k) && !this.p.nl) { const op = this.t[this.i++].k; const v = this.expr(); this.end(); return { k: 'Assign', place: e, op: op.slice(0, -1), e: v, pos }; }
     this.end(); return { k: 'ExprS', e, pos };
   }
+  // `says`: does it give an answer, that is, does one of its own `reject`s carry a value?
+  attempt() { const pos = this.need('attempt').pos, up = this.says; this.says = false; const body = this.block(), says = this.says; this.says = up; return { k: 'Attempt', body, els: null, says, pos }; }
   for(par, pos) {
     this.need('for'); const g = this.gen();
     return { k: 'For', par, gen: g, body: this.block(), pos };
@@ -255,6 +263,7 @@ class Parser {
     if (this.at('..') || this.at('..=')) { const op = this.t[this.i++].k; src = { k: 'Range', a: src, b: this.expr(), incl: op === '..=', pos: src.pos }; }
     const g = { vars, src, where: null, order: [], pos };
     if (this.eatWord('where')) g.where = this.expr();
+    if (this.word('by') && !this.p.nl) this.fail('`by` needs `order` in front of it', `\`order by\` sorts. For the smallest, put what to compare in front, as in \`argmin(${vars[0]}.size for ${vars[0]} in ...)\``);
     if (this.word('order')) {
       this.i++; if (!this.eatWord('by')) this.fail('expected `by` after `order`');
       do { const e = this.expr(); g.order.push({ e, desc: !!this.eatWord('desc') }); } while (this.eat(','));
@@ -297,7 +306,7 @@ class Parser {
     }
     if (t.k === '~') { this.i++; return { k: 'Un', op: '~', e: this.unary(), pos: t.pos }; }
     if (t.k === '!') this.fail('use `not` to negate', undefined, t);
-    if (t.k === '&') this.fail('there are no references in Verdigris', 'pass the value itself; the compiler avoids the copy. To let a function change it, use `mut`', t);
+    if (t.k === '&') this.fail('there are no references in Relva', 'pass the value itself; the compiler avoids the copy. To let a function change it, use `mut`', t);
     return this.postfix(this.primary());
   }
   postfix(e) {
@@ -350,14 +359,16 @@ class Parser {
       case 'str': return { k: 'Str', pos, parts: t.parts.map(p => {
         if (typeof p === 'string') return p;
         const q = new Parser(lex(p.src, p.base)); q.depth = 1; const e = q.expr();
-        if (!q.at('eof')) q.fail(`I didn't expect ${show(q.p)} here`);
+        if (!q.at('eof')) q.fail(`I didn't expect ${show(q.p)} here`); if (q.says) this.says = true;
         return { e, fmt: p.fmt };
       }) };
       case '(': { this.depth++; const e = this.expr(); this.depth--; this.need(')'); return e.k === 'Bin' ? { ...e, paren: true } : e; }
       case '[': return this.list(pos);
+      case 'attempt': this.i--; return this.attempt();
       case 'new': { const n = this.cap('a table name'); return { k: 'New', table: n.v, args: this.at('(') ? this.args() : [], pos }; }
       case 'if': {
         const conds = this.conds(), then = this.block();
+        const w = this.p, x = this.t[this.i + 1]; if (w.k === 'id' && /^(elif|elsif|elseif)$/.test(w.v) && !(w.nl && (x.nl || ASSIGN.has(x.k) || x.k === '.' || x.k === '('))) this.fail(`there is no \`${w.v}\` in Relva`, 'use `else if`');
         let els = null; if (this.eat('else')) els = this.at('if') ? [{ k: 'ExprS', e: this.primary(), pos: this.p.pos }] : this.block();
         return { k: 'If', conds, then, els, pos };
       }
@@ -370,7 +381,7 @@ class Parser {
           if (this.at('{')) a.body = this.block();
           else { const s = this.stmtNoEnd(); a.body = [s]; }
           arms.push(a); while (this.eat(',') || this.eat(';'));
-          if (!this.at('}') && !this.p.nl) this.fail('start each `match` arm on a new line');
+          if (!this.at('}') && !this.p.nl && ![',', ';'].includes(this.t[this.i - 1].k)) this.fail('put a `,` or a new line between the arms of a `match`');
         }
         this.depth = d; return { k: 'Match', e, arms, pos };
       }
@@ -380,7 +391,7 @@ class Parser {
   }
   stmtNoEnd() {
     const t = this.p;
-    if (['return', 'break', 'continue', 'reject', 'delete', 'commit', 'let', 'var', 'for', 'while', 'if', 'match'].includes(t.k)) {
+    if (['return', 'break', 'continue', 'reject', 'delete', 'commit', 'attempt', 'let', 'var', 'for', 'while', 'if', 'match'].includes(t.k)) {
       const save = this.end; this.end = () => { this.eat(';'); }; const s = this.stmt(); this.end = save; return s;
     }
     const e = this.expr();
@@ -424,7 +435,7 @@ export function lineCol(src, pos) {
   return { line: l, col: pos - s + 1 };
 }
 export function formatError(src, e, file = '') {
-  if (e.pos === undefined) return `error: ${e.message}`;
+  if (e.pos === undefined) return `error: ${e.message}${e.hint ? `\n   = try: ${e.hint}` : ''}`;
   if (e.file) { src = e.file.text; file = e.file.name; }
   const { line, col } = lineCol(src, e.pos), text = src.split('\n')[line - 1] || '', g = String(line);
   return `error: ${e.message}\n ${' '.repeat(g.length)}--> ${file ? file + ':' : 'line '}${line}:${col}\n ${g} | ${text}\n ${' '.repeat(g.length)} | ${' '.repeat(Math.max(0, col - 1))}^` +

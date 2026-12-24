@@ -1,6 +1,7 @@
-// Verdigris runtime. One source for both worlds:
+// Relva runtime. One source for both worlds:
 //   native: included at the top of the generated C, so everything can be inlined
 //   browser: compiled once to WebAssembly and shared by every program
+//   library (RELVA_LIB): native, but inside somebody else's program. It never ends that program, takes no signals, and gives everything back. See lib.c
 // It holds the few things the language cannot express: memory blocks, text, number formatting, sorting.
 #if !defined(__wasm__) && !defined(_GNU_SOURCE)
 #define _GNU_SOURCE
@@ -9,6 +10,9 @@
 #include <stddef.h>
 typedef int32_t i32; typedef uint32_t u32; typedef int64_t i64; typedef uint64_t u64; typedef double f64; typedef float f32;
 typedef unsigned char u8; typedef char *P;
+// The same numbers where memory is copied in larger pieces than it was written in. Otherwise a C compiler may think that a copy of floats as integers has nothing to do with the floats, and move it to a place before they are written.
+#define ANY(T) typedef T __attribute__((may_alias)) T##_;
+ANY(i32) ANY(u32) ANY(i64) ANY(u64) ANY(f64) ANY(f32) ANY(P) typedef u8 u8_; typedef uint16_t __attribute__((may_alias)) u16_;
 
 #ifdef __wasm__
 #define RT(name) __attribute__((export_name(#name)))
@@ -42,6 +46,12 @@ static int memcmp_(const void *a, const void *b, size_t n) { const u8 *x = a, *y
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <ucontext.h>
+#ifdef RELVA_LIB
+#include <setjmp.h>
+#include <stdarg.h>
+#include <stdbool.h>
+#include <pthread.h>
+#endif
 #endif
 #define LIKELY(x) __builtin_expect(!!(x), 1)
 #define UNLIKELY(x) __builtin_expect(!!(x), 0)
@@ -49,15 +59,20 @@ static int memcmp_(const void *a, const void *b, size_t n) { const u8 *x = a, *y
 
 RT(rt_flush) void rt_flush(void);
 // ---------------------------------------------------------------- failures: always loud, never undefined
-enum { T_INDEX = 1, T_NONE, T_DIV, T_FAIL, T_ASSERT, T_DUP, T_OVERFLOW, T_MEM, T_RANGE };
+enum { T_INDEX = 1, T_NONE, T_DIV, T_FAIL, T_ASSERT, T_DUP, T_OVERFLOW, T_MEM, T_RANGE, T_STACK };
 #ifdef __wasm__
 COLD _Noreturn void rt_trap_(i32 code, i32 line, i64 a, i64 b) { rt_flush(); host_trap(code, line, a, b); __builtin_trap(); }
+#elif defined(RELVA_LIB)
+static const char *const *rt_files; static P rt_low; // functions that can call themselves stop when the stack gets below this
+static COLD _Noreturn void rt_trap_(i32 code, i32 line, i64 a, i64 b);
 #else
 // The top byte of a line number says which file it is in. The main file is number 0 and goes without a name.
 static const char *const *rt_files; static int rt_argc; static char **rt_argv;
+static int rt_kid; static i32 *rt_kid_stop; // is this a worker of a loop that tries things? Then an error ends it without a word, and the first process finds out what to say. See split.h
+static COLD void rt_kid_end(void) { if (!rt_kid) return; __atomic_store_n(rt_kid_stop, 1, __ATOMIC_RELAXED); _exit(1); }
 static COLD const char *rt_at(i32 line) { static char b[600]; if (line >> 24) snprintf(b, sizeof b, "line %d of %s", line & 0xFFFFFF, rt_files[line >> 24]); else snprintf(b, sizeof b, "line %d", line); return b; }
 static COLD _Noreturn void rt_trap_(i32 code, i32 line, i64 a, i64 b) {
-  rt_flush(); fflush(stdout);
+  rt_kid_end(); rt_flush(); fflush(stdout);
   switch (code) {
     case T_INDEX: fprintf(stderr, "stopped at %s: index %lld is outside a list of length %lld\n", rt_at(line), (long long)a, (long long)b); break;
     case T_NONE: fprintf(stderr, "stopped at %s: `!` was used on `none`\n", rt_at(line)); break;
@@ -81,7 +96,7 @@ static COLD void rt_fault(int sig, siginfo_t *si, void *u) {
   sp = (P)((ucontext_t *)u)->uc_mcontext.sp;
 #endif
   i64 d = (P)si->si_addr - sp; if (sp && (d < -262144 || d > 262144)) { signal(sig, SIG_DFL); raise(sig); return; } // not the stack: a mistake in the compiler, so crash openly
-  if (__atomic_exchange_n(&rt_dying, 1, __ATOMIC_SEQ_CST)) for (;;) pause(); // another thread is already saying it
+  rt_kid_end(); if (__atomic_exchange_n(&rt_dying, 1, __ATOMIC_SEQ_CST)) for (;;) pause(); // another thread is already saying it
   rt_flush(); fflush(stdout); fprintf(stderr, "stopped: too much recursion: a function kept calling itself\n"); fflush(stderr); _exit(101);
 }
 // Not COLD: main always calls this, and gcc would then treat the whole program as rarely run and stop optimizing it.
@@ -100,9 +115,30 @@ void rt_trap(i32 code, i32 line, i64 a, i64 b) { rt_trap_(code, line, a, b); }
 // ---------------------------------------------------------------- memory blocks: power-of-two size classes, freed with their size
 static i64 rt_live;
 static inline int rt_class(u64 n) { return n <= 16 ? 4 : 64 - __builtin_clzll(n - 1); }
-#ifdef VG_ASAN
-RT(rt_alloc) P rt_alloc(i64 n) { rt_live++; return malloc((size_t)n); }
-RT(rt_free) void rt_free(P p, i64 n) { (void)n; rt_live--; free(p); }
+#ifdef RELVA_LIB
+// A library knows all memory it has asked for, so that it can give it back after a stop too. Each piece has 16 bytes in front that tie it to the others.
+typedef struct Piece { struct Piece *prev, *next; } Piece;
+static Piece rt_pieces = { &rt_pieces, &rt_pieces };
+#ifdef RELVA_ASAN
+#include <sanitizer/asan_interface.h>
+#define UNSEEN __attribute__((no_sanitize("address"), noinline)) // the ties are closed to everybody else, so running out of a block backwards is noticed
+#else
+#define ASAN_POISON_MEMORY_REGION(p, n)
+#define ASAN_UNPOISON_MEMORY_REGION(p, n)
+#define UNSEEN
+#endif
+static UNSEEN P rt_get(size_t n) {
+  Piece *q = malloc(n + sizeof(Piece)); if (!q) rt_trap_(T_MEM, 0, 0, 0);
+  q->prev = &rt_pieces; q->next = rt_pieces.next; rt_pieces.next->prev = q; rt_pieces.next = q; ASAN_POISON_MEMORY_REGION(q, sizeof(Piece)); return (P)(q + 1);
+}
+static UNSEEN void rt_give(P p) { Piece *q = (Piece *)p - 1; q->prev->next = q->next; q->next->prev = q->prev; ASAN_UNPOISON_MEMORY_REGION(q, sizeof(Piece)); free(q); }
+#else
+#define rt_get malloc
+#define rt_give free
+#endif
+#ifdef RELVA_ASAN
+RT(rt_alloc) P rt_alloc(i64 n) { rt_live++; return rt_get((size_t)n); }
+RT(rt_free) void rt_free(P p, i64 n) { (void)n; rt_live--; rt_give(p); }
 static inline u64 rt_room(u64 n) { return n; }
 #else
 static P rt_bins[64], rt_bump, rt_end;
@@ -116,16 +152,16 @@ static void rt_refill(u64 sz) {
   rt_end = (P)(u32)(at + (pages << 16));
 }
 #else
-static COLD void rt_refill(u64 sz) { u64 n = sz > (1 << 20) ? sz : (1 << 20); rt_bump = malloc(n); if (!rt_bump) rt_trap_(T_MEM, 0, 0, 0); rt_end = rt_bump + n; }
+static COLD void rt_refill(u64 sz) { u64 n = sz > (1 << 20) ? sz : (1 << 20); rt_bump = rt_get(n); if (!rt_bump) rt_trap_(T_MEM, 0, 0, 0); rt_end = rt_bump + n; }
 #endif
-#ifdef VG_CHECK // for the random tests: freed memory is overwritten and never handed out again, and freeing it twice stops the program
+#ifdef RELVA_CHECK // for the random tests: freed memory is overwritten and never handed out again, and freeing it twice stops the program
 RT(rt_alloc) P rt_alloc(i64 n) { u64 sz = rt_room((u64)n); rt_live++; if ((u64)(rt_end - rt_bump) < sz || !rt_bump) rt_refill(sz); P p = rt_bump; rt_bump += sz; memset(p, 0xCD, (size_t)sz); return p; }
 RT(rt_free) void rt_free(P p, i64 n) { u64 v; memcpy(&v, p, 8); if (v == 0xDBDBDBDBDBDBDBDBull) rt_trap_(T_ASSERT, 0, 0, 0); rt_live--; memset(p, 0xDB, (size_t)rt_room((u64)n)); }
 #else
 RT(rt_alloc) P rt_alloc(i64 n) {
   int c = rt_class((u64)n); rt_live++;
 #ifndef __wasm__
-  if (UNLIKELY(c > 16)) { P q = malloc((size_t)1 << c); if (!q) rt_trap_(T_MEM, 0, 0, 0); return q; }
+  if (UNLIKELY(c > 16)) { P q = rt_get((size_t)1 << c); if (!q) rt_trap_(T_MEM, 0, 0, 0); return q; }
 #endif
   P p = rt_bins[c]; if (LIKELY(p != 0)) { rt_bins[c] = *(P *)p; return p; }
   u64 sz = (u64)1 << c; if ((u64)(rt_end - rt_bump) < sz || !rt_bump) rt_refill(sz);
@@ -134,7 +170,7 @@ RT(rt_alloc) P rt_alloc(i64 n) {
 RT(rt_free) void rt_free(P p, i64 n) {
   int c = rt_class((u64)n); rt_live--;
 #ifndef __wasm__
-  if (UNLIKELY(c > 16)) { free(p); return; }
+  if (UNLIKELY(c > 16)) { rt_give(p); return; }
 #endif
   *(P *)p = rt_bins[c]; rt_bins[c] = p;
 }
@@ -148,9 +184,9 @@ RT(rt_col_grow) P rt_col_grow(P b, i32 w, i32 oldcap, i32 newcap) {
   if ((u64)(u32)newcap * w > 0x70000000ull) rt_trap_(T_MEM, 0, 0, 0);
   P q = rt_alloc((i64)newcap * w); if (b) { memcpy(q, b, (size_t)oldcap * w); rt_free(b, (i64)oldcap * w); } rt_live -= b ? 0 : 1; return q;
 }
-#elif defined(VG_ASAN)
-static P rt_col_reserve(i32 w) { (void)w; return 0; }
-static P rt_col_grow(P b, i32 w, i32 oldcap, i32 newcap) { P q = malloc((size_t)newcap * w); if (b) { memcpy(q, b, (size_t)oldcap * w); free(b); } return q; }
+#elif defined(RELVA_ASAN)
+static __attribute__((unused)) P rt_col_reserve(i32 w) { (void)w; return 0; }
+static P rt_col_grow(P b, i32 w, i32 oldcap, i32 newcap) { P q = rt_get((size_t)newcap * w); if (b) { memcpy(q, b, (size_t)oldcap * w); rt_give(b); } return q; }
 #else
 // A column gets its whole address range up front and is backed with memory as it fills. It never moves and is never copied.
 static P rt_col_reserve(i32 w) {
@@ -165,7 +201,7 @@ static COLD P rt_col_grow(P b, i32 w, i32 oldcap, i32 newcap) {
 }
 #endif
 RT(rt_next_cap) i32 rt_next_cap(i32 cap) {
-#ifdef VG_ASAN
+#ifdef RELVA_ASAN
   return cap + 1;
 #else
   if ((u32)cap >= 0x7fffffffu) rt_trap_(T_MEM, 0, 0, 0);
@@ -175,13 +211,16 @@ RT(rt_next_cap) i32 rt_next_cap(i32 cap) {
 
 // ---------------------------------------------------------------- output and text building
 typedef struct { P p; i64 n, cap; } Buf;
-static Buf rt_out, rt_sb, *rt_cur = &rt_out; static i64 rt_mark;
+static Buf rt_out, rt_sb, *rt_cur = &rt_out; static i64 rt_mark; static i32 rt_held;
+#ifdef RELVA_LIB
+static void (*lib_print)(const char *);
+#endif
 static COLD void rt_more(Buf *b, i64 n) {
   i64 c = b->cap ? b->cap : 4096; while (c < b->n + n) c *= 2;
   P q = rt_alloc(c); if (b->p) { memcpy(q, b->p, (size_t)b->n); rt_free(b->p, b->cap); } else rt_live--; b->p = q; b->cap = c;
 }
 static inline void rt_put(const char *s, i64 n) {
-  Buf *b = rt_cur; if (UNLIKELY(b->n + n > b->cap)) { if (b == &rt_out && b->n > 32768) rt_flush(); if (b->n + n > b->cap) rt_more(b, n); }
+  Buf *b = rt_cur; if (UNLIKELY(b->n + n > b->cap)) { if (b == &rt_out && b->n > 32768 && !rt_held) rt_flush(); if (b->n + n > b->cap) rt_more(b, n); }
   if (n) memcpy(b->p + b->n, s, (size_t)n); b->n += n;
 }
 RT(rt_flush) void rt_flush(void) {
@@ -189,10 +228,16 @@ RT(rt_flush) void rt_flush(void) {
 #ifdef __wasm__
   host_write(rt_out.p, (i32)rt_out.n);
 #else
+#ifdef RELVA_LIB
+  if (lib_print) return; // the lines wait until the call is over, see lib_said
+#endif
   fwrite(rt_out.p, 1, (size_t)rt_out.n, stdout);
 #endif
   rt_out.n = 0;
 }
+// What an `attempt` prints waits in the buffer until the outermost one succeeds. A `reject` cuts it off again. If the program stops, rt_flush shows it after all.
+RT(rt_hold) i64 rt_hold(void) { rt_held++; return rt_out.n; }
+RT(rt_unhold) void rt_unhold(i64 back_to) { rt_held--; if (back_to >= 0) rt_out.n = back_to; }
 #define TLEN(p) ((p) ? *(i32 *)((p) + 4) : 0)
 #define TRC(p) (*(i32 *)(p))
 RT(rt_put_char) void rt_put_char(i32 c) { char x = (char)c; rt_put(&x, 1); }
@@ -359,7 +404,7 @@ RT(rt_text_to_float) f64 rt_text_to_float(P p) {
 #define LCAP(p) (*(i32 *)((p) + 4))
 RT(rt_list_grow) P rt_list_grow(P p, i64 st, i64 need) {
   if (need > 0x7fffffff || (u64)need * (u64)st > 0x7fffffff0ull) rt_trap_(T_MEM, 0, 0, 0);
-#ifdef VG_ASAN
+#ifdef RELVA_ASAN
   i64 cap = need;
 #else
   i64 cap = (i64)((rt_room(8 + (u64)(need < 4 && st <= 16 ? 4 : need) * (u64)st) - 8) / (u64)st);
@@ -424,22 +469,24 @@ static inline u64 rt_funkey(u64 u) { return u ^ ((u64)((i64)~u >> 63) | (1ull <<
 RT(rt_sort) void rt_sort(P l, i32 kind) {
   i32 n = LLEN(l); if (n < 2) return;
   if (kind <= 1) { // 64-bit keys: byte-wise radix, skipping bytes that never vary
-    u64 *a = (u64 *)(l + 8); if (kind) for (i32 i = 0; i < n; i++) a[i] = rt_fkey(a[i]); else for (i32 i = 0; i < n; i++) a[i] ^= 1ull << 63;
+    u64_ *a = (u64_ *)(l + 8); if (kind) for (i32 i = 0; i < n; i++) a[i] = rt_fkey(a[i]); else for (i32 i = 0; i < n; i++) a[i] ^= 1ull << 63;
     if (n < 64) { for (i32 i = 1; i < n; i++) { u64 v = a[i]; i32 j = i; while (j && a[j - 1] > v) { a[j] = a[j - 1]; j--; } a[j] = v; } }
-    else { P tb = rt_alloc((i64)n * 8), cb = rt_alloc(8 * 256 * 4); u64 *b = (u64 *)tb, *s = a, *d = b; u32 (*c)[256] = (u32 (*)[256])cb; memset(cb, 0, 8 * 256 * 4);
+    else { P tb = rt_alloc((i64)n * 8), cb = rt_alloc(8 * 256 * 4); u64_ *b = (u64_ *)tb, *s = a, *d = b; u32 (*c)[256] = (u32 (*)[256])cb; memset(cb, 0, 8 * 256 * 4);
       for (i32 i = 0; i < n; i++) { u64 v = a[i]; for (int k = 0; k < 8; k++) c[k][(v >> (8 * k)) & 255]++; }
-      for (int k = 0; k < 8; k++) { u32 *h = c[k]; if (h[(s[0] >> (8 * k)) & 255] == (u32)n) continue; u32 t = 0; for (int i = 0; i < 256; i++) { u32 x = h[i]; h[i] = t; t += x; } for (i32 i = 0; i < n; i++) { u64 v = s[i]; d[h[(v >> (8 * k)) & 255]++] = v; } u64 *x = s; s = d; d = x; }
+      for (int k = 0; k < 8; k++) { u32 *h = c[k]; if (h[(s[0] >> (8 * k)) & 255] == (u32)n) continue; u32 t = 0; for (int i = 0; i < 256; i++) { u32 x = h[i]; h[i] = t; t += x; } for (i32 i = 0; i < n; i++) { u64 v = s[i]; d[h[(v >> (8 * k)) & 255]++] = v; } u64_ *x = s; s = d; d = x; }
       if (s != a) memcpy(a, s, (size_t)n * 8); rt_free(tb, (i64)n * 8); rt_free(cb, 8 * 256 * 4); }
     if (kind) for (i32 i = 0; i < n; i++) a[i] = rt_funkey(a[i]); else for (i32 i = 0; i < n; i++) a[i] ^= 1ull << 63; return;
   }
   i32 w = kind == 5 ? (i32)sizeof(P) : kind == 4 ? 1 : 4; P perm = rt_sort_perm(0, l, kind, 0), t = rt_alloc((i64)n * w); memcpy(t, l + 8, (size_t)n * w); u32 *p = (u32 *)(perm + 8);
-  if (w == 1) for (i32 i = 0; i < n; i++) ((u8 *)(l + 8))[i] = ((u8 *)t)[p[i]]; else if (w == 4) for (i32 i = 0; i < n; i++) ((u32 *)(l + 8))[i] = ((u32 *)t)[p[i]]; else for (i32 i = 0; i < n; i++) ((P *)(l + 8))[i] = ((P *)t)[p[i]];
+  if (w == 1) for (i32 i = 0; i < n; i++) ((u8 *)(l + 8))[i] = ((u8 *)t)[p[i]]; else if (w == 4) for (i32 i = 0; i < n; i++) ((u32_ *)(l + 8))[i] = ((u32_ *)t)[p[i]]; else for (i32 i = 0; i < n; i++) ((P *)(l + 8))[i] = ((P *)t)[p[i]];
   rt_free(t, (i64)n * w); rt_list_free(perm, 4);
 }
 
 // ---------------------------------------------------------------- numbers, time, input
-static u64 rt_rng = 0x2545F4914F6CDD1Dull;
+#define RT_FIRST 0x2545F4914F6CDD1Dull
+static u64 rt_rng = RT_FIRST;
 RT(rt_seed) void rt_seed(i64 s) { rt_rng = (u64)s; }
+RT(rt_seed_now) i64 rt_seed_now(void) { return (i64)rt_rng; }
 RT(rt_next) i64 rt_next(void) { u64 z = (rt_rng += 0x9E3779B97F4A7C15ull); z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull; z = (z ^ (z >> 27)) * 0x94D049BB133111EBull; return (i64)(z ^ (z >> 31)); }
 RT(rt_rand) f64 rt_rand(void) { return (f64)((u64)rt_next() >> 11) * 0x1p-53; }
 RT(rt_rand_int) i64 rt_rand_int(i64 n, i32 line) { if (n <= 0) rt_trap_(T_RANGE, line, n, 0); u64 m = (u64)n, x = (u64)rt_next(); if (m <= 0xffffffffull) return (i64)(((x >> 32) * m) >> 32); return (i64)(x % m); }
@@ -450,19 +497,23 @@ RT(rt_mul_ov) i64 rt_mul_ov(i64 a, i64 b, i32 line) {
   if (UNLIKELY(((x >> 32) && (y >> 32)) || (h >> 32) || r < l || r > ((u64)1 << 63) - ((a ^ b) >= 0))) rt_trap_(T_OVERFLOW, line, 0, 0);
   return (i64)((u64)a * (u64)b);
 }
+#include "maths.c"
 RT(rt_f2i) i64 rt_f2i(f64 x) { if (x != x) return 0; if (x >= 9223372036854775808.0) return INT64_MAX; if (x <= -9223372036854775808.0) return INT64_MIN; return (i64)x; }
 #ifdef __wasm__
 RT(rt_clock) f64 rt_clock(void) { return host_clock(); }
 RT(rt_input) P rt_input(void) { i32 n = host_input_len(); if (!n) return 0; P p = rt_text_make(n); host_input_read(p + 8); return p; }
 #else
 static f64 rt_clock(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (f64)t.tv_sec + (f64)t.tv_nsec * 1e-9; }
-static __attribute__((unused)) P rt_input(void) { rt_sb_begin(); char b[65536]; size_t n; while ((n = fread(b, 1, sizeof b, stdin)) > 0) rt_put(b, (i64)n); return rt_sb_end(); }
+static char rt_typed[65536]; // not on the stack: in a library, that belongs to somebody else and may be small
+static __attribute__((unused)) P rt_input(void) { rt_sb_begin(); char *b = rt_typed; size_t n; while ((n = fread(b, 1, sizeof rt_typed, stdin)) > 0) rt_put(b, (i64)n); return rt_sb_end(); }
 #endif
 RT(rt_fail) void rt_fail(P msg, i32 line) {
 #ifdef __wasm__
   rt_flush(); host_trap(T_FAIL, line, (i64)(u32)msg, TLEN(msg)); __builtin_trap();
+#elif defined(RELVA_LIB)
+  rt_trap_(T_FAIL, line, (i64)(intptr_t)(msg ? msg + 8 : ""), TLEN(msg));
 #else
-  rt_flush(); fflush(stdout); fprintf(stderr, "stopped at %s: %.*s\n", rt_at(line), TLEN(msg), msg ? msg + 8 : ""); fflush(stderr); _exit(101);
+  rt_kid_end(); rt_flush(); fflush(stdout); fprintf(stderr, "stopped at %s: %.*s\n", rt_at(line), TLEN(msg), msg ? msg + 8 : ""); fflush(stderr); _exit(101);
 #endif
 }
 
@@ -477,6 +528,9 @@ RT(rt_args) P rt_args(void) { // each one ends with a zero byte
   for (i32 i = 0; i < n; i++) if (!b[i]) { l = rt_ptrs_push(l, rt_text_of(b + a, i - a)); a = i + 1; } rt_free(b, n); return l;
 }
 #else
+#ifdef RELVA_LIB
+static const int rt_argc; static char **const rt_argv; // the words after a command belong to the program around it
+#endif
 static __attribute__((unused)) P rt_args(void) { P l = 0; for (int i = 1; i < rt_argc; i++) l = rt_ptrs_push(l, rt_text_of(rt_argv[i], (i64)strlen(rt_argv[i]))); return l; }
 static int rt_path(P t, char *o) { i32 n = TLEN(t); if (!n || n > 4000 || memchr(t + 8, 0, (size_t)n)) return 0; memcpy(o, t + 8, (size_t)n); o[n] = 0; return 1; }
 static __attribute__((unused)) P rt_file_read(P path) {
@@ -514,7 +568,7 @@ RT(rt_compact) void rt_compact(P b, i32 w, P holes, i32 nd, i32 n) { // slide th
   u32 *h = (u32 *)holes; i64 to = h[0];
   if (w <= 8 && (w & (w - 1)) == 0 && nd > n / 24) { // many small runs: move item by item
 #define RUNS(T) { T *a = (T *)b; for (i32 k = 0; k < nd; k++) { i64 z = k + 1 < nd ? h[k + 1] : n; for (i64 i = (i64)h[k] + 1; i < z; i++) a[to++] = a[i]; } return; }
-    if (w == 8) RUNS(u64) if (w == 4) RUNS(u32) if (w == 2) RUNS(uint16_t) RUNS(u8)
+    if (w == 8) RUNS(u64_) if (w == 4) RUNS(u32_) if (w == 2) RUNS(u16_) RUNS(u8)
   }
   for (i32 k = 0; k < nd; k++) { i64 a = (i64)h[k] + 1, z = k + 1 < nd ? h[k + 1] : n; if (z > a) { memmove(b + to * w, b + a * w, (size_t)((z - a) * w)); to += z - a; } }
 }

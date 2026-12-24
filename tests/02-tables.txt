@@ -267,7 +267,10 @@ table Node { v: int, next: Node?, prev: Node? }
 table List { head: Node?, tail: Node? }
 fn push(l: List, v: int) -> Node { let n = new Node(v, prev: l.tail); if let t = l.tail { t.next = n } else { l.head = n }; l.tail = n; return n }
 fn unlink(l: List, n: Node) { if let p = n.prev { p.next = n.next } else { l.head = n.next }; if let q = n.next { q.prev = n.prev } else { l.tail = n.prev }; delete n }
-//! `push` is built in
+let l = new List()
+push(l, 1)
+l.push(2)
+//! after a dot, `push` is the built-in one. Yours is called like this: `push(...)`
 === doubly linked list works
 table Node { v: int, next: Node?, prev: Node? }
 table List { head: Node?, tail: Node? }
@@ -348,6 +351,65 @@ print(a.cents, b.cents, [x.name for x in Acct], a.log, b.log, [k.name for k in a
 //> undone 500 70 80 3 ["-30"] 2 true 1 ["start", "t30"]
 //> ok 20 4 2 true
 //> 50 100 ["ann", "bob", "temp30", "temp20"] ["-30", "-20"] ["+30", "+20"] ["temp30", "temp20", "bob"] true 20 2
+=== number keys in a row, with gaps, and in no order
+table A { id: int key, n: int }
+fn at(ids: [int]) -> [int] = [if let a = A[i] { a.n } else { -1 } for i in ids]
+print(at([0, 1]))
+for i in 0..6 { new A(i + 5, i * 10) }
+print(at([4, 5, 7, 10, 11, 0, -5]))
+// rows that a `reject` took back leave nothing to find
+print(attempt { new A(11, 60); new A(12, 70); reject at([10, 11, 12, 13]) }, at([10, 11, 12]))
+attempt { new A(-3, 1); new A(12, 2); reject }
+print(at([-3, 11, 12]))
+// a deleted row can be found until the commit, and the rows behind it move up
+delete A[7]!
+print(at([5, 6, 7, 8, 9, 10]))
+commit
+print(at([5, 6, 7, 8, 9, 10]))
+delete A[5]!
+commit
+print(at([5, 6, 8, 9, 10]), len(A))
+new A(7, 77)
+new A(5, 55)
+new A(11, 99)
+print(at([5, 6, 7, 8, 9, 10, 11, 12]))
+clear A
+commit
+print(at([5, 6, 7]))
+// the way from one end of the numbers to the other doesn't fit into a number
+let low = -9_223_372_036_854_775_807 - 1
+new A(9_223_372_036_854_775_807, 1)
+new A(low, 2)
+new A(low + 1, 3)
+print(at([9_223_372_036_854_775_807, low, low + 1, 0, 1, -1]))
+//> [-1, -1]
+//> [-1, 0, 20, 50, -1, -1, -1]
+//> [50, 60, 70, -1] [50, -1, -1]
+//> [-1, -1, -1]
+//> [0, 10, 20, 30, 40, 50]
+//> [0, 10, -1, 30, 40, 50]
+//> [-1, 10, 30, 40, 50] 4
+//> [55, 10, 77, 30, 40, 50, 99, -1]
+//> [-1, -1, -1]
+//> [1, 2, 3, -1, -1, -1]
+=== keys of small numbers, of kinds, and of numbers in a struct
+struct Id { n: int }
+enum Suit { Clubs, Hearts, Spades }
+table Small { id: byte key, n: int }
+table Mid { id: i32 key, n: int }
+table Of { suit: Suit key, n: int }
+table In { id: Id key, n: int }
+for i in 0..56 { new Small(byte(i + 200), i); new Mid(i32(i * 2 - 50), i); new In(Id(i + 3), i) }
+new Of(Hearts, 1)
+new Of(Clubs, 0)
+print(Small[byte(200)]!.n, Small[byte(255)]!.n, Small[byte(0)] == none, Small[byte(199)] == none)
+print(Mid[i32(-50)]!.n, Mid[i32(-48)]!.n, Mid[i32(60)]!.n, Mid[i32(-49)] == none, Mid[i32(2147483647)] == none)
+print(Of[Hearts]!.n, Of[Clubs]!.n, Of[Spades] == none)
+print(In[Id(3)]!.n, In[Id(58)]!.n, In[Id(2)] == none, In[Id(59)] == none)
+//> 0 55 true true
+//> 0 1 55 true true
+//> 1 0 true
+//> 0 55 true true
 === game of life on a keyed table
 struct At { x: int, y: int }
 table Cell { at: At key, near: int = 0, on: bool = false }
@@ -360,3 +422,148 @@ for gen in 0..8 {
 }
 print([c.at for c in Cell order by c.at.y, c.at.x])
 //> [At(x: 3, y: 2), At(x: 4, y: 3), At(x: 2, y: 4), At(x: 3, y: 4), At(x: 4, y: 4)]
+=== the first row of a table and of a list of back-links
+table Game { turn: int = 0, name: text }
+table Dir { name: text, files: back File.dir }
+table File { name: text, dir: Dir? }
+fn next() { let g = first(Game)!; g.turn += 1 }
+print(first(Game) == none, Game.first()?.turn ?? -1)
+new Game(name: "chess"); new Game(5, "go")
+next(); next()
+print(first(Game)!.turn, first(Game)?.name ?? "none", Game.first())
+let a = new Dir("a"); let b = new Dir("b")
+new File("x", b); new File("y", a); new File("z", a)
+print(first(a.files)?.name ?? "none", b.files.first()?.name ?? "none", first(new Dir("c").files) == none)
+delete first(Game)!
+print(doomed(first(Game)!))
+commit
+print(first(Game)?.name ?? "none", first(a!.files)!.name)
+if let g = first(Game) { delete g }
+commit
+print(first(Game) == none, len(Game))
+//> true -1
+//> 2 chess Game#0
+//> y x true
+//> true
+//> go y
+//> true 0
+=== doomed takes a link that can be empty
+struct Tie { to: Bead? }
+table Bead { n: int, ahead: Bead?, tie: Tie = Tie(none) }
+table Pin { id: int key, bead: Bead? }
+fn cut(b: Bead?) -> bool = doomed(b)
+var last: Bead? = none
+for n in 0..6 { last = new Bead(n, last) }
+for b in Bead where b.n > 0 { b.tie = Tie(b.ahead) }
+new Pin(1, last)
+delete b for b in Bead where b.n % 3 == 1
+print([b.n for b in Bead where doomed(b.ahead)], count(b for b in Bead where doomed(b.tie.to) and not doomed(b)))
+print(doomed(last), cut(none), doomed(Pin[1]?.bead), doomed(Pin[2]?.bead), doomed(Pin[1]), doomed(first(b for b in Bead where b.n == 1)))
+attempt { delete last!; assert(doomed(last) and doomed(Pin[1]?.bead)); reject }
+print(doomed(last))
+commit
+print([b.n for b in Bead], [b.n for b in Bead where doomed(b.ahead)], doomed(Pin[1]?.bead))
+//> [2, 5] 2
+//> false false false false false true
+//> false
+//> [0, 2, 3, 5] [] false
+
+=== break in a loop inside a par for
+table P { x: int, n: int = 0, qs: back Q.of }
+table Q { x: int, of: P }
+for i in 0..20000 { let p = new P(i); for k in 0..i % 5 { new Q(k, p) } }
+par for p in P { for i in 0..10 { if i > p.x % 7 { break }; p.n += 1 } }
+print(sum(p.n for p in P))
+par for p in P { for q in Q { if q.x > p.x % 3 { break }; p.n += q.x + 1 } }
+print(sum(p.n for p in P))
+par for p in P { for q in p.qs { if q.x == 2 { break }; p.n += 100 } }
+print(sum(p.n for p in P))
+var steps = 0
+par for p in P { var k = p.x; while true { if k % 2 == 1 or k == 0 { break }; k = k / 2; for i in 0..9 { if i == 2 { break }; steps += 1 } } }
+print(steps)
+//> 79997
+//> 246656
+//> 3046656
+//> 39980
+
+=== a par for adds floats the same way on any number of processors
+table P { x: float, y: f32 = 0, gone: bool = false }
+for i in 0..100000 { new P(1.0 / float(i + 1), f32(i % 7) * 0.1) }
+fn add_up() -> float { var a = 0.5; par for p in P { a += p.x }; return a }
+print(add_up())
+var a = 100.0; var b: f32 = 1; var n = 0
+par for p in P where p.x < 0.9 { if p.y > 0.55 { continue }; a += p.x; b += p.y; a += 0.25 * p.x; n += 1 }
+print(a, b)
+par for p in P { if p.y > 0.55 { delete p }; a += p.x }
+print(a, count(p for p in P where doomed(p)))
+commit
+print(len(P))
+table Q { x: float }
+var none_at_all = 0.0
+par for q in Q { none_at_all += q.x }
+for i in 0..4096 { new Q(0.1) }
+var full = 0.0
+par for q in Q { full += q.x }
+new Q(0.1)
+par for q in Q { full += q.x }
+print(none_at_all, full)
+attempt { par for q in Q { full += q.x; q.x = 0.0 }; assert(full == 1229.000000000074 and sum(q.x for q in Q) == 0.0); reject }
+print(full, sum(q.x for q in Q))
+//> 12.590146129863395
+//> 112.05121552288144 21429.498
+//> 124.14136165274482 14285
+//> 85715
+//> 0.0 819.3000000000493
+//> 819.3000000000493 409.7000000000037
+=== finding rows by number, compared with a search, after deletions, trials and fresh starts
+table Unit { id: int key, n: int }
+table Small { id: i32 key, n: int }
+table Edge { id: int key }
+let top = 9_223_372_036_854_775_807
+fn slow(k: int) -> int { for u in Unit { if u.id == k { return u.n } }; return -1 }
+fn quick(k: int) -> int = if let u = Unit[k] { u.n } else { -1 }
+fn slow32(k: i32) -> int { for u in Small { if u.id == k { return u.n } }; return -1 }
+fn quick32(k: i32) -> int = if let u = Small[k] { u.n } else { -1 }
+fn wrong(from: int, to: int) -> int { var w = 0; for k in from..to { if quick(k) != slow(k) { w += 1 }; if quick32(i32(k)) != slow32(i32(k)) { w += 1 } }; return w }
+fn fill(first: int, m: int) { for i in first..first + m { new Unit(i, i * 3); new Small(i32(i), i * 5) } }
+fn cut(from: int, to: int, by: int) { delete u for u in Unit where u.id >= from and u.id < to and (u.id - from) % by == 0; delete s for s in Small where int(s.id) >= from and int(s.id) < to and (int(s.id) - from) % by == 0; commit }
+fill(-20, 300)
+print(wrong(-30, 300))
+cut(-19, -18, 1)                       // the second row: everything behind it moves by one
+print(len(Unit), wrong(-30, 300))
+cut(100, 160, 1); cut(200, 260, 7)     // a hole in the middle, and scattered ones
+print(len(Unit), wrong(-30, 300))
+fill(1000, 200)                        // numbers that go on somewhere else
+print(len(Unit), wrong(-30, 300), wrong(990, 1210))
+print(attempt { fill(5000, 900); reject [len(Unit), wrong(4990, 5100), wrong(-30, 100)] })
+print(len(Unit), wrong(4990, 5010), wrong(-30, 300))
+cut(-1000, 100_000, 1)                 // nothing left, and a new start
+print(len(Unit), wrong(-5, 5))
+print(attempt { fill(70, 80); reject wrong(60, 160) })
+fill(7, 60)
+print(len(Unit), wrong(0, 80), wrong(60, 160))
+cut(7, 60, 2)
+print(len(Unit), wrong(0, 80))
+// the ends of the number line, where key minus row wraps around
+for k in [-top - 1, -top, top, top - 1, 0, 1] { new Edge(k) }
+print([Edge[k] != none for k in [-top - 1, -top, -top + 1, top - 2, top - 1, top, -1, 0, 1, 2]])
+delete Edge[-top]!
+commit
+print([Edge[k] != none for k in [-top - 1, -top, -top + 1, top - 2, top - 1, top, -1, 0, 1, 2]])
+for i in 0..200 { new Edge(top - 1000 - i * i) }
+delete e for e in Edge where e.id % 5 == 0
+commit
+print(count(e for e in Edge where Edge[e.id] != e), Edge[top - 1000 - 7], Edge[-top - 1] != none)
+//> 0
+//> 299 0
+//> 230 0
+//> 430 0 0
+//> [1330, 0, 0]
+//> 430 0 0
+//> 0 0
+//> 0
+//> 60 0 0
+//> 33 0
+//> [true, true, false, false, true, true, false, true, true, false]
+//> [true, false, false, false, true, true, false, true, true, false]
+//> 0 none true

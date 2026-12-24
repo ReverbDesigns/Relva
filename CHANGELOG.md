@@ -1,8 +1,80 @@
 # What changed
 
-## 0.3
+Versions count in hundredths now, because 0.6 sounded closer to finished than it is. What was called 0.1 to 0.6 is 0.01 to 0.06 here. Older commits and branches keep the old names. npm allows no zero in front of a number, so there 0.06 is written 0.0.6.
 
-**Please update if you have 0.1 or 0.2.** Their compiler had three bugs that break the promises this language makes. None of them shows an error. The rules were right, but the compiler didn't always follow them.
+## After 0.07
+
+* **The language is called Relva now.** Up to 0.07 it was called Verdigris. The command `vg` is now `relva`, and files ended in `.vg` where they end in `.rv` now. Nothing else about the language is different.
+* **Making a program can't destroy its source.** `relva build game.txt` wrote the finished program over `game.txt`, because it only knew to take away its own ending. It refuses such a name now.
+
+## 0.07
+
+* **A `par for` can ask what if.** `par for t in Team { t.bid = quote(t, 8) }` was refused, because `quote` changes the data and takes it back. Now every worker of a native program has a world of its own for that. On four cores, 240,000 questions about 4,000 teams took a third of the time, with the same answer. The loop may also build text and lists now.
+* **What if comes first.** The README and the playground now open with it, and there is a new example, [`examples/whatif.rv`](examples/whatif.rv).
+* **The compiler knows what a function only tries.** A question such as `quote`, which really books a job and takes it back, can be a `pure fn` now. `relva effects` lists what it tries on a line of its own. Before, both spoke as if the job stayed.
+
+## 0.06
+
+* **C and C++ can call a program.** `relva build game.rv --lib` writes a library and a header for everything marked `pub`. A row in C is a pointer that is never followed: every `commit` keeps it right, or it says that the row is gone, however old it is. A mistake or a stop comes back as a message and never ends the program around it, unless you leave it unheard. [The guide](docs/guide.md#from-c-and-c) shows how. Linux only so far, and the calls may still change.
+* **A loop up to the largest number runs.** `for i in top - 2..=top`, where `top` is the largest `int`, ran no round at all and said nothing. The end plus one had wrapped around to the smallest number.
+* **One early deletion no longer makes `T[5]` slower.** Every row behind the gap moves by one, and 0.05 then looked in the wrong place first, each time. Finding rows took about 10% longer than in 0.04. Now it takes about a third of that. With many scattered gaps, the index is asked straight away.
+* **An `attempt` in a `par for` is refused with the true reason.** It said that the loop builds text or lists.
+* **A constant in capitals gets better advice.** For `MAX_SPEED`, the compiler suggested `mAX_SPEED`. Now it suggests `max_speed`.
+* **A new example, [`examples/rota`](examples/rota):** the weekly rota of an invented bakery, as a web page. It shows what a change would cost, and which rule it would break, before anything changes.
+
+## 0.05
+
+**Please update.** Two bugs in earlier versions broke the promise that a `reject` takes everything back, without any error:
+
+* **A list could stay changed** (0.03 and 0.04). If a block added to a list and also emptied it inside the value of `[value; n]`, the list stayed empty afterwards.
+* **A file could be written inside an `attempt`** (0.02 to 0.04), if that happened inside a text, as in `print("{...}")`. The compiler didn't look there. It refuses that now.
+
+What is new:
+
+* **An `attempt` can answer a question.** `let lost = attempt { delay(f, 80); reject minutes_lost(f) }` changes the real data, works the answer out, and takes everything back. Only the answer comes out: a number, a text, a list, or anything else you can keep in a variable. Before, not even a yes or no came out without two blocks inside each other. [The guide](docs/guide.md#what-if) has the rules.
+* **An `attempt` can stand in an arm of a `match`** without braces around it.
+* **Calls from JavaScript with plain values cost much less.** An empty call took about 90 ns and takes about 15 now, and a short question is answered about three times as fast. Build your module again to get this.
+* **`T[5]` no longer needs the index when the numbers go up by one** from row to row. With a million rows, that takes about 20 ns in a native program. Before, it took 50 to 180.
+* **An `attempt` costs less.** Taking back a step of a whole table costs about half as much extra in WebAssembly, and a small change about a tenth less.
+* **Install it with one line:** `npm install --save-dev github:ReverbDesigns/verdigris-lang`. It brings 0.6 MB, no longer 5.2.
+* **A benchmark that anyone can repeat:** [`bench/whatif`](bench/whatif) asks 50,000 times what would happen if, in Relva and in three kinds of JavaScript.
+
+One correction: the README and the page said that no other language repairs every link, makes you look again afterwards, or undoes a whole block. Loglan '82 and NetLogo, Lyric, and Verse do. The closest relative is Lyric, not Rune.
+
+## 0.04
+
+**Please update if you have an older version and use `par for`.** The compiler accepted three kinds of parallel loops that it should have refused, in 0.01, 0.02 and 0.03. As native programs they gave wrong answers without any error:
+
+* **A loop that hands a shared variable to a function**, as in `par for p in P { add(mut total, p.x) }`. What the function added was lost.
+* **A loop whose `where` reads the sum it is adding to**, as in `par for p in P where total < 1000 { total += p.x }`. The answer depended on the number of processors.
+* **A loop that deletes rows and also asks whether other rows are `doomed`.** That was a matter of luck.
+
+They are refused now, with a message that says why.
+
+What is new:
+
+* **JavaScript can call a program.** `relva build game.rv --js` makes a module for web pages and Node, with a description for TypeScript. A row that JavaScript holds stays right after every `commit`, or says that it is gone. [The guide](docs/guide.md#from-javascript) shows how, and `examples/drones` is a page to start from.
+* **An `attempt` takes back what it printed.** The text now waits until the block has succeeded. Before, it stayed on the screen even after a `reject`, although the documents promised all or nothing. If your program prints inside an `attempt` to say why it was rejected, move that to the `else` block.
+* **An `attempt` can't read the input, and draws only when it looks ahead.** `input()` can't be taken back, so it is refused, as writing files already was. Drawing is refused too, except in a block that always ends in `reject`.
+* **The same digits everywhere.** A program prints the same numbers as a native program, in a browser and in Node, on any number of processors. `sin`, `cos`, `tan`, `exp`, `ln`, `pow` and `atan2` are our own now, and `a * b + c` is rounded twice on every computer. Some results differ from 0.03 in the last digit. It has a price: programs that calculate a lot with floats can be up to a sixth slower, and a good C library is a little more precise in the last digit.
+* **`seed()` without a number** gives the place where the random numbers are, and `seed(here)` goes back to it.
+* **Your own functions may be called `join`, `find`, `swap`, `clear`** or like any other built-in function that is written after a dot. `join("Ada")` is yours, and `names.join(", ")` is still the built-in one.
+* **Smaller additions:** `first` works on tables and back links, `doomed` takes a link that may be empty, a `match` can stand on one line, `sin` and its relatives take an `f32`, and a loop inside a `par for` may use `break`.
+
+What is better:
+
+* **All mistakes in a function are shown**, not only the first. Many messages say more clearly what to write instead, also for words from other languages.
+* **Busy loops outside functions are two to four times faster as WebAssembly**, so in the playground too.
+* **`relva run --wasm` has room for hundreds of thousands of calls inside each other**, as native programs do.
+* **More tests:** random parallel loops on 1 to 4 threads, random programs called from JavaScript, random code whose loops the compiler moves, and hundreds of thousands of values of `sin` and the others, compared bit for bit.
+
+One correction: earlier versions of the README said that Relva was faster than ordinary safe Rust in four of the seven speed tests. Measured again with more runs, it is three, with two level and two slower.
+
+Most of this comes from [field notes](FIELD-NOTES.md): what went wrong while real programs were written with 0.03.
+
+## 0.03
+
+**Please update if you have 0.01 or 0.02.** Their compiler had three bugs that break the promises this language makes. None of them shows an error. The rules were right, but the compiler didn't always follow them.
 
 * **Values could change in rows you kept.** When a table had exactly two one-byte fields that the compiler stored side by side, a `commit` could mix up their values between rows. One-byte fields are `bool`, `byte` and enums without values. A bill marked "late" could turn into one marked "paid".
 * **A program could read memory that was already freed**, and print whatever was in it. It happened when one statement read a list, a text or a struct and also changed the same one, as in `f(a.xs, mut a.xs)`, `a.o![g(a)]` where `g` empties `a.o`, or `for x in o! { o = none }`.
@@ -12,15 +84,15 @@ What is better:
 
 * **Deleting a long chain of rows that need each other is fast in any order.** It used to take one pass over the tables per link of the chain. Deleting 40,000 rows in the worst order took about two seconds, and now takes a few milliseconds.
 * **An `attempt` costs what it changes.** It used to copy every column it might change, and a `reject` rebuilt the whole key index of a table that had gained rows. 10,000 payments between a million accounts took 13 seconds, and now take about five milliseconds. The price is that an `attempt` that changes a whole table takes up to half as long again.
-* **`vg effects` shows what a deletion takes along**: tables that lose rows too under `with it`, and links that become empty under `empties`.
+* **`relva effects` shows what a deletion takes along**: tables that lose rows too under `with it`, and links that become empty under `empties`.
 * **A function that returns nothing can call itself.** That used to be refused.
 * **Corrections to the documents:** what a `commit` and an `attempt` cost, how many rows fit in a table (two billion, not four), and the number of lines the random programs printed, which counted lines of source.
-* **More tests.** There are now four kinds of random programs instead of one: links, `attempt`, values that are read and changed in the same statement, and loops over list positions. They catch the bugs above in version 0.2. Each program also runs on a second version of the runtime that overwrites freed memory and never uses it again, so that reading something too late shows. A new test puts limits on what things may cost.
+* **More tests.** There are now four kinds of random programs instead of one: links, `attempt`, values that are read and changed in the same statement, and loops over list positions. They catch the bugs above in version 0.02. Each program also runs on a second version of the runtime that overwrites freed memory and never uses it again, so that reading something too late shows. A new test puts limits on what things may cost.
 
-## 0.2
+## 0.02
 
 Programs in several files with `use` and `pub`, and `read_file`, `write_file`, `append_file` and `args`.
 
-## 0.1
+## 0.01
 
 The first version.

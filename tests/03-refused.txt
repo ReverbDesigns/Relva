@@ -113,10 +113,52 @@ table P { x: int }
 var hist = [0; 10]
 par for p in P { hist[p.x] += 1 }
 //! workers can't share `hist`
-=== race: copying text
+=== race: giving back text
 table P { name: text, n: int }
-par for p in P { let s = p.name; p.n = len(s) }
-//! it builds text or lists
+par for p in P { p.name = p.name + "!" }
+//! it changes text or lists in `P.name`
+//! a worker can hand back numbers, bools and links
+=== race: collecting into a list
+table P { name: text }
+var all: [text] = []
+par for p in P { all.push(p.name) }
+//! workers can't share `all`
+//! keep the answer in a field of the row, and collect it after the loop
+=== race: a trial that may succeed changes other rows
+table P { x: int, other: P? }
+par for p in P { attempt { if let q = p.other { q.x += 1; if q.x > 5 { reject } } } }
+//! it changes `P.x` on rows other than `p`
+=== race: a trial reads what the loop writes on other rows
+table P { x: int, next: P? }
+fn ahead(p: P) -> int = attempt { if let q = p.next { q.next = none; reject q.x }; reject 0 }
+par for p in P { p.x = ahead(p) }
+//! it changes `P.x` while also reading it from other rows
+//! write to a second field, then copy it over in another loop
+=== race: adding rows next to a trial
+table P { x: int }
+table Log { n: int }
+fn note(p: P) { new Log(attempt { p.x += 1; reject p.x }) }
+par for p in P { note(p) }
+//! it adds rows to `Log`
+=== race: deleting next to a trial
+table P { x: int }
+par for p in P { let n = attempt { p.x += 1; reject p.x }; if n > 3 { delete p } }
+//! it deletes rows, and it also tries things in an `attempt`
+//! ask in one loop and note the answer in a field, then delete in another loop
+=== race: random numbers in a trial
+table P { x: int }
+par for p in P { p.x = attempt { p.x += rand_int(5); reject p.x } }
+//! it uses the shared random-number generator
+=== race: a shared variable in a trial
+table P { x: int }
+var seen = 0
+par for p in P { p.x = attempt { seen += 1; reject seen } }
+//! workers can't read `seen` while they are adding to it
+=== race: a trial that calls a function that draws
+table P { x: int, y: int = 0 }
+fn mark(p: P) { p.x += 1; draw_dot(1.0, 1.0, 0) }
+par for p in P { p.y = attempt { mark(p); reject p.x } }
+//! it prints or draws
 === race: printing
 table P { x: int }
 par for p in P { print(p.x) }
@@ -135,7 +177,7 @@ for b in a.bs { b.a = none }
 === no references
 fn f(x: int) { }
 f(&3)
-//! there are no references in Verdigris
+//! there are no references in Relva
 === no uninitialized variables
 let x: int
 //! needs a starting value
@@ -216,3 +258,281 @@ par for p in P { break }
 === float key
 table T { k: float key }
 //! can't be a key
+=== a back field whose other end has an unknown type
+table Team { players: back Player.team }
+table Player { team: Taem }
+//! there is no type called `Taem`
+//! did you mean `Team`?
+=== advice about numbers names the type that fits
+table T { x: f32, n: i32 }
+fn a(t: T, by: float) { t.x += by }
+fn b(t: T, by: int) { t.n += by }
+fn c(t: T) { t.n *= rand() }
+fn d(t: T, by: int) { t.x = t.x * by }
+fn e(n: int) -> float = n * rand()
+var n = 3
+n *= 0.5
+//! between `f32` and `float`
+//! write `f32(...)`
+//! write `i32(...)`
+//! write `t.n = i32(float(t.n) * ...)`
+//! write `float(...)`
+//! write `n = int(float(n) * ...)`
+=== a plain number is not to blame for a missing conversion
+table T { x: f32 }
+fn a(t: T) { t.x = rand() * 0.5 }
+fn b(t: T) { t.x = max(rand(), 0.01) }
+//! expected `f32`, found `float`
+//!  2 | fn a(t: T) { t.x = rand() * 0.5 }
+//!  3 | fn b(t: T) { t.x = max(rand(), 0.01) }
+//! convert it: `f32(...)`
+=== a struct or max with the wrong kind of number gets advice too
+struct Fine { x: float, y: float }
+struct Small { x: f32, y: f32 }
+struct Whole { x: int, y: int }
+fn a(v: Fine, n: int) -> Fine = v * n
+fn b(v: Small) -> Small = rand() * v
+fn c(v: Whole) -> Whole = v * rand()
+fn d(x: f32, n: int) -> f32 = max(x, n)
+//! between `Fine` and `int`
+//! write `float(...)`
+//! between `float` and `Small`
+//! write `f32(...)`
+//! write `int(...)`
+//! `max` needs two numbers of the same type, not `f32` and `int`
+=== after a dot, a name means the built-in function
+table P { n: int }
+fn join(p: P, n: int) -> int = p.n + n
+let p = new P(1)
+print(join(p, 1))
+print(p.join(2))
+//! after a dot, `join` is the built-in one. Yours is called like this: `join(...)`
+=== the names of functions that aren't written after a dot stay reserved
+fn print(n: int) { }
+//! `print` is built in
+=== a par for can't ask about the marks it is making
+table Bead { n: int, ahead: Bead?, gone: bool = false }
+fn loose(b: Bead) -> bool = if let a = b.ahead { doomed(a) } else { false }
+fn one() { par for b in Bead { if let a = b.ahead { if doomed(a) { delete b } } } }
+fn two() { par for b in Bead { if loose(b) { delete b } } }
+fn three() { par for b in Bead { if count(x for x in Bead where doomed(x)) < b.n { delete b } } }
+fn fine() { par for b in Bead { b.gone = loose(b) }; par for b in Bead { if b.gone and not doomed(b) { delete b } } }
+one(); two(); three(); fine()
+//! line 3:56
+//! line 4:35
+//! line 5:65
+//! this loop can't run in parallel: it deletes rows of `Bead` while also asking whether other rows are doomed
+//! ask in one loop, and delete in another
+=== a par for can't hand a shared variable to a function that changes it
+struct V { x: int, y: int }
+table P { x: int, at: V }
+fn add(mut t: int, x: int) { t += x }
+fn one() -> int { var total = 0; par for p in P { add(mut total, p.x) }; return total }
+fn two() -> int { var v = V(0, 0); par for p in P { for i in 0..2 { add(mut v.y, p.x) } }; return v.y }
+fn fine() { par for p in P { add(mut p.x, 1); add(mut p.at.y, 2); var own = 0; add(mut own, 3); p.x += own } }
+print(one(), two()); fine()
+//! line 4:59
+//! workers can't share `total`
+//! line 5:79
+//! workers can't share `v`
+=== the where of a par for can't read the sum the loop is adding to
+table P { x: int, y: int = 0 }
+table Q { x: int }
+fn one() -> int { var top = 0; par for p in P where p.x > top * 2 { top += 1 }; return top }
+fn fine() -> int { let low = 3; var n = 0; par for p in P where p.x > low and count(q for q in Q where q.x < p.x) > 2 { n += 1 }; return n }
+print(one(), fine())
+//! line 3:32
+//! workers can't read `top` while they are adding to it
+=== argmin says how it wants to be asked
+table Scrap { size: int }
+fn a() -> Scrap? = argmin(s for s in Scrap)
+fn b(names: [text]) -> text? = argmax(n for n in names)
+//! `argmin` needs a number to compare
+//! put it in front, as in `argmin(s.size for s in ...)`: the answer is still the `s`
+//! as in `argmax(n.size for n in ...)`
+=== argmin with by behind it
+table Scrap { size: int }
+print(argmin(s for s in Scrap by s.size))
+//! line 2:31
+//! `by` needs `order` in front of it
+//! as in `argmin(s.size for s in ...)`
+=== habits: &&
+let a = true; let b = false
+if a && b { print(1) }
+//! line 2:6
+//! there is no `&&` in Relva
+//! use `and`
+=== habits: ||
+let a = true; let b = false
+if a || b { print(1) }
+//! use `or`
+=== habits: elif
+let x = 1
+if x > 2 { print(1) } elif x > 1 { print(2) }
+//! there is no `elif` in Relva
+//! use `else if`
+=== habits: elif on a line of its own
+let x = 1
+if x > 2 { print(1) }
+elif x > 1 { print(2) }
+//! line 3:1
+//! use `else if`
+=== habits: ++
+var n = 1
+n++
+print(n)
+//! there is no `++` in Relva
+//! write `n += 1`
+=== habits: --
+var n = 1
+n--
+print(n)
+//! there is no `--` in Relva
+//! write `n -= 1`
+=== habits: /*
+/* a note */
+print(1)
+//! there is no `/*` in Relva
+//! a comment starts with `//`
+=== habits: null
+let x: int? = null
+print(x)
+//! there is nothing called `null` here
+//! use `none`
+=== maths functions still refuse a mixture and a whole number
+table B { a: f32, w: float, n: int }
+fn a(b: B) -> float = atan2(b.a, b.w)
+fn b(b: B) -> float = pow(b.w, b.n)
+fn c(b: B) -> float = sin(b.n)
+fn d(b: B) -> float = sin(b.a)
+//! line 2:31
+//! line 3:34
+//! `sin` needs a `float`, but this is `int`
+//! line 5:23
+//! expected `float`, found `f32`
+=== every mistake is shown, and no echo of one
+table Bead { n: int, x: f32, ahead: Bead? }
+
+fn size(b: Bead) -> int { let k = b.m; return k + 1 }
+fn guess(b: Bead) = b.q
+fn twice(a) { let c = a + "x"; return c }
+
+let a = new Bead(1, "x")
+let b = new Bead(2, 0.5)
+b.x = rand()
+print(a.n, a.ahead)
+let c = size(b) + "one"
+print(c, c + 1)
+let d = guess(b)
+print(d)
+for k in Beed { print(k) }
+for k in Beed { print(k) }
+if b.n > 0.5 { print(nothing) } else { print(nobody); b.n = "two" }
+var e = 5
+e = e + 0.5
+e += 1
+commit
+print(b.n)
+print(twice(3), twice(4))
+//! `Bead` has no field `m`
+//! `Bead` has no field `q`
+//! line 7:21
+//! line 9:7
+//! line 11:17
+//! there is nothing called `Beed`
+//! I can't compare `int` with `float`
+//! line 19:7
+//! `b` may have been deleted by a `commit`
+//! I can't use `+` between `int` and `text` (while using `twice` with `int`)
+//0 line 10
+//0 line 12
+//0 line 14
+//0 line 16
+//0 line 20
+=== a text that goes on over the next lines
+const strip = "
+o...o...
+..o...o.
+"
+print(strip)
+//! line 1:15
+//! this text is missing its closing quote
+//! end it on the same line, and write `\n` where a new line should start
+=== a file written inside a text inside an attempt
+var n = 0
+print("{if n == 0 { attempt { n = 1; if not append_file("log.txt", "x") { fail("no") }; reject }; 1 } else { 2 }}")
+//! `append_file` can't run inside `attempt`
+=== a value reached twice inside a text
+table T { n: int }
+fn f(mut n: int) -> int { first(T)!.n = 7; n += 1; return n }
+let t = new T(1)
+print("{f(mut t.n)}")
+//! `f` also uses `T.n` directly
+=== an attempt that owes an answer
+table T { n: int }
+let t = new T(1)
+let a = attempt { t.n = 2 }
+let b = attempt { if t.n == 1 { reject 2 } }
+let c = attempt { if t.n == 1 { reject }; reject 2 }
+let d = attempt { reject fail("x") }
+let e = attempt { reject 5 } else { fail("x") }
+//! line 3:9
+//! this `attempt` has to give an answer, but no `reject` in it carries one
+//! line 4:9
+//! this `attempt` can reach its end without giving an answer
+//! line 5:33
+//! this `reject` needs a value, because its `attempt` has to give an answer
+//! this `attempt` never gets as far as an answer
+//! an `attempt` that gives an answer always ends in `reject`, so it needs no `else`
+=== an answer that nobody asks for
+var n = 1
+attempt { n = 2; reject n }
+fn f(k: int) { attempt { if k == 1 { reject 5 } } else { print(k) } }
+//! line 2:18
+//! nobody asks this `attempt` for an answer
+//! keep it, as in `let answer = attempt { ... }`
+//! line 3:38
+=== answers of two types
+let a = attempt { if clock() > 5.0 { reject "a" }; reject 2 }
+//! expected `text`, found `int`
+=== leaving an attempt that owes an answer
+fn f() -> int = attempt { return 5 }
+for i in 0..3 { let x = attempt { if i == 1 { break }; reject 1 } }
+//! `return` can't leave an `attempt` block
+//! `break` can't leave an `attempt` block
+//! its answer goes after `reject`, as in `reject 0`
+//0 finish the block first
+=== an answer that would be gone
+table T { n: int key, up: T? = none }
+struct Two { a: int, xs: [T] }
+fn add(n: int) -> T = new T(n)
+let a = attempt { let t = new T(1); reject t }
+let b = attempt { reject add(2) }
+let c = attempt { add(3); reject Two(1, [t for t in T]) }
+let d = attempt { add(4); reject first(T) }
+let e = attempt { add(5); reject first(t.n for t in T) }
+//! the answer could be a row of `T` that this `attempt` adds, and that row is gone when it ends
+//! line 4:9
+//! line 5:9
+//! line 6:9
+//! line 7:9
+//! answer with something from the row instead, such as its key
+//0 line 8
+=== what an answer may not do on the way
+let a = attempt { if append_file("a", "b") { reject 1 }; reject 2 }
+let b = attempt { let x = input(); reject x }
+//! `append_file` can't run inside `attempt`
+//! `input` can't run inside `attempt`
+=== a commit on the way to an answer
+let c = attempt { commit; reject 1 }
+//! `commit` can't run inside `attempt`
+=== mistakes on the way to an answer
+let a = attempt { zork(1); reject 5 }
+let b = attempt { reject zork2 }
+let c = attempt { print(1); reject print(2) }
+print(a + 1, b, c)
+//! no function called `zork`
+//! nothing called `zork2`
+//! this has no value to give as an answer
+//0 has to give an answer
+//0 nothing called `a`

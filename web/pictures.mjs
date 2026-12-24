@@ -31,7 +31,7 @@ save('delete-dark.svg', deletion({ field: '#144b43', ink: '#e4f2ee', bg: '#0b211
 // ---- speed against Rust
 const NAMES = { particles: 'Move a million particles', trees: 'Build and walk trees', graph: 'Rank a million web pages', world: 'A game world with deaths', words: 'Count three million words', sieve: 'Primes below 50 million', nbody: 'Orbits of five planets' };
 function speed({ ink, soft, colors }) {
-  const n = x => Math.round(x).toLocaleString('en-US'), W = 480, kinds = ['verdigris', 'rust', 'rust_expert'], labels = ['Verdigris', 'Rust, the usual safe way', 'Rust, tuned by hand']; let y = 14, out = '';
+  const n = x => Math.round(x).toLocaleString('en-US'), W = 480, kinds = ['relva', 'rust', 'rust_expert'], labels = ['Relva', 'Rust, the usual safe way', 'Rust, tuned by hand']; let y = 14, out = '';
   let x = 0; labels.forEach((l, i) => { out += `<rect x="${x}" y="${y - 11}" width="13" height="13" rx="3" fill="${colors[i]}"/><text x="${x + 19}" y="${y}" font-size="13.5" fill="${ink}">${l}</text>`; x += 19 + l.length * 6.9 + 16; }); y += 30;
   for (const [k, name] of Object.entries(NAMES)) {
     const r = R[k], top = Math.max(...kinds.map(q => r[q]?.ms || 0)); out += `<text x="0" y="${y}" font-size="15.5" font-weight="600" fill="${ink}">${name}</text>`; y += 9;

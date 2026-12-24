@@ -1,6 +1,6 @@
-// Costs have to follow what a program changes, not how large its tables are. Each limit is many times what the work takes, and far below what it took before 0.3.
+// Costs have to follow what a program changes, not how large its tables are. Each limit is many times what the work takes, and far below what it took before 0.03.
 import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
-import { compile, formatError } from '../src/verdigris.js'; import { instantiate } from '../src/host.js';
+import { compile, formatError } from '../src/relva.js'; import { instantiate } from '../src/host.js';
 const rt = new WebAssembly.Module(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../runtime/rt.wasm'))); let bad = 0, n = 0;
 // each program prints the milliseconds that count
 const CASES = [
@@ -27,6 +27,39 @@ let t = clock()
 for i in 0..10_000 { attempt { let x = Account[i * 97]!; let y = Account[999_999 - i]!; x.cents -= 5; y.cents += 5; new Payment(x, y, 5); if i % 3 == 0 { reject } } }
 print((clock() - t) * 1000.0)
 assert(sum(a.cents for a in Account) == 100_000_000 and len(Payment) == 6666)`],
+  ['finding rows by numbers that go up by one, next to numbers in no order', 50, 0, `
+table Up { id: int key, n: int }
+table Mixed { id: int key, n: int }
+for i in 0..500_000 { new Up(i + 1, i % 10); new Mixed(i * 7919 % 1_000_003, i % 10) }
+fn up(m: int) -> int { var k = 1; var s = 0; for i in 0..m { k = (k * 1103515245 + 12345) % 2147483648; s += Up[k / 64 % 500_000 + 1]!.n }; return s }
+fn mixed(m: int) -> int { var k = 1; var s = 0; for i in 0..m { k = (k * 1103515245 + 12345) % 2147483648; s += Mixed[k / 64 % 500_000 * 7919 % 1_000_003]!.n }; return s }
+var a = 1e9
+var b = 1e9
+for r in 0..7 { var t = clock(); let x = up(200_000); a = min(a, clock() - t); t = clock(); let y = mixed(200_000); b = min(b, clock() - t); assert(x == y) }
+print(a / b * 100.0)`, '%'],
+  ['the same after the second row was deleted, so that every row behind it moved by one', 50, 0, `
+table Up { id: int key, n: int }
+table Mixed { id: int key, n: int }
+for i in 0..500_000 { new Up(i, i % 10); new Mixed(i * 7919 % 1_000_003, i % 10) }
+delete Up[1]!
+delete Mixed[7919]!
+commit
+fn up(m: int) -> int { var k = 1; var s = 0; for i in 0..m { k = (k * 1103515245 + 12345) % 2147483648; s += Up[k / 64 % 499_998 + 2]!.n }; return s }
+fn mixed(m: int) -> int { var k = 1; var s = 0; for i in 0..m { k = (k * 1103515245 + 12345) % 2147483648; s += Mixed[(k / 64 % 499_998 + 2) * 7919 % 1_000_003]!.n }; return s }
+var a = 1e9
+var b = 1e9
+for r in 0..7 { var t = clock(); let x = up(200_000); a = min(a, clock() - t); t = clock(); let y = mixed(200_000); b = min(b, clock() - t); assert(x == y) }
+print(a / b * 100.0)`, '%'],
+  ['a step of a whole table that is taken back, next to the same step without `attempt`', 370, 0, `
+table Unit { x: float, y: float, vx: float, vy: float, hp: int }
+fn step() { for u in Unit { u.x += u.vx * 0.01; u.y += u.vy * 0.01; u.hp -= 1 } }
+fn plain(m: int) { for i in 0..m { step() } }
+fn ahead(m: int) { for i in 0..m { attempt { step(); reject } } }
+for i in 0..1000 { new Unit(float(i), 1.0, 2.0, 3.0, 100) }
+var a = 1e9
+var b = 1e9
+for r in 0..15 { var t = clock(); plain(1000); a = min(a, clock() - t); t = clock(); ahead(1000); b = min(b, clock() - t) }
+print(b / a * 100.0)`, '%'],
   ['2,000 rejected rows in a table of a million keys', 60, 0, `
 table Word { spelling: int key, n: int }
 for i in 0..1_000_000 { new Word(i, i) }
@@ -48,6 +81,13 @@ let t = clock()
 for i in 0..200 { attempt { delete all[i]; reject }; commit }
 print((clock() - t) * 1000.0)
 assert(len(Row) == 1_000_000 and all[5].n == 5)`],
+  ['20 MB of output after an attempt, without piling up memory', 3000, 2, `
+attempt { print("one") }
+let t = clock()
+let long = "0123456789".repeat(100)
+for i in 0..20_000 { print(long) }
+print()
+print((clock() - t) * 1000.0)`],
   ['300,000 attempts inside one attempt, without piling up memory', 1500, 8, `
 table Row { n: int, t: text, xs: [int] }
 for i in 0..100 { new Row(0, "a", [1, 2, 3]) }
@@ -56,10 +96,32 @@ let t = clock()
 attempt { for i in 0..300_000 { attempt { let r = rows[i % 100]; r.n += 1; r.t = "b"; r.xs[0] = i; if i % 7 < 3 { reject } } }; reject }
 print((clock() - t) * 1000.0)
 assert(all(r.n == 0 and r.t == "a" and r.xs == [1, 2, 3] for r in Row))`],
+  ['300,000 answers out of rejected attempts, without piling up memory', 1500, 8, `
+table Row { n: int, t: text, xs: [int] }
+for i in 0..100 { new Row(0, "a", [1, 2, 3]) }
+let rows = [r for r in Row]
+fn look(r: Row, i: int) -> [int] = attempt { r.n += 1; r.t += "b"; r.xs.push(i); if i % 7 < 3 { reject [] }; reject r.xs }
+var most = 0
+let t = clock()
+for i in 0..300_000 { most += look(rows[i % 100], i).len }
+print((clock() - t) * 1000.0)
+assert(most == 685_712 and all(r.n == 0 and r.t == "a" and r.xs == [1, 2, 3] for r in Row))`],
+  // Node and browsers only swap in fast code when a function is called again, and the main program is called once
+  ['a busy loop in the main program, next to the same loop in a function that is called often', 200, 0, `
+table P { x: float, v: float }
+fn step() { for p in P { p.x += p.v * 0.01 } }
+for i in 0..20_000 { new P(float(i), 0.5) }
+for i in 0..3000 { step() }
+let t0 = clock()
+for i in 0..3000 { step() }
+let t1 = clock()
+for i in 0..3000 { for p in P { p.x += p.v * 0.01 } }
+print((clock() - t1) / (t1 - t0) * 100.0)`, '%'],
 ];
-for (const [name, limit, mb, src] of CASES) {
-  const r = compile(src); if (!r.ok) { console.log(r.errors.map(e => formatError(src, e)).join('\n')); process.exit(1); }
-  let best = Infinity, mem = 0; for (let k = 0; k < 3 && best > limit; k++) { let out = ''; const p = instantiate(rt, r.bytes, r.data, { write: s => { out += s; } }); p.main(); best = Math.min(best, parseFloat(out)); mem = p.memory() / 2 ** 20; }
-  const ok = best <= limit && (!mb || mem <= mb); n++; if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${best.toFixed(1)} ms, at most ${limit}${mb ? `; ${mem.toFixed(0)} MB, at most ${mb}` : ''}`);
+for (const [name, limit, mb, src, unit = 'ms'] of CASES) {
+  let best = Infinity, mem = 0; for (let k = 0; k < 3 && best > limit; k++) {
+    const r = compile(src + `\nlet round = ${k}`); if (!r.ok) { console.log(r.errors.map(e => formatError(src, e)).join('\n')); process.exit(1); } // never the same program twice: Node would remember its fast code
+    let out = ''; const p = instantiate(rt, r.bytes, r.data, { write: s => { out += s; } }); p.main(); best = Math.min(best, parseFloat(out.trimEnd().split('\n').pop())); mem = p.memory() / 2 ** 20; }
+  const ok = best <= limit && (!mb || mem <= mb); n++; if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${best.toFixed(1)} ${unit}, at most ${limit}${mb ? `; ${mem.toFixed(0)} MB, at most ${mb}` : ''}`);
 }
 console.log(`${n - bad} of ${n} costs stay in proportion`); process.exit(bad ? 1 : 0);

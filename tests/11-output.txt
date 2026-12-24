@@ -1,0 +1,170 @@
+What an attempt prints waits until it succeeds.
+=== a rejected attempt takes back what it printed
+table Coin { count: int }
+let p = new Coin(100)
+print("before")
+attempt {
+  p.count -= 15
+  print("Sent 15. Balance {p.count}")
+  reject
+} else {
+  print("Cancelled. Balance {p.count}")
+}
+attempt { p.count -= 5; print("Sent 5. Balance {p.count}") }
+print("after")
+//> before
+//> Cancelled. Balance 100
+//> Sent 5. Balance 95
+//> after
+=== inner attempts, functions and loops
+fn say(t: text, n: int) { for i in 0..n { print(t, i) } }
+fn maybe(n: int) -> bool { var ok = true; attempt { print("maybe", n); if n % 2 == 1 { reject } } else { ok = false; print("not", n) }; return ok }
+for outer in 0..2 {
+  attempt {
+    say("a", 2)
+    attempt { say("b", 2); reject } else { say("c", 1) }
+    attempt { say("d", 1) }
+    print(maybe(1), maybe(2))
+    if outer == 1 { reject }
+    print("outer", outer)
+  } else {
+    print("nothing from the outer one")
+  }
+}
+//> a 0
+//> a 1
+//> c 0
+//> d 0
+//> not 1
+//> maybe 2
+//> false true
+//> outer 0
+//> nothing from the outer one
+=== more output than the buffer holds
+for k in 0..2 {
+  print("start", k)
+  attempt {
+    if k == 0 { for i in 0..3000 { print("line {i} of a story that nobody will read") } }
+    print("the end of", k)
+    if k == 0 { reject }
+  }
+}
+print("bye")
+//> start 0
+//> start 1
+//> the end of 1
+//> bye
+=== a stop shows what was held back
+let xs = [1, 2]
+attempt {
+  print("first")
+  attempt { print("second"); print(xs[2]) }
+  reject
+}
+//> first
+//> second
+//x index 2 is outside a list of length 2
+=== so does a fail in a function
+fn check(n: int) { print("checking", n); if n > 1 { fail("{n} is too much") } }
+attempt { check(1); check(2); reject }
+//> checking 1
+//> checking 2
+//x 2 is too much
+=== random numbers move on, so another try gets new luck
+seed(5)
+let a = rand_int(1_000_000)
+seed(5)
+var same = false
+attempt { same = rand_int(1_000_000) == a; print("never seen"); reject }
+print(same, rand_int(1_000_000) == a)
+var tries = 0
+var found = false
+while not found { tries += 1; attempt { if rand_int(10) != 3 { reject }; found = true } }
+print(found, tries < 1000)
+//> false false
+//> true true
+=== drawing in an attempt
+attempt { draw_dot(1.0, 1.0, 0xffffff) }
+//! `draw_dot` can't run inside `attempt`
+//! try: what is on the screen can't be taken back: draw it after the block
+=== drawing in a function that an attempt calls
+fn blob(n: int) { if n > 0 { draw_circle(1.0, 1.0, 5.0, 0xffffff) } }
+fn both() { blob(1); blob(2) }
+attempt { print("x"); both() }
+//! `both` draws, so it can't run inside `attempt`
+=== reading input in an attempt
+attempt { let t = input(); print(t) }
+//! `input` can't run inside `attempt`
+//! try: what was read can't be given back: read it before the block
+=== reading input in a function that an attempt calls
+fn ask() -> text = input().trim()
+attempt { print(ask()) }
+//! `ask` reads the input, so it can't run inside `attempt`
+=== drawing and reading are fine around an attempt
+let t = input()
+attempt { print("in", t.len); draw() } else { draw_clear(0) }
+fn draw() { print("not really") }
+draw_clear(0)
+//> in 0
+//> not really
+=== a block that can only end in reject may draw what it sees
+table P { x: float, seen: int }
+let p = new P(1.0, 0)
+var tries = 0
+fn step() { for q in P { q.x += 1.0; q.seen += 1 } }
+fn show() { draw_clear(0); for q in P { draw_dot(q.x, 1.0, 0xffffff) } }
+attempt { for i in 0..3 { step() }; tries = 5; print("nobody hears this"); show(); reject } else { print(p.x, p.seen, tries) }
+fn ahead(n: int) { attempt { for i in 0..n { step() }; if p_count() > 0 { show(); reject } else { draw_clear(1); reject } } }
+fn p_count() -> int = len(P)
+for i in 0..3 { ahead(i); step() }
+print(p.x, p.seen, tries)
+//> 1.0 0 0
+//> 4.0 3 0
+=== a block that may succeed can't draw, however likely its reject is
+table P { x: float }
+fn show() { for q in P { draw_dot(q.x, 1.0, 0xffffff) } }
+new P(1.0)
+attempt { show(); if any(q.x > 0.5 for q in P) { reject } }
+//! `show` draws, so it can't run inside `attempt`
+//! or let the block always end in `reject`, if it only looks ahead
+=== an attempt around a look ahead that draws
+table P { x: float }
+fn show() { for q in P { draw_dot(q.x, 1.0, 0xffffff) } }
+attempt { new P(1.0); attempt { show(); reject }; if len(P) > 5 { reject } }
+//! `show` draws, so it can't run inside `attempt`
+=== a look ahead still can't write files or read the input
+attempt { print(input()); reject }
+//! `input` can't run inside `attempt`
+=== back to the same random numbers after a look ahead
+table P { x: int }
+let p = new P(0)
+fn step() { for q in P { q.x += rand_int(1000) } }
+seed(42)
+let here = seed()
+attempt { step(); step(); print(p.x); reject }
+let after = rand_int(1000000)
+seed(here)
+let same = [rand_int(1000), rand_int(1000)]
+seed(here)
+step(); step()
+print(p.x == same[0] + same[1], here == 42, seed() == here, after == p.x)
+let a = seed()
+seed(seed())
+print(a == seed())
+fn turn() -> int { let was = seed(); let n = rand_int(6); seed(was); return n }
+print(turn() == turn(), turn() == rand_int(6))
+//> true true false false
+//> true
+//> true true
+=== seed without a number is a question
+seed()
+//! `seed()` without a number says where the random numbers are now, and nothing here keeps that
+//! `let here = seed()`
+=== a pure function can't ask for the random numbers either
+pure fn f() -> int = seed()
+print(f())
+//! `f` is marked `pure`, but it uses random numbers or input
+=== and neither can parallel workers
+table P { x: int }
+par for p in P { p.x = seed() }
+//! it uses the shared random-number generator

@@ -2,3 +2,9 @@ node_modules/
 *.o
 /maze
 bench/rust/target/
+/examples/drones/drones.js
+/examples/drones/drones.d.ts
+/examples/rota/rota.js
+/examples/rota/rota.d.ts
+/bench/whatif/airline.js
+/bench/whatif/airline.d.ts

@@ -20,5 +20,19 @@ jobs:
         run: node tests/cost.mjs
       - name: Code blocks in the documents
         run: node tests/docs.mjs
+      - name: Installed into an empty project
+        run: node tests/install.mjs
+      - name: Three ways to ask what if, with the same answers
+        run: node bench/whatif/run.mjs 1
+      - name: sin, cos, tan, exp, ln, pow and atan2, the same bits everywhere
+        run: node tests/maths.mjs $GITHUB_RUN_NUMBER 100000
+      - name: Programs called from JavaScript, and 300 random ones
+        run: node tests/js.mjs $((GITHUB_RUN_NUMBER * 1000)) 300
+      - name: Programs called from C and C++, and 60 random ones with the same answers as in JavaScript
+        run: node tests/lib.mjs $((GITHUB_RUN_NUMBER * 1000)) 60
+      - name: Loops that move into functions of their own, in 5,000 random pieces of code
+        run: node tests/moved.mjs $((GITHUB_RUN_NUMBER * 10000)) 5000
+      - name: 600 random parallel loops, on 1 to 4 threads
+        run: node tests/parallel.mjs $((GITHUB_RUN_NUMBER * 1000)) 600
       - name: 1,000 random programs, new ones every time
         run: node tests/fuzz.mjs $((GITHUB_RUN_NUMBER * 1000)) 1000 50
