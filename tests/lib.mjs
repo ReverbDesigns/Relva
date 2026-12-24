@@ -17,19 +17,19 @@ async function make(dir, libs, main, how, more = {}) {
     need(await sh('gcc', [...gccOptions(memory, true), cpp ? '-shared' : '-c', '-o', o, name + '.c', ...(cpp ? ['-lm'] : [])], { cwd: dir }));
   }
   fs.writeFileSync(path.join(dir, cpp ? 'main.cpp' : 'main.c'), typeof main === 'function' ? main(info) : main);
-  need(await sh(cpp ? 'g++' : 'gcc', [cpp ? '-std=c++20' : '-std=c11', '-D_GNU_SOURCE', '-g', '-O1', ...(more.quiet ? ['-w'] : ['-Wall', '-Wextra', '-Werror', '-Wno-unused-function']), ...(memory ? SAFE : []), '-o', 'main', cpp ? 'main.cpp' : 'main.c', ...names, '-lm', '-lpthread', ...(cpp ? ['-Wl,-rpath,$ORIGIN'] : [])], { cwd: dir }));
+  need(await sh(cpp ? 'g++' : 'gcc', [cpp ? '-std=c++20' : '-std=c11', '-D_GNU_SOURCE', '-g', '-O1', ...(more.quiet ? ['-w'] : ['-Wall', '-Wextra', '-Werror', '-Wno-unused-function', '-Wno-misleading-indentation']), ...(memory ? SAFE : []), '-o', 'main', cpp ? 'main.cpp' : 'main.c', ...names, '-lm', '-lpthread', ...(cpp ? ['-Wl,-rpath,$ORIGIN'] : [])], { cwd: dir }));
   return sh('./main', [], { cwd: dir, input: more.input });
 }
 const START = `#include <stdio.h>
 #include <string.h>
-static int errors; static void line(const char *s) { printf("| %s\\n", s); } static void oops(const char *s) { errors++; printf("error: %s\\n", s); }
+static int errors; static void line(const char *s, void *u) { (void)u; printf("| %s\\n", s); } static void oops(const char *s, void *u) { (void)u; errors++; printf("error: %s\\n", s); }
 `;
 let n = 0, bad = 0; const WAYS = ['C', 'memory', 'C++'];
 async function test(name, libs, main, want, more = {}) {
   if (process.env.ONLY && !name.includes(process.env.ONLY)) return; // for looking at one of them
   for (const how of more.ways ?? WAYS) {
     n++; try {
-      const r = await make(path.join(root, `t${n}`), libs, START + Object.keys(libs).map(l => `#include "${l}.h"\n`).join('') + main, how, more), end = more.end ?? 0, got = r.out + (more.err ? r.err : ''); fs.rmSync(path.join(root, `t${n}`), { recursive: true });
+      const r = await make(path.join(root, `t${n}`), libs, START + Object.keys(libs).map(l => `#include "${l}.h"\nstatic ${l}_world *${l}_w; static int ${l}_begin(const ${l}_world_options *o) { ${l}_world_end(${l}_w); ${l}_w = NULL; ${l}_w = ${l}_world_start(o); return ${l}_w != NULL; }\n`).join('') + main, how, more), end = more.end ?? 0, got = r.out + (more.err ? r.err : ''); fs.rmSync(path.join(root, `t${n}`), { recursive: true });
       if (more.says && !more.says.test(r.err)) throw new Error(`nothing about ${more.says}\n${r.err.slice(0, 1500)}`); if (r.code !== end) throw new Error(`exit ${r.code} instead of ${end}\n${r.out.slice(-600)}\n${r.err.slice(0, 2500)}`); if (got.trim() !== want.trim()) { const a = got.trim().split('\n'), b = want.trim().split('\n'), k = b.findIndex((x, i) => x !== a[i]); throw new Error(`line ${k + 1}\n  wanted ${b[k]}\n  got    ${a[k]}`); }
     } catch (e) { bad++; console.log(`FAIL ${name} [${how}]\n${e.message}\n`); }
   }
@@ -51,18 +51,18 @@ pub fn names(xs: [text], more: text?) -> [text] = xs + [more ?? "nobody"]
 pub fn friend(p: Player, q: Player?) { p.best = q }
 `;
 await test('values, rows and what is gone', { game: GAME }, `int main(void) {
-  game_world_options o = { line, oops, 0 }; printf("%d ", game_world_running()); printf("%d\\n", game_world_start(&o)); printf("%d\\n", game_world_running());
-  game_Player *ada = game_arrive("Ada", 200, 300), *bob = game_arrive("Bob", 1.5, 2); printf("%s %g %g\\n", game_Player_name(ada), game_Player_x(ada), game_Player_y(ada));
-  game_Shot *a = game_shoot(ada, 1), *b = game_shoot(bob, 2), *c = game_shoot(bob, 3); printf("%d %d\\n", game_Shot_by(c) == bob, (int)game_Shot_n(c));
-  game_Player_list ps = game_players(); printf("%zu %d %d\\n", ps.count, ps.items[0] == ada, ps.items[1] == bob); game_friend(bob, ada); printf("%d\\n", game_Player_best(bob) == ada);
+  game_world_options o = { line, oops, 0, 0 }; printf("%d ", game_world_running(game_w)); printf("%d\\n", game_begin(&o)); printf("%d\\n", game_world_running(game_w));
+  game_Player *ada = game_arrive(game_w, "Ada", 200, 300), *bob = game_arrive(game_w, "Bob", 1.5, 2); printf("%s %g %g\\n", game_Player_name(ada), game_Player_x(ada), game_Player_y(ada));
+  game_Shot *a = game_shoot(game_w, ada, 1), *b = game_shoot(game_w, bob, 2), *c = game_shoot(game_w, bob, 3); printf("%d %d\\n", game_Shot_by(c) == bob, (int)game_Shot_n(c));
+  game_Player_list ps = game_players(game_w); printf("%zu %d %d\\n", ps.count, ps.items[0] == ada, ps.items[1] == bob); game_friend(game_w, bob, ada); printf("%d\\n", game_Player_best(bob) == ada);
   game_Shot_list s = game_Player_shots(bob); printf("%zu %d %d\\n", s.count, s.items[0] == b, s.items[1] == c);
-  game_leave(ada); printf("%d %d %d %s %d %d\\n", game_Player_gone(ada), game_Player_gone(bob), game_Shot_gone(a), game_Player_name(bob), game_Player_best(bob) == NULL, (int)game_Shot_n(b));
-  ps = game_players(); printf("%zu %d\\n", ps.count, ps.items[0] == bob); game_friend(bob, bob); game_friend(bob, ada); printf("%d\\n", game_Player_best(bob) == NULL); // a row that is gone counts as none
-  game_Player *eve = game_arrive("Eve", 0, 0); printf("%d %d %d\\n", eve == ada, game_Player_gone(ada), game_Player_gone(eve)); // the place of a row that is gone serves again, but the old pointer doesn't fit it
-  game_Spot xs[] = { { 1, 2 }, { 3, 6 } }; game_Spot_list l = { xs, 2 }, none = { NULL, 0 }; game_maybe_Spot m = game_middle(l); printf("%d %g %g %d\\n", m.has, m.value.x, m.value.y, game_middle(none).has); printf("%zu %g\\n", game_spots().count, game_spots().items[0].x);
-  game_Shape q; memset(&q, 0, sizeof q); q.kind = game_Shape_Circle; q.Circle.r = 2; q = game_grow(q, 3); printf("%d %g\\n", q.kind == game_Shape_Circle, q.Circle.r); q.kind = game_Shape_Named; q.Named.name = "h\\xc3\\xa9"; q.Named.at.x = 1; q.Named.at.y = 2; q = game_grow(q, 3); printf("%s %g\\n", q.Named.name, q.Named.at.y);
-  printf("%d\\n", game_paint(game_Color_Red) == game_Color_Green); const char *t[] = { "a", "" }; game_text_list w = { t, 2 }; w = game_names(w, NULL); printf("%zu %s|%s|%s\\n", w.count, w.items[0], w.items[1], w.items[2]);
-  game_world_end(); printf("%d %d %d errors\\n", game_world_running(), game_Player_gone(bob), errors); return 0; }`, `0 1
+  game_leave(game_w, ada); printf("%d %d %d %s %d %d\\n", game_Player_gone(ada), game_Player_gone(bob), game_Shot_gone(a), game_Player_name(bob), game_Player_best(bob) == NULL, (int)game_Shot_n(b));
+  ps = game_players(game_w); printf("%zu %d\\n", ps.count, ps.items[0] == bob); game_friend(game_w, bob, bob); game_friend(game_w, bob, ada); printf("%d\\n", game_Player_best(bob) == NULL); // a row that is gone counts as none
+  game_Player *eve = game_arrive(game_w, "Eve", 0, 0); printf("%d %d %d\\n", eve == ada, game_Player_gone(ada), game_Player_gone(eve)); // the place of a row that is gone serves again, but the old pointer doesn't fit it
+  game_Spot xs[] = { { 1, 2 }, { 3, 6 } }; game_Spot_list l = { xs, 2 }, none = { NULL, 0 }; game_maybe_Spot m = game_middle(game_w, l); printf("%d %g %g %d\\n", m.has, m.value.x, m.value.y, game_middle(game_w, none).has); printf("%zu %g\\n", game_spots(game_w).count, game_spots(game_w).items[0].x);
+  game_Shape q; memset(&q, 0, sizeof q); q.kind = game_Shape_Circle; q.Circle.r = 2; q = game_grow(game_w, q, 3); printf("%d %g\\n", q.kind == game_Shape_Circle, q.Circle.r); q.kind = game_Shape_Named; q.Named.name = "h\\xc3\\xa9"; q.Named.at.x = 1; q.Named.at.y = 2; q = game_grow(game_w, q, 3); printf("%s %g\\n", q.Named.name, q.Named.at.y);
+  printf("%d\\n", game_paint(game_w, game_Color_Red) == game_Color_Green); const char *t[] = { "a", "" }; game_text_list w = { t, 2 }; w = game_names(game_w, w, NULL); printf("%zu %s|%s|%s\\n", w.count, w.items[0], w.items[1], w.items[2]);
+  game_world_end(game_w); printf("%d %d %d errors\\n", game_world_running(game_w), game_Player_gone(bob), errors); return 0; }`, `0 1
 1
 Ada 200 300
 1 3
@@ -82,14 +82,14 @@ hé! 2
 0 1 0 errors`);
 
 await test('what C passes is checked, and the world goes on', { game: GAME }, `int main(void) {
-  game_arrive("x", 1, 2); // before the start there is nobody to tell
-  return 0; }`, 'arrive: there is no world yet. Call game_world_start first', { end: 'SIGABRT', err: true });
+  game_arrive(game_w, "x", 1, 2); // before the start there is nobody to tell
+  return 0; }`, 'arrive: needs a world, but got NULL. game_world_start gives you one', { end: 'SIGABRT', err: true });
 await test('the same with somebody to tell', { game: GAME }, `int main(void) {
-  game_world_options o = { line, oops, 0 }; game_world_start(&o); game_Player *ada = game_arrive("Ada", 200, 300), *bob = game_arrive("Bob", 1, 2); game_leave(ada);
-  printf("%d\\n", game_shoot(ada, 1) == NULL); game_shoot(NULL, 1); printf("%g\\n", game_Player_x(ada)); printf("%d\\n", game_Player_name(NULL) == NULL); printf("%d\\n", game_arrive(NULL, 1, 2) == NULL); game_friend(ada, bob);
-  game_Shape q; memset(&q, 0, sizeof q); q.kind = (game_Shape_kind)7; game_grow(q, 1); q.kind = game_Shape_Named; printf("%d\\n", game_grow(q, 1).kind); game_paint((game_Color)-1);
-  const char *t[] = { "a", NULL, "b" }; game_text_list w = { t, 3 }, none = { NULL, 3 }; printf("%zu\\n", game_names(w, "x").count); game_names(none, "x"); w.count = (size_t)1 << 40; game_names(w, "x");
-  printf("%zu %d\\n", game_players().count, game_world_running()); game_world_end(); printf("%d errors\\n", errors); return 0; }`, `error: shoot: \`p\`: this Player is gone
+  game_world_options o = { line, oops, 0, 0 }; game_begin(&o); game_Player *ada = game_arrive(game_w, "Ada", 200, 300), *bob = game_arrive(game_w, "Bob", 1, 2); game_leave(game_w, ada);
+  printf("%d\\n", game_shoot(game_w, ada, 1) == NULL); game_shoot(game_w, NULL, 1); printf("%g\\n", game_Player_x(ada)); printf("%d\\n", game_Player_name(NULL) == NULL); printf("%d\\n", game_arrive(game_w, NULL, 1, 2) == NULL); game_friend(game_w, ada, bob);
+  game_Shape q; memset(&q, 0, sizeof q); q.kind = (game_Shape_kind)7; game_grow(game_w, q, 1); q.kind = game_Shape_Named; printf("%d\\n", game_grow(game_w, q, 1).kind); game_paint(game_w, (game_Color)-1);
+  const char *t[] = { "a", NULL, "b" }; game_text_list w = { t, 3 }, none = { NULL, 3 }; printf("%zu\\n", game_names(game_w, w, "x").count); game_names(game_w, none, "x"); w.count = (size_t)1 << 40; game_names(game_w, w, "x");
+  printf("%zu %d\\n", game_players(game_w).count, game_world_running(game_w)); game_world_end(game_w); printf("%d errors\\n", errors); return 0; }`, `error: shoot: \`p\`: this Player is gone
 1
 error: shoot: \`p\` needs a Player, but got NULL
 error: Player_x: this Player is gone. Ask game_Player_gone first
@@ -120,10 +120,10 @@ pub fn zero() -> text = "a\\0b"
 print("ready")
 `;
 await test('a stop ends the world but not the program, and the next world starts afresh', { it: STOPS }, `int main(void) {
-  it_world_options o = { line, oops, 0 }; it_world_start(&o); it_Row *r = it_add(5); printf("%d\\n", (int)it_half(10)); printf("%d %d\\n", (int)it_half(3), it_world_running()); printf("%d %d\\n", (int)it_Row_n(r), it_Row_gone(r)); it_half(4);
-  it_world_start(&o); it_Row *s = it_add(6); printf("%d %d %d\\n", it_Row_gone(r), it_Row_gone(s), (int)it_Row_n(s)); it_Row_n(r);
-  const char *t[] = { "a", "b" }; it_text_list xs = { t, 2 }; printf("%s\\n", it_pick(xs, 1)); printf("%d\\n", it_pick(xs, 2) == NULL); it_world_start(&o); printf("%zu\\n", it_build(3).count); printf("%zu\\n", it_build(9).count);
-  for (int i = 0; i < 3; i++) { it_world_start(&o); printf("%d\\n", (int)it_deep(100)); printf("%d\\n", (int)it_deep(100000000)); } it_world_end(); printf("%d errors\\n", errors); return 0; }`, `| ready
+  it_world_options o = { line, oops, 0, 0 }; it_begin(&o); it_Row *r = it_add(it_w, 5); printf("%d\\n", (int)it_half(it_w, 10)); printf("%d %d\\n", (int)it_half(it_w, 3), it_world_running(it_w)); printf("%d %d\\n", (int)it_Row_n(r), it_Row_gone(r)); it_half(it_w, 4);
+  it_begin(&o); it_Row *s = it_add(it_w, 6); printf("%d %d %d\\n", it_Row_gone(r), it_Row_gone(s), (int)it_Row_n(s)); it_Row_n(r);
+  const char *t[] = { "a", "b" }; it_text_list xs = { t, 2 }; printf("%s\\n", it_pick(it_w, xs, 1)); printf("%d\\n", it_pick(it_w, xs, 2) == NULL); it_begin(&o); printf("%zu\\n", it_build(it_w, 3).count); printf("%zu\\n", it_build(it_w, 9).count);
+  for (int i = 0; i < 3; i++) { it_begin(&o); printf("%d\\n", (int)it_deep(it_w, 100)); printf("%d\\n", (int)it_deep(it_w, 100000000)); } it_world_end(it_w); printf("%d errors\\n", errors); return 0; }`, `| ready
 | half of 10
 5
 | half of 3
@@ -147,10 +147,10 @@ ${`| ready
 error: too much recursion: a function kept calling itself
 0
 `.repeat(3)}9 errors`);
-await test('handlers may call the program again, and start or end the world', { it: STOPS }, `static int left = 3; static it_world_options o; static void again(const char *s) { printf("| %s\\n", s); if (left && !strncmp(s, "half", 4)) { int v = (int)it_half(left-- * 2); printf("inside %d\\n", v); } }
-static void restart(const char *s) { oops(s); if (errors < 3) printf("restarted %d\\n", it_world_start(&o)); } static void stop(const char *s) { printf("| %s\\n", s); it_world_end(); }
-int main(void) { o.print = again; o.error = restart; it_world_start(&o); printf("%d\\n", (int)it_half(20)); printf("%d\\n", (int)it_half(1)); printf("%d\\n", it_world_running()); printf("%d\\n", (int)it_half(1)); printf("%d\\n", (int)it_half(2)); printf("%d\\n", (int)it_half(1)); printf("%d\\n", it_world_running());
-  o.print = stop; o.error = oops; it_world_start(&o); printf("%d\\n", it_world_running()); o.print = 0; it_world_start(&o); o.print = stop; printf("%d\\n", it_world_running()); it_world_end(); it_world_end(); return 0; }`, `| ready
+await test('handlers may call the program again, and start or end the world', { it: STOPS }, `static int left = 3; static it_world_options o; static void again(const char *s, void *u) { (void)u; printf("| %s\\n", s); if (left && !strncmp(s, "half", 4)) { int v = (int)it_half(it_w, left-- * 2); printf("inside %d\\n", v); } }
+static void restart(const char *s, void *u) { oops(s, u); if (errors < 3) printf("restarted %d\\n", it_begin(&o)); } static void stop(const char *s, void *u) { (void)u; printf("| %s\\n", s); it_world_end(it_w); }
+int main(void) { o.print = again; o.error = restart; it_begin(&o); printf("%d\\n", (int)it_half(it_w, 20)); printf("%d\\n", (int)it_half(it_w, 1)); printf("%d\\n", it_world_running(it_w)); printf("%d\\n", (int)it_half(it_w, 1)); printf("%d\\n", (int)it_half(it_w, 2)); printf("%d\\n", (int)it_half(it_w, 1)); printf("%d\\n", it_world_running(it_w));
+  o.print = stop; o.error = oops; it_begin(&o); printf("%d\\n", it_world_running(it_w)); printf("%d\\n", (int)it_half(it_w, 6)); printf("%d\\n", it_world_running(it_w)); o.print = 0; it_begin(&o); o.print = stop; printf("%d\\n", it_world_running(it_w)); it_world_end(it_w); it_world_end(it_w); return 0; }`, `| ready
 | half of 20
 inside 3
 | half of 6
@@ -177,24 +177,77 @@ error: this assert is false (line 3 of main.vg)
 0
 0
 | ready
+1
+| half of 6
+3
 0
 ready
 1`); // what a call from a handler prints waits until the handler is done
 await test('a pointer from an earlier world never fits a row of a later one', { game: GAME }, `int main(void) {
-  game_world_options o = { line, oops, 0 }; game_Player *old[6]; game_Shot *shot = NULL; for (int w = 0; w < 6; w++) { game_world_start(&o); for (int k = 0; k <= w; k++) { game_Player *p = game_arrive("p", k, w); shot = game_shoot(p, w); for (int j = 0; j < w; j++) if (p == old[j] || !game_Player_gone(old[j])) printf("%d fits %d\\n", j, w); if (k == w) old[w] = p; if (k % 2) game_leave(p); } }
-  game_shoot(old[2], 1); printf("%d\\n", (int)game_Player_x(old[4])); printf("%d\\n", (int)game_Shot_n(shot)); game_world_end(); printf("%d errors\\n", errors); return 0; }`, `error: shoot: \`p\`: this Player is gone
+  game_world_options o = { line, oops, 0, 0 }; game_Player *old[6]; game_Shot *shot = NULL; for (int w = 0; w < 6; w++) { game_begin(&o); for (int k = 0; k <= w; k++) { game_Player *p = game_arrive(game_w, "p", k, w); shot = game_shoot(game_w, p, w); for (int j = 0; j < w; j++) if (p == old[j] || !game_Player_gone(old[j])) printf("%d fits %d\\n", j, w); if (k == w) old[w] = p; if (k % 2) game_leave(game_w, p); } }
+  game_shoot(game_w, old[2], 1); printf("%d\\n", (int)game_Player_x(old[4])); printf("%d\\n", (int)game_Shot_n(shot)); game_world_end(game_w); printf("%d errors\\n", errors); return 0; }`, `error: shoot: \`p\`: this Player is gone
 error: Player_x: this Player is gone. Ask game_Player_gone first
 0
 error: Shot_n: this Shot is gone. Ask game_Shot_gone first
 0
 3 errors`);
+await test('several worlds of one library, each with its own rows, errors, numbers and texts', { game: GAME, it: STOPS }, `static void said(const char *s, void *u) { printf("%s| %s\\n", (const char *)u, s); } static void wrong(const char *s, void *u) { printf("%s! %s\\n", (const char *)u, s); }
+static char a_[] = "a", b_[] = "b", c_[] = "c", left[] = "left", right[] = "right";
+int main(void) { it_world_options o[3] = { { said, wrong, a_, 0 }, { said, wrong, b_, 5 }, { said, wrong, c_, 5 } }; it_world *w[3]; it_Row *r[3]; for (int k = 0; k < 3; k++) { w[k] = it_world_start(&o[k]); r[k] = it_add(w[k], k); }
+  printf("%d %d\\n", w[0] != w[1], r[0] != r[1]); it_half(w[1], 3); printf("%d%d%d %d%d%d\\n", it_world_running(w[0]), it_world_running(w[1]), it_world_running(w[2]), it_Row_gone(r[0]), it_Row_gone(r[1]), it_Row_gone(r[2])); it_half(w[1], 4); it_Row_n(r[1]); it_half(w[2], 4);
+  it_Row_n(NULL); it_half(NULL, 2); it_world_end(w[1]); it_half(w[1], 2); it_Row_n(r[1]); printf("%d%d\\n", (int)it_Row_n(r[0]), (int)it_Row_n(r[2])); it_world *old = w[1]; w[1] = it_world_start(&o[1]); it_Row *n = it_add(w[1], 9); printf("%d %d %d\\n", old != w[1], n != r[1], it_world_running(old)); it_world_end(old); it_world_tidy(old); printf("%d\\n", it_world_running(w[1]));
+  game_world_options g[2] = { { said, wrong, left, 0 }, { said, wrong, right, 0 } }; game_world *p = game_world_start(&g[0]), *q = game_world_start(&g[1]); game_Player *ada = game_arrive(p, "Ada", 1, 2), *bob = game_arrive(q, "Bob", 3, 4); game_shoot(p, bob, 1); game_friend(q, bob, ada); game_Player_name(bob); const char *s = game_Player_name(ada); game_world_tidy(q); printf("%s %d %d\\n", s, game_Player_gone(ada), game_Player_gone(bob));
+  game_leave(q, bob); game_friend(p, ada, bob); game_shoot(p, bob, 1); game_world_end(q); game_friend(p, ada, bob); printf("%d %s\\n", game_Player_best(ada) == NULL, s); game_world_end(p); for (int k = 0; k < 3; k++) it_world_end(w[k]); return 0; }`, `a| ready
+b| ready
+c| ready
+1 1
+b| half of 3
+b! this assert is false (line 3 of main.vg)
+101 010
+b! half: this world stopped earlier, so it takes no more calls: this assert is false (line 3 of main.vg)
+b! Row_n: this world stopped earlier, so it takes no more calls: this assert is false (line 3 of main.vg)
+c| half of 4
+c! Row_n: needs a Row, but got NULL
+c! half: needs a world, but got NULL. it_world_start gives you one
+a! half: this world has ended
+a! Row_n: this Row is gone. Ask it_Row_gone first
+02
+b| ready
+1 1 0
+1
+left! shoot: \`p\` needs a Player, but got a Player of another world
+right! friend: \`q\` needs a Player, but got a Player of another world
+Ada 0 0
+left! shoot: \`p\`: this Player is gone
+1 Ada`);
+await test('thousands of worlds at once, and never more than there is room for', { it: STOPS }, `static it_world *w[5000]; static it_Row *r[5000]; static void quiet(const char *s, void *u) { (void)s; (void)u; }
+int main(void) { it_world_options o = { quiet, oops, 0, 0 }; int n = 0; while (n < 5000 && (w[n] = it_world_start(&o))) n++; printf("%d\\n", n); long s = 0; for (int round = 0; round < 3; round++) for (int k = 0; k < n; k++) { if (!round) r[k] = it_add(w[k], k); s += it_half(w[k], 2 * k) - it_Row_n(r[k]); } printf("%ld\\n", s);
+  for (int k = 0; k < n; k += 2) it_world_end(w[k]); int gone = 0; for (int k = 0; k < n; k++) gone += it_Row_gone(r[k]) != (k % 2 == 0); it_world *again = it_world_start(&o); printf("%d %d\\n", gone, again != NULL); for (int k = 0; k < n; k++) if (it_world_running(w[k]) != (k % 2 == 1)) puts("wrong"); it_world_end(again); for (int k = 0; k < n; k++) it_world_end(w[k]); return 0; }`, `error: world_start: there is no room for more than 4095 worlds at a time
+4095
+0
+0 1`, { ways: ['C'] });
+await test('1,500 worlds of a program with 20 columns', { it: `pub table Row { ${Array.from({ length: 20 }, (_, i) => `a${i}: int`).join(', ')} }\npub fn add(n: int) -> Row = new Row(${Array.from({ length: 20 }, (_, i) => `n + ${i}`).join(', ')})` }, `static it_world *w[1500]; static it_Row *r[1500];
+int main(void) { it_world_options o = { line, oops, 0, 0 }; long s = 0; for (int k = 0; k < 1500; k++) { if (!(w[k] = it_world_start(&o)) || !(r[k] = it_add(w[k], k))) { printf("only %d\\n", k); return 1; } } for (int k = 0; k < 1500; k++) s += it_Row_a0(r[k]) + it_Row_a19(r[k]); printf("%ld\\n", s); for (int k = 0; k < 1500; k++) it_world_end(w[k]); return 0; }`, `${1499 * 1500 + 19 * 1500}`, { ways: ['C'] });
+await test('a program that stops right at the start gives no world and leaves nothing behind', { dud: `pub table Row { n: int }
+pub fn add(n: int) -> Row = new Row(n)
+for i in 0..100 { new Row(i) }
+print("so far")
+assert(len(Row) < 100)
+`, it: STOPS }, `static int told; static void count(const char *s, void *u) { told += !strncmp(s, "this assert", 11); if (told <= 2) oops(s, u); } static void once(const char *s, void *u) { if (told < 2) line(s, u); }
+int main(void) { it_begin(NULL); it_Row *r = it_add(it_w, 4); dud_world_options o = { once, count, 0, 0 }; int none = 0; for (int i = 0; i < 6000; i++) none += dud_world_start(&o) == NULL; printf("%d %d\\n", none, told); printf("%d\\n", (int)it_Row_n(r)); it_world_end(it_w); return dud_w != NULL; }`, `ready
+| so far
+error: this assert is false (line 5 of main.vg)
+| so far
+error: this assert is false (line 5 of main.vg)
+6000 6000
+4`, { ways: ['C'] });
 await test('a C++ handler may throw', { it: STOPS }, `#include <stdexcept>
 #include <string>
-static void raise(const char *s) { throw std::runtime_error(s); } static void loud(const char *s) { if (!strcmp(s, "half of 8")) throw std::string(s); printf("| %s\\n", s); }
-int main() { it_world_options o{}; o.print = loud; o.error = raise; it_world_start(&o); it_Row *r = it_add(1); (void)r;
-  for (int i = 0; i < 3; i++) { try { it_half(3); puts("not here"); } catch (const std::exception &e) { printf("caught %s\\n", e.what()); } printf("%d\\n", it_world_running()); it_world_start(&o); }
-  try { it_Row_n(NULL); puts("not here"); } catch (const std::exception &e) { printf("caught %s\\n", e.what()); } try { it_half(8); puts("not here"); } catch (const std::string &e) { printf("caught %s\\n", e.c_str()); }
-  printf("%d\\n", (int)it_half(4)); it_world_end(); }`, `| ready
+static void raise(const char *s, void *) { throw std::runtime_error(s); } static void loud(const char *s, void *) { if (!strcmp(s, "half of 8")) throw std::string(s); printf("| %s\\n", s); }
+int main() { it_world_options o{}; o.print = loud; o.error = raise; it_begin(&o); it_Row *r = it_add(it_w, 1); (void)r;
+  for (int i = 0; i < 3; i++) { try { it_half(it_w, 3); puts("not here"); } catch (const std::exception &e) { printf("caught %s\\n", e.what()); } printf("%d\\n", it_world_running(it_w)); it_begin(&o); }
+  try { it_Row_n(NULL); puts("not here"); } catch (const std::exception &e) { printf("caught %s\\n", e.what()); } try { it_half(it_w, 8); puts("not here"); } catch (const std::string &e) { printf("caught %s\\n", e.c_str()); }
+  printf("%d\\n", (int)it_half(it_w, 4)); it_world_end(it_w); }`, `| ready
 ${`| half of 3
 caught this assert is false (line 3 of main.vg)
 0
@@ -205,30 +258,30 @@ caught half of 8
 2`, { ways: ['C++'] });
 await test('threads, one after the other, also with a small stack', { it: STOPS }, `#include <pthread.h>
 #include <limits.h>
-static it_world_options o; static void *work(void *x) { it_world_start(&o); long r = it_deep(50); it_deep(100000000); *(long *)x = r; it_world_start(&o); return NULL; }
-int main(void) { o.error = oops; o.print = line; size_t sizes[] = { 256 << 10, 1 << 20, 8 << 20, 0 }; for (int i = 0; i < 4; i++) { pthread_attr_t a; pthread_t t; long got = 0; pthread_attr_init(&a); if (sizes[i]) pthread_attr_setstacksize(&a, sizes[i]); pthread_create(&t, &a, work, &got); pthread_join(t, NULL); pthread_attr_destroy(&a); printf("%ld %d\\n", got, (int)it_deep(200)); }
-  it_world_end(); return 0; }`, `| ready
+static it_world_options o; static void *work(void *x) { it_begin(&o); long r = it_deep(it_w, 50); it_deep(it_w, 100000000); *(long *)x = r; it_begin(&o); return NULL; }
+int main(void) { o.error = oops; o.print = line; size_t sizes[] = { 256 << 10, 1 << 20, 8 << 20, 0 }; for (int i = 0; i < 4; i++) { pthread_attr_t a; pthread_t t; long got = 0; pthread_attr_init(&a); if (sizes[i]) pthread_attr_setstacksize(&a, sizes[i]); pthread_create(&t, &a, work, &got); pthread_join(t, NULL); pthread_attr_destroy(&a); printf("%ld %d\\n", got, (int)it_deep(it_w, 200)); }
+  it_world_end(it_w); return 0; }`, `| ready
 error: too much recursion: a function kept calling itself
 | ready
 51 201
 `.repeat(4));
 await test('two libraries and two worlds of the same program in one', { red: GAME, blue: GAME, it: STOPS }, `int main(void) {
-  red_world_start(NULL); blue_world_start(NULL); it_world_start(NULL); red_Player *a = red_arrive("A", 1, 2); blue_Player *b = blue_arrive("B", 3, 4), *c = blue_arrive("C", 5, 6); blue_leave(b); printf("%zu %zu %s %s\\n", red_players().count, blue_players().count, red_Player_name(a), blue_Player_name(c));
-  red_world_end(); printf("%d %d %d\\n", red_Player_gone(a), blue_Player_gone(c), (int)it_half(4)); blue_world_end(); it_world_end(); return 0; }`, `ready
+  red_begin(NULL); blue_begin(NULL); it_begin(NULL); red_Player *a = red_arrive(red_w, "A", 1, 2); blue_Player *b = blue_arrive(blue_w, "B", 3, 4), *c = blue_arrive(blue_w, "C", 5, 6); blue_leave(blue_w, b); printf("%zu %zu %s %s\\n", red_players(red_w).count, blue_players(blue_w).count, red_Player_name(a), blue_Player_name(c));
+  red_world_end(red_w); printf("%d %d %d\\n", red_Player_gone(a), blue_Player_gone(c), (int)it_half(it_w, 4)); blue_world_end(blue_w); it_world_end(it_w); return 0; }`, `ready
 1 1 A C
 half of 4
 1 0 2`);
 await test('thousands of worlds and frames take no more memory than a few', { game: GAME, it: STOPS }, `static long used(void) { long all = 0, here = 0; FILE *f = fopen("/proc/self/statm", "r"); if (!f || fscanf(f, "%ld %ld", &all, &here) != 2) puts("no statm"); if (f) fclose(f); return here * 4; } // not the peak: that starts with the one of the program that started this one
-int main(void) { game_world_options o = { line, oops, 0 }; it_world_options q = { 0 }; long early = 0; char big[5000]; memset(big, 'x', 4999); big[4999] = 0; int rounds = ROUNDS; // each world leaves something behind in every corner
-  for (int i = 0; i < rounds; i++) { game_world_start(&o); game_Player *p = NULL; for (int k = 0; k < 40; k++) { p = game_arrive(big, k, i); game_shoot(p, k); } for (int k = 0; k < 40; k++) { game_Player_list l = game_players(); for (size_t j = 0; j < l.count; j++) if (game_Player_name(l.items[j])[0] != 'x') puts("wrong"); if (k % 8 == 0) game_leave(p = l.items[l.count - 1]); game_world_tidy(); }
+int main(void) { game_world_options o = { line, oops, 0, 0 }; it_world_options q = { 0 }; long early = 0; char big[5000]; memset(big, 'x', 4999); big[4999] = 0; int rounds = ROUNDS; // each world leaves something behind in every corner
+  for (int i = 0; i < rounds; i++) { game_begin(&o); game_Player *p = NULL; for (int k = 0; k < 40; k++) { p = game_arrive(game_w, big, k, i); game_shoot(game_w, p, k); } for (int k = 0; k < 40; k++) { game_Player_list l = game_players(game_w); for (size_t j = 0; j < l.count; j++) if (game_Player_name(l.items[j])[0] != 'x') puts("wrong"); if (k % 8 == 0) game_leave(game_w, p = l.items[l.count - 1]); game_world_tidy(game_w); }
     if (!game_Player_gone(p)) puts("still here");
-    if (i % 20 == 0) { q.error = oops; q.print = NULL; it_world_start(&q); it_build(9); } if (i == rounds / 10) early = used(); }
-  game_world_end(); it_world_end(); printf("%d\\n", used() < early + 2000); printf("%d errors\\n", errors); return 0; }`.replace('ROUNDS', '400'), `${'ready\nerror: no more than 8, please (line 5 of main.vg)\n'.repeat(20)}1\n20 errors`, { ways: ['C'] });
+    if (i % 20 == 0) { q.error = oops; q.print = NULL; it_begin(&q); it_build(it_w, 9); } if (i == rounds / 10) early = used(); }
+  game_world_end(game_w); it_world_end(it_w); printf("%d\\n", used() < early + 2000); printf("%d errors\\n", errors); return 0; }`.replace('ROUNDS', '400'), `${'ready\nerror: no more than 8, please (line 5 of main.vg)\n'.repeat(20)}1\n20 errors`, { ways: ['C'] });
 await test('a text used after tidying up is found by the memory detectors', { game: GAME }, `int main(void) {
-  game_world_options o = { line, oops, 0 }; game_world_start(&o); const char *s = game_Player_name(game_arrive("Ada", 1, 2)); printf("%s\\n", s); fflush(stdout); game_world_tidy(); printf("%s\\n", s); return 0; }`, 'Ada', { ways: ['memory'], end: 1, says: /heap-use-after-free/ });
+  game_world_options o = { line, oops, 0, 0 }; game_begin(&o); const char *s = game_Player_name(game_arrive(game_w, "Ada", 1, 2)); printf("%s\\n", s); fflush(stdout); game_world_tidy(game_w); printf("%s\\n", s); return 0; }`, 'Ada', { ways: ['memory'], end: 1, says: /heap-use-after-free/ });
 await test('rows that come and go take the same few places', { game: GAME }, `static long used(void) { long all = 0, here = 0; FILE *f = fopen("/proc/self/statm", "r"); if (!f || fscanf(f, "%ld %ld", &all, &here) != 2) puts("no statm"); if (f) fclose(f); return here * 4; }
-int main(void) { game_world_options o = { line, oops, 0 }; game_world_start(&o); game_Player *stays = game_arrive("stays", 7, 0); long early = 0; for (int i = 0; i < 300000; i++) { game_leave(game_arrive("goes", i, 0)); if (i == 1000) early = used(); }
-  printf("%d %g %zu\\n", used() < early + 1000, game_Player_x(stays), game_players().count); game_world_end(); return errors; }`, '1 7 1', { ways: ['C'] });
+int main(void) { game_world_options o = { line, oops, 0, 0 }; game_begin(&o); game_Player *stays = game_arrive(game_w, "stays", 7, 0); long early = 0; for (int i = 0; i < 300000; i++) { game_leave(game_w, game_arrive(game_w, "goes", i, 0)); if (i == 1000) early = used(); }
+  printf("%d %g %zu\\n", used() < early + 1000, game_Player_x(stays), game_players(game_w).count); game_world_end(game_w); return errors; }`, '1 7 1', { ways: ['C'] });
 const EDGES = `pub fn next(n: int) -> int = n + 1
 pub fn same(n: int) -> int = n
 pub fn mix(a: byte, b: i32, c: f32, d: bool, e: float, f: int) -> float = float(a) + float(b) + c.float() + (if d { 1.0 } else { 0.0 }) + e + float(f)
@@ -259,13 +312,13 @@ pub fn word(w: Word) -> Word = match w {
 pub fn many(default: int, auto: int) -> int = default * 10 + auto
 `;
 await test('extreme numbers, bytes, trees and names that C has taken', { edge: EDGES }, `#include <math.h>
-int main(void) { edge_world_options o = { line, oops, 7 }; edge_world_start(&o); printf("%lld %lld\\n", (long long)edge_next(INT64_MAX - 1), (long long)edge_same(INT64_MIN)); printf("%.17g\\n", edge_mix(255, INT32_MIN, 0.5f, true, 1e-3, -(1LL << 53)));
-  printf("[%s]\\n", edge_zero()); printf("%zu\\n", edge_zeros().count); uint8_t b[] = { 0, 255, 7 }; edge_byte_list bl = { b, 3 }; bl = edge_bytes(bl); printf("%d %d %d\\n", bl.items[0], bl.items[1], bl.items[2]); bool f[] = { true, false }; edge_bool_list fl = { f, 2 }; fl = edge_flags(fl); printf("%d %d\\n", fl.items[0], fl.items[1]);
-  edge_say("one\\ntwo"); edge_say(""); printf("%d %d\\n", (int)edge_typed(), (int)edge_words()); double x = edge_draws(); edge_world_start(&o); printf("%d\\n", x == edge_draws()); o.seed = 8; edge_world_start(&o); printf("%d\\n", x == edge_draws()); edge_nothing();
-  edge_Tree t = edge_tower(4); printf("%d %d %d\\n", (int)edge_weigh(t), (int)t.kids.items[0].n, (int)t.kids.items[0].kids.items[1].n); edge_maybe_int m = edge_maybe(3); m = edge_double(m); printf("%d %d %d\\n", m.has, (int)m.value, edge_maybe(-1).has);
-  edge_Odd z = { 1, 2.5, 3, "end" }; z = edge_odd(z); printf("%d %g %d %s\\n", z.short_, z.class_, z.static_, z.errno_); edge_Word w; memset(&w, 0, sizeof w); w.kind = edge_Word_New; w.New.register_ = 2; w.New.union_ = "u"; w = edge_word(w); printf("%d %d %s\\n", w.kind == edge_Word_New, (int)w.New.register_, w.New.union_); w = edge_word(w); printf("%d\\n", w.kind == edge_Word_NULL);
-  edge_maybe_Tag g[2]; memset(g, 0, sizeof g); g[0].value.of.kind = (edge_Word_kind)9; g[1].has = true; g[1].value.name = "tag"; edge_maybe_Tag_list gs = { g, 2 }; printf("%s %s %d\\n", edge_label(g[0]), edge_label(g[1]), (int)edge_labels(gs)); g[1].value.name = NULL; edge_labels(gs); g[1].has = false; g[0].has = true; g[0].value.name = "x"; edge_labels(gs);
-  printf("%d\\n", (int)edge_many(4, 2)); edge_world_end(); printf("%d errors\\n", errors); return 0; }`, `9223372036854775807 -9223372036854775808
+int main(void) { edge_world_options o = { line, oops, 0, 7 }; edge_begin(&o); printf("%lld %lld\\n", (long long)edge_next(edge_w, INT64_MAX - 1), (long long)edge_same(edge_w, INT64_MIN)); printf("%.17g\\n", edge_mix(edge_w, 255, INT32_MIN, 0.5f, true, 1e-3, -(1LL << 53)));
+  printf("[%s]\\n", edge_zero(edge_w)); printf("%zu\\n", edge_zeros(edge_w).count); uint8_t b[] = { 0, 255, 7 }; edge_byte_list bl = { b, 3 }; bl = edge_bytes(edge_w, bl); printf("%d %d %d\\n", bl.items[0], bl.items[1], bl.items[2]); bool f[] = { true, false }; edge_bool_list fl = { f, 2 }; fl = edge_flags(edge_w, fl); printf("%d %d\\n", fl.items[0], fl.items[1]);
+  edge_say(edge_w, "one\\ntwo"); edge_say(edge_w, ""); printf("%d %d\\n", (int)edge_typed(edge_w), (int)edge_words(edge_w)); double x = edge_draws(edge_w); edge_begin(&o); printf("%d\\n", x == edge_draws(edge_w)); o.seed = 8; edge_begin(&o); printf("%d\\n", x == edge_draws(edge_w)); edge_nothing(edge_w);
+  edge_Tree t = edge_tower(edge_w, 4); printf("%d %d %d\\n", (int)edge_weigh(edge_w, t), (int)t.kids.items[0].n, (int)t.kids.items[0].kids.items[1].n); edge_maybe_int m = edge_maybe(edge_w, 3); m = edge_double(edge_w, m); printf("%d %d %d\\n", m.has, (int)m.value, edge_maybe(edge_w, -1).has);
+  edge_Odd z = { 1, 2.5, 3, "end" }; z = edge_odd(edge_w, z); printf("%d %g %d %s\\n", z.short_, z.class_, z.static_, z.errno_); edge_Word w; memset(&w, 0, sizeof w); w.kind = edge_Word_New; w.New.register_ = 2; w.New.union_ = "u"; w = edge_word(edge_w, w); printf("%d %d %s\\n", w.kind == edge_Word_New, (int)w.New.register_, w.New.union_); w = edge_word(edge_w, w); printf("%d\\n", w.kind == edge_Word_NULL);
+  edge_maybe_Tag g[2]; memset(g, 0, sizeof g); g[0].value.of.kind = (edge_Word_kind)9; g[1].has = true; g[1].value.name = "tag"; edge_maybe_Tag_list gs = { g, 2 }; printf("%s %s %d\\n", edge_label(edge_w, g[0]), edge_label(edge_w, g[1]), (int)edge_labels(edge_w, gs)); g[1].value.name = NULL; edge_labels(edge_w, gs); g[1].has = false; g[0].has = true; g[0].value.name = "x"; edge_labels(edge_w, gs);
+  printf("%d\\n", (int)edge_many(edge_w, 4, 2)); edge_world_end(edge_w); printf("%d errors\\n", errors); return 0; }`, `9223372036854775807 -9223372036854775808
 -9007201402224384
 error: zero: the answer has a text with a zero byte in it, and for C the text would end there. Return the bytes as \`[byte]\` instead
 [(null)]
@@ -298,10 +351,10 @@ pub fn rows() -> [P] = [p for p in P]
 pub fn drop_odd() { for p in P where p.n % 2 == 1 { delete p }; commit }
 pub fn long_text(n: int) -> text = "é".repeat(n)
 ` }, `#include <stdlib.h>
-int main(void) { big_world_options o = { line, oops, 0 }; big_world_start(&o); size_t n = 1000000; big_Spot *xs = (big_Spot *)malloc(n * sizeof *xs); const char **ts = (const char **)malloc(n * sizeof *ts); for (size_t i = 0; i < n; i++) { xs[i].x = (double)i; xs[i].y = -(double)i; ts[i] = i % 2 ? "odd" : "even"; }
-  big_Spot_list l = { xs, n }; l = big_turn(l); printf("%zu %g %g\\n", l.count, l.items[999999].x, l.items[999999].y); big_text_list t = { ts, n }; printf("%d\\n", (int)big_sizes(t)); free(xs); free(ts); big_world_tidy();
-  big_make(200000); big_P_list a = big_rows(); long s = 0; for (size_t i = 0; i < a.count; i++) s += big_P_n(a.items[i]); printf("%zu %ld\\n", a.count, s); big_drop_odd(); int wrong = 0; for (size_t i = 0; i < a.count; i++) wrong += big_P_gone(a.items[i]) != (i % 2 == 1) || (i % 2 == 0 && big_P_n(a.items[i]) != (int64_t)i); printf("%d\\n", wrong);
-  big_P_list c = big_rows(); for (size_t i = 0; i < c.count; i++) wrong += c.items[i] != a.items[2 * i]; printf("%zu %d\\n", c.count, wrong); printf("%zu\\n", strlen(big_long_text(3000000))); big_world_end(); return errors; }`.replace('int main', 'int main'), `1000000 -999999 999999
+int main(void) { big_world_options o = { line, oops, 0, 0 }; big_begin(&o); size_t n = 1000000; big_Spot *xs = (big_Spot *)malloc(n * sizeof *xs); const char **ts = (const char **)malloc(n * sizeof *ts); for (size_t i = 0; i < n; i++) { xs[i].x = (double)i; xs[i].y = -(double)i; ts[i] = i % 2 ? "odd" : "even"; }
+  big_Spot_list l = { xs, n }; l = big_turn(big_w, l); printf("%zu %g %g\\n", l.count, l.items[999999].x, l.items[999999].y); big_text_list t = { ts, n }; printf("%d\\n", (int)big_sizes(big_w, t)); free(xs); free(ts); big_world_tidy(big_w);
+  big_make(big_w, 200000); big_P_list a = big_rows(big_w); long s = 0; for (size_t i = 0; i < a.count; i++) s += big_P_n(a.items[i]); printf("%zu %ld\\n", a.count, s); big_drop_odd(big_w); int wrong = 0; for (size_t i = 0; i < a.count; i++) wrong += big_P_gone(a.items[i]) != (i % 2 == 1) || (i % 2 == 0 && big_P_n(a.items[i]) != (int64_t)i); printf("%d\\n", wrong);
+  big_P_list c = big_rows(big_w); for (size_t i = 0; i < c.count; i++) wrong += c.items[i] != a.items[2 * i]; printf("%zu %d\\n", c.count, wrong); printf("%zu\\n", strlen(big_long_text(big_w, 3000000))); big_world_end(big_w); return errors; }`.replace('int main', 'int main'), `1000000 -999999 999999
 3500000
 200000 19999900000
 0
@@ -322,10 +375,10 @@ const hex = x => { if (x !== x) return 'nan'; const b = new DataView(new ArrayBu
 async function twin(src, script, more = {}) {
   const js = compile(src, { js: true }), own = compile(src, { lib: asLib('it'), runtime }); for (const r of [js, own]) if (!r.ok) throw new Error(r.errors.map(e => formatError(src, e)).join('\n'));
   const { start } = await import('data:text/javascript;base64,' + b64(emitJs({ js: js.prog.js, bytes: js.bytes, data: js.data, files: js.files.map(f => f.name), leftOut: js.ck.leftOut }, { name: 'it.vg', glue, runtime: wasm, base64: b64 }).text));
-  const { types, rows, doors } = own.prog.js, { type, names, field } = own.lib, want = [], c = [], held = []; let world, values = 0;
+  const { types, rows, doors } = own.prog.js, { type, names, field } = own.lib, want = [], c = [], held = [], worlds = []; let at = 0, values = 0; // `at`: which of the worlds gets the calls
   const str = v => `"${[...new TextEncoder().encode(v)].map(b => b > 34 && b < 127 && b !== 92 && b !== 63 || b === 32 ? String.fromCharCode(b) : '\\' + b.toString(8).padStart(3, '0')).join('')}"`, plain = t => t[2].every(v => !v[1].length);
   // how both sides write a value down. Floats by their bits, and a row as its number among all rows that ever came out
-  const show = (i, v) => { const t = types[i]; values++; switch (t[0]) { case 'float': case 'f32': return hex(v); case 'text': return str(v); case 'row': { let k = held.findIndex(h => h.row === v); if (k < 0) k = held.push({ row: v, t: t[1] }) - 1; return '#' + k; } case 'opt': return v === null ? 'none' : show(t[1], v); case 'list': return `[${v.map(x => show(t[1], x)).join(' ')}]`;
+  const show = (i, v) => { const t = types[i]; values++; switch (t[0]) { case 'float': case 'f32': return hex(v); case 'text': return str(v); case 'row': { let k = held.findIndex(h => h.row === v); if (k < 0) k = held.push({ row: v, t: t[1], w: at }) - 1; return '#' + k; } case 'opt': return v === null ? 'none' : show(t[1], v); case 'list': return `[${v.map(x => show(t[1], x)).join(' ')}]`;
     case 'struct': return `{${t[2].map(([n, u]) => show(u, v[n])).join(' ')}}`; case 'enum': return plain(t) ? v : `${v.kind}{${t[2].find(x => x[0] === v.kind)[1].map(([n, u]) => show(u, v[n])).join(' ')}}`; default: return String(v); } };
   const shows = types.map((t, i) => { const x = f => `show${f}`, T = type(i), head = `static void show${i}(${T} v)`; return [head + ';', head + ' { ' + ({ int: 'printf("%lld", (long long)v);', i32: 'printf("%d", v);', byte: 'printf("%d", v);', bool: 'printf(v ? "true" : "false");', float: 'bits(v);', f32: 'bits(v);', text: 'chars(v);' }[t[0]] ?? { row: () => `held(v, ${t[1]});`, list: () => `printf("["); for (size_t k = 0; k < v.count; k++) { if (k) printf(" "); ${x(t[1])}(v.items[k]); } printf("]");`,
     opt: () => `if (!${T.endsWith('*') ? 'v' : 'v.has'}) printf("none"); else ${x(t[1])}(${T.endsWith('*') ? 'v' : 'v.value'});`, struct: () => `printf("{"); ${t[2].map(([n, u]) => `${x(u)}(v.${field(n)});`).join(' printf(" "); ')} printf("}");`,
@@ -335,23 +388,24 @@ async function twin(src, script, more = {}) {
     case 'enum': { const k = t[2].findIndex(x => x[0] === (plain(t) ? v : v.kind)); return plain(t) ? names.get(`${i}.${k}`) : `(${T}){ .kind = ${names.get(`${i}.${k}`)}${t[2][k][1].length ? `, .${v.kind} = { ${t[2][k][1].map(([n, u]) => lit(u, v[n])).join(', ')} }` : ''} }`; } default: return String(v); } };
   const alike = m => m.replace(/\.V\d+_\d+(?=\.)/g, '').replace(/ Ask it_\w+ first| Look at `.gone` first/g, '').replace(/\b(short|class|errno|union)_\b/g, '$1').replace(/, so it has no `(\w+)` any more/, ''); // C names the case of an enum too, and a few names get a `_`
   const attempt = (f, i, code, name) => { const at = c.length; c.push(''); let v; try { v = f(); } catch (e) { want.push('error ' + alike(e.message).replace(/^this (\w+) is gone/, `$1_${name}: this $1 is gone`)); c[at] = `(void)${code};`; return e; } if (i === null) c[at] = `${code};`; else { want.push('= ' + show(i, v)); c[at] = `{ ${type(i)} v = ${code}; if (!failed) { printf("= "); show${i}(v); puts(""); } failed = 0; }`; } return v; };
-  const api = { types, doors, rows, held, begin: async () => { world = await start({ print: l => want.push('| ' + l) }); held.length = 0; c.push('nh = 0; it_world_start(&o);'); },
-    call(name, ...args) { const d = doors.find(d => d.name === name), given = args.map((a, k) => lit(d.params[k][1], a)); return attempt(() => world[name](...args), d.ret, `it_${name}(${given.join(', ')})`, name); },
+  const api = { types, doors, rows, held, begin: async (k = 0) => { at = k; worlds[k] = await start({ print: l => want.push(`${k}| ` + l) }); held.forEach(h => { if (h.w === k) h.over = true; }); c.push(`it_world_end(w[${k}]); w[${k}] = it_world_start(&o[${k}]);`); },
+    use(k) { at = k; }, mine: () => held.filter(h => h.w === at && !h.over), others: () => held.filter(h => h.w !== at && !h.over && !h.row.gone),
+    call(name, ...args) { const d = doors.find(d => d.name === name), given = args.map((a, k) => lit(d.params[k][1], a)); return attempt(() => worlds[at][name](...args), d.ret, `it_${name}(${[`w[${at}]`, ...given].join(', ')})`, name); },
     look(k, f) { const h = held[k], t = rows[h.t], [n, , u] = t.fields.find(x => x[0] === f); return attempt(() => h.row[f], u, `it_${t.name}_${n}((it_${t.name} *)h[${k}])`, n); },
-    gone() { want.push('gone ' + held.map(h => +h.row.gone).join('')); c.push('gone();'); } };
+    gone() { want.push('gone ' + held.map(h => +(h.over || h.row.gone)).join('')); c.push('gone();'); } };
   await script(api); const main = `#include <stdio.h>
 #include <string.h>
 #include <math.h>
 #include "it.h"
-static void *h[100000]; static unsigned char of[100000]; static int nh, failed; static void line(const char *s) { printf("| %s\\n", s); } static void oops(const char *s) { printf("error %s\\n", s); failed = 1; }
+static void *h[100000]; static unsigned char of[100000]; static int nh, failed; static void line(const char *s, void *user) { printf("%s| %s\\n", (char *)user, s); } static void oops(const char *s, void *user) { (void)user; printf("error %s\\n", s); failed = 1; }
 static double num(unsigned long long u) { double x; memcpy(&x, &u, 8); return x; } static void bits(double x) { unsigned long long u; memcpy(&u, &x, 8); if (x != x) printf("nan"); else printf("%llx", u); }
 static void chars(const char *s) { putchar('"'); for (; *s; s++) { unsigned char b = (unsigned char)*s; if ((b > 34 && b < 127 && b != 92 && b != 63) || b == 32) putchar(b); else printf("\\\\%03o", b); } putchar('"'); }
 static void held(void *p, int t) { int k = nh - 1; while (k >= 0 && (h[k] != p || of[k] != t)) k--; if (k < 0) { h[k = nh++] = p; of[k] = (unsigned char)t; } printf("#%d", k); }
 static void gone(void) { printf("gone "); for (int k = 0; k < nh; k++) switch (of[k]) { ${rows.map((t, j) => `case ${j}: putchar('0' + it_${t.name}_gone((it_${t.name} *)h[k])); break;`).join(' ')} } puts(""); }
 ${shows.map(x => x[0]).join('\n')}\n${shows.map(x => x[1]).join('\n')}
-static const it_world_options o = { line, oops, 0 };
-${Array.from({ length: Math.ceil(c.length / 200) }, (_, k) => `static void part${k}(void) {\n  ${c.slice(k * 200, k * 200 + 200).map(x => /failed = 0/.test(x) || /^nh|^printf/.test(x) ? x : x + ' failed = 0;').join('\n  ')}\n}`).join('\n')}
-int main(void) { ${Array.from({ length: Math.ceil(c.length / 200) }, (_, k) => `part${k}(); `).join('')}it_world_end(); return 0; }
+static it_world *w[3]; static const it_world_options o[3] = { { line, oops, "0", 0 }, { line, oops, "1", 0 }, { line, oops, "2", 0 } };
+${Array.from({ length: Math.ceil(c.length / 200) }, (_, k) => `static void part${k}(void) {\n  ${c.slice(k * 200, k * 200 + 200).map(x => /failed = 0/.test(x) || /^it_world/.test(x) ? x : x + ' failed = 0;').join('\n  ')}\n}`).join('\n')}
+int main(void) { ${Array.from({ length: Math.ceil(c.length / 200) }, (_, k) => `part${k}(); `).join('')}for (int k = 0; k < 3; k++) it_world_end(w[k]); return 0; }
 `;
   for (const how of more.ways ?? ['C', 'memory']) {
     const dir = path.join(root, `twin${++twins}`), r = await make(dir, { it: src }, main, how, { quiet: true }), got = alike(r.out).trimEnd().split('\n'), k = want.findIndex((x, i) => x !== got[i]);
@@ -407,16 +461,18 @@ pub fn again${i}(v: ${t}, n: int) -> [${t}] = [v for i in 0..n]`).join('\n')}
 `;
   return twin(src, async w => {
     const value = i => { const t = w.types[i], u = t[1]; switch (t[0]) { case 'int': return pick([0, -1, R(1000), 2 ** 53 - 1, -(2 ** 53 - 1), 2 ** 32 + R(9), -(2 ** 31)]); case 'i32': return pick([0, 2 ** 31 - 1, -(2 ** 31), R(100)]); case 'byte': return R(256); case 'float': return pick([0.1, -0, 1e300, Infinity, NaN, R(100) / 7]); case 'f32': return pick([0.5, -2, Math.fround(0.1), Infinity]); case 'bool': return chance(50);
-      case 'text': return pick(['', 'a', '\ufeffb', 'héé 🐸', 'x'.repeat(R(200)), '?\n"\\', '{b}']); case 'list': return Array.from({ length: pick([0, 1, 2, 5]) }, () => value(u)); case 'opt': return chance(30) ? null : value(u); case 'row': { const ps = w.held.filter(h => h.t === t[1]), here = ps.filter(h => !h.row.gone); return (here.length && !chance(2) ? pick(here) : pick(ps)).row; }
+      case 'text': return pick(['', 'a', '\ufeffb', 'héé 🐸', 'x'.repeat(R(200)), '?\n"\\', '{b}']); case 'list': return Array.from({ length: pick([0, 1, 2, 5]) }, () => value(u)); case 'opt': return chance(30) ? null : value(u); case 'row': { const ps = w.mine().filter(h => h.t === t[1]), here = ps.filter(h => !h.row.gone), far = w.others().filter(h => h.t === t[1]); return (far.length && chance(2) ? pick(far) : here.length && !chance(2) ? pick(here) : pick(ps)).row; }
       case 'struct': return Object.fromEntries(t[2].map(([n, x]) => [n, value(x)])); case 'enum': { const [v, fs] = pick(t[2]); return t[2].every(x => !x[1].length) ? v : { kind: v, ...Object.fromEntries(fs.map(([n, x]) => [n, value(x)])) }; } } };
     const call = name => w.call(name, ...w.doors.find(d => d.name === name).params.map(p => value(p[1])));
-    for (let world = 0; world < 2; world++) {
-      await w.begin(); for (let k = 0; k < 4; k++) w.call('row', k); const p = w.doors.find(d => d.name === 'drop').params[0][1], own = w.types[w.types[p][1]][1];
+    const fresh = async k => { await w.begin(k); for (let j = 0; j < 4; j++) w.call('row', j); };
+    for (let k = 0; k < 3; k++) await fresh(k); // three worlds, and the calls jump between them
+    for (let round = 0; round < 2; round++) {
+      const p = w.doors.find(d => d.name === 'drop').params[0][1], own = w.types[w.types[p][1]][1];
       for (let k = 0; k < 40; k++) {
-        const i = R(4), q = R(12); if (q < 3) call('echo' + i); else if (q < 6) call('keep' + i); else if (q === 6) w.call('again' + i, value(w.doors.find(d => d.name === 'echo' + i).params[0][1]), R(4)); else if (q === 7) call('mixed'); else if (q === 8) w.call('row', k); else if (q === 9 && k > 9) w.call('drop', w.held.filter(h => h.t === own && chance(20)).map(h => h.row)); else if (q === 10) w.call('kept' + i); else if (q === 11 && chance(60)) w.call('trial', 2 * R(20), R(3)); else w.call(...pick([['half', 2 * R(9)], ['ahead', R(9)], ['dice'], ['long', R(3)]]));
-        for (let j = 0; j < w.held.length; j++) if (chance(20)) w.look(j, pick(w.rows[w.held[j].t].fields)[0]); if (k % 8 === 0) w.gone();
+        if (chance(40)) w.use(R(3)); const i = R(4), q = R(12); if (q < 3) call('echo' + i); else if (q < 6) call('keep' + i); else if (q === 6) w.call('again' + i, value(w.doors.find(d => d.name === 'echo' + i).params[0][1]), R(4)); else if (q === 7) call('mixed'); else if (q === 8) w.call('row', k); else if (q === 9 && k > 9) w.call('drop', w.mine().filter(h => h.t === own && chance(20)).map(h => h.row)); else if (q === 10) w.call('kept' + i); else if (q === 11 && chance(60)) w.call('trial', 2 * R(20), R(3)); else w.call(...pick([['half', 2 * R(9)], ['ahead', R(9)], ['dice'], ['long', R(3)]]));
+        for (let j = 0; j < w.held.length; j++) if (!w.held[j].over && chance(12)) w.look(j, pick(w.rows[w.held[j].t].fields)[0]); if (k % 8 === 0) w.gone();
       }
-      w.gone(); w.call(...pick([['half', 3], ['trial', 7, 1], ['trial', 8, 3], ['long', 5], ['dice']])); // most of these stop the world, in the middle of something
+      const k = R(3); w.gone(); w.use(k); w.call(...pick([['half', 3], ['trial', 7, 1], ['trial', 8, 3], ['long', 5], ['dice']])); await fresh(k); w.gone(); // most of these stop one world in the middle of something. The other two go on
     }
   }, { save: process.env.SAVE });
 }

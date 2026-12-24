@@ -7,6 +7,7 @@
 #define SYS extern __declspec(dllimport)
 typedef unsigned long U4; // `long` has 32 bits here
 SYS void *VirtualAlloc(void *at, size_t size, U4 how, U4 access);
+SYS int VirtualFree(void *at, size_t size, U4 how);
 SYS U4 GetFullPathNameW(const wchar_t *name, U4 room, wchar_t *full, wchar_t **last);
 SYS U4 GetFileAttributesW(const wchar_t *name);
 SYS int MoveFileExW(const wchar_t *from, const wchar_t *to, U4 how);
@@ -26,6 +27,7 @@ SYS int ReadConsoleW(void *h, void *to, U4 room, U4 *n, void *);
 // ---------------------------------------------------------------- memory for tables: first the addresses, then, as a table fills, memory behind them
 static inline P rt_pages(size_t n) { return VirtualAlloc(0, n, 0x2000 /* reserve */, 1 /* nobody may touch it */); }
 static inline int rt_pages_open(P p, size_t n) { return VirtualAlloc(p, n, 0x1000 /* commit */, 4 /* read and write */) != 0; }
+static inline void rt_pages_end(P p, size_t n) { (void)n; VirtualFree(p, 0, 0x8000 /* all of it */); }
 
 // ---------------------------------------------------------------- the end of the stack
 #define pause() Sleep(0xFFFFFFFFu)

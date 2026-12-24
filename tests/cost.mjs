@@ -1,7 +1,7 @@
 // Costs have to follow what a program changes, not how large its tables are. Each limit is many times what the work takes, and far below what it took before 0.03.
-import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
-import { compile, formatError } from '../src/verdigris.js'; import { instantiate } from '../src/host.js';
-const rt = new WebAssembly.Module(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../runtime/rt.wasm'))); let bad = 0, n = 0;
+import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { spawnSync } from 'node:child_process'; import { fileURLToPath } from 'node:url';
+import { compile, formatError } from '../src/verdigris.js'; import { instantiate } from '../src/host.js'; import { gccOptions } from '../src/emit_c.js';
+const here = path.dirname(fileURLToPath(import.meta.url)), rt = new WebAssembly.Module(fs.readFileSync(path.join(here, '../runtime/rt.wasm'))); let bad = 0, n = 0;
 // each program prints the milliseconds that count
 const CASES = [
   ['delete a chain of 40,000 rows in the worst order', 60, 0, `
@@ -124,4 +124,13 @@ for (const [name, limit, mb, src, unit = 'ms'] of CASES) {
     let out = ''; const p = instantiate(rt, r.bytes, r.data, { write: s => { out += s; } }); p.main(); best = Math.min(best, parseFloat(out.trimEnd().split('\n').pop())); mem = p.memory() / 2 ** 20; }
   const ok = best <= limit && (!mb || mem <= mb); n++; if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${best.toFixed(1)} ${unit}, at most ${limit}${mb ? `; ${mem.toFixed(0)} MB, at most ${mb}` : ''}`);
 }
+// Natively, no two of 24 columns may begin at the same place within a page, or within 256 MB. Processors sort their fast memory by those parts of an address, and a loop over such columns was eleven times slower on one from AMD.
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vgcost-')), names = Array.from({ length: 24 }, (_, i) => `a${i}`), c = compile(`table T { ${names.map(a => `${a}: int`).join(', ')} }\nnew T(${names.map(() => 1).join(', ')})\nfor t in T { ${names.map(a => `t.${a} += 1`).join('; ')} }\nprint(sum(${names.map(a => `t.${a}`).join(' + ')} for t in T))`, { target: 'c', runtime: path.join(here, '../runtime/rt.c') }).c;
+fs.writeFileSync(path.join(dir, 'columns.c'), `#define main program\n${c}\n#undef main\nint main(int n, char **a) { program(n, a); ${names.map(a => `printf("%zu\\n", (size_t)T$${a});`).join(' ')} return 0; }`);
+const g = spawnSync('gcc', [...gccOptions(false), '-o', path.join(dir, 'columns'), path.join(dir, 'columns.c'), '-lm'], { encoding: 'utf8' });
+if (g.error) console.log('gcc was not found, so nobody looked where columns begin'); else {
+  const [sum, ...at] = spawnSync(path.join(dir, 'columns'), { encoding: 'utf8' }).stdout.trim().split('\n').map(BigInt), ok = sum === 48n && at.length === 24 && [[6n, 12n], [12n, 28n]].every(([lo, hi]) => new Set(at.map(a => a % (1n << hi) >> lo)).size === 24);
+  n++; if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} 24 columns begin at 24 different places${ok ? '' : `: ${g.stderr}${at.map(a => a.toString(16)).join(' ')}`}`);
+}
+fs.rmSync(dir, { recursive: true, force: true, maxRetries: 9 });
 console.log(`${n - bad} of ${n} costs stay in proportion`); process.exit(bad ? 1 : 0);

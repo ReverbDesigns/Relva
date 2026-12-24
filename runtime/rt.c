@@ -51,6 +51,7 @@ static int memcmp_(const void *a, const void *b, size_t n) { const u8 *x = a, *y
 #include <ucontext.h>
 static inline P rt_pages(size_t n) { P p = mmap(0, n, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0); return p == MAP_FAILED ? 0 : p; } // addresses without memory behind them
 static inline int rt_pages_open(P p, size_t n) { return !mprotect(p, n, PROT_READ | PROT_WRITE); } // now with memory, all zero
+static inline void rt_pages_end(P p, size_t n) { munmap(p, n); }
 #endif
 #ifdef VG_LIB
 #include <setjmp.h>
@@ -200,18 +201,30 @@ RT(rt_col_grow) P rt_col_grow(P b, i32 w, i32 oldcap, i32 newcap) {
   P q = rt_alloc((i64)newcap * w); if (b) { memcpy(q, b, (size_t)oldcap * w); rt_free(b, (i64)oldcap * w); } rt_live -= b ? 0 : 1; return q;
 }
 #elif defined(VG_ASAN)
-static __attribute__((unused)) P rt_col_reserve(i32 w) { (void)w; return 0; }
+static __attribute__((unused)) P rt_col_reserve(i32 w, i32 k) { (void)w; (void)k; return 0; }
+static __attribute__((unused)) void rt_col_drop(P b, i32 w, i32 k) { (void)b; (void)w; (void)k; } // it is a block like all others
 static P rt_col_grow(P b, i32 w, i32 oldcap, i32 newcap) { P q = rt_get((size_t)newcap * w); if (b) { memcpy(q, b, (size_t)oldcap * w); rt_give(b); } return q; }
 #else
 // A column gets its whole address range up front and is backed with memory as it fills. It never moves and is never copied.
-static P rt_col_reserve(i32 w) {
-  P p = rt_pages(((size_t)1 << 31) * w); if (!p) rt_trap_(T_MEM, 0, 0, 0); return p;
+// Column number k begins a few pages and a line further into its range than the one before. If all of them began at the same place, the fields of one row would compete for the same places
+// in the fast memory of the processor. Those from AMD then took up to eleven times as long for a loop over six columns.
+#ifdef VG_LIB
+#define RT_ROWS ((size_t)1 << 28) // a library may hold thousands of worlds, and all of them share the addresses that a program can have
+#else
+#define RT_ROWS ((size_t)1 << 31)
+#endif
+#define RT_ASIDE(k) ((size_t)((k) & 63) * (5 * 4096 + 64))
+#define RT_RANGE(w) (RT_ROWS * (size_t)(w) + ((size_t)1 << 21))
+static P rt_col_reserve(i32 w, i32 k) {
+  P p = rt_pages(RT_RANGE(w)); if (!p) rt_trap_(T_MEM, 0, 0, 0); return p + RT_ASIDE(k);
 }
+static __attribute__((unused)) void rt_col_drop(P b, i32 w, i32 k) { rt_pages_end(b - RT_ASIDE(k), RT_RANGE(w)); }
 static COLD P rt_col_grow(P b, i32 w, i32 oldcap, i32 newcap) {
-  size_t a = ((size_t)(u32)oldcap * w + 4095) & ~(size_t)4095, z = ((size_t)(u32)newcap * w + 4095) & ~(size_t)4095;
-  if (z > a && !rt_pages_open(b + a, z - a)) rt_trap_(T_MEM, 0, 0, 0);
+  if ((u32)newcap > RT_ROWS) rt_trap_(T_MEM, 0, 0, 0);
+  size_t p = (size_t)b & ~(size_t)4095, a = oldcap ? ((size_t)b + (size_t)(u32)oldcap * w + 4095) & ~(size_t)4095 : p, z = ((size_t)b + (size_t)(u32)newcap * w + 4095) & ~(size_t)4095;
+  if (z > a && !rt_pages_open((P)a, z - a)) rt_trap_(T_MEM, 0, 0, 0);
 #ifdef MADV_HUGEPAGE
-  if (z >= (4u << 20)) madvise(b, z, MADV_HUGEPAGE);
+  if (z - p >= (4u << 20)) madvise((P)p, z - p, MADV_HUGEPAGE);
 #endif
   return b;
 }
@@ -229,7 +242,7 @@ RT(rt_next_cap) i32 rt_next_cap(i32 cap) {
 typedef struct { P p; i64 n, cap; } Buf;
 static Buf rt_out, rt_sb, *rt_cur = &rt_out; static i64 rt_mark; static i32 rt_held;
 #ifdef VG_LIB
-static void (*lib_print)(const char *);
+static int lib_listens; // whether somebody gets the lines of this world
 #endif
 static COLD void rt_more(Buf *b, i64 n) {
   i64 c = b->cap ? b->cap : 4096; while (c < b->n + n) c *= 2;
@@ -245,7 +258,7 @@ RT(rt_flush) void rt_flush(void) {
   host_write(rt_out.p, (i32)rt_out.n);
 #else
 #ifdef VG_LIB
-  if (lib_print) return; // the lines wait until the call is over, see lib_said
+  if (lib_listens) return; // the lines wait until the call is over, see lib_said
 #endif
   fwrite(rt_out.p, 1, (size_t)rt_out.n, stdout);
 #endif
@@ -639,3 +652,23 @@ RT(rt_screen_h) f64 rt_screen_h(void) { return rt_fh; }
 RT(rt_touch_x) f64 rt_touch_x(void) { return rt_tx; }
 RT(rt_touch_y) f64 rt_touch_y(void) { return rt_ty; }
 RT(rt_touching) i32 rt_touching(void) { return rt_td; }
+
+#ifdef VG_LIB
+// ---------------------------------------------------------------- everything above that belongs to one world, put aside while another one is here
+typedef struct { i64 live, mark, cut_at; Piece pieces; P bins[64], bump, end; Buf out, sb; i32 held, okv, nroots, croots, fw, fh, td; u64 rng; Root *roots; u32 *fb; f64 tx, ty; } RtKept;
+static void rt_fresh(RtKept *k) { memset(k, 0, sizeof *k); k->rng = RT_FIRST; k->fw = k->fh = 360; k->pieces.prev = k->pieces.next = &rt_pieces; }
+static void rt_keep(RtKept *k) {
+  k->live = rt_live; k->mark = rt_mark; k->cut_at = rt_cut_at; k->pieces = rt_pieces; // the ring of blocks begins at a fixed address too, so both of its ends still fit when it comes back
+#ifndef VG_ASAN
+  memcpy(k->bins, rt_bins, sizeof rt_bins); k->bump = rt_bump; k->end = rt_end;
+#endif
+  k->out = rt_out; k->sb = rt_sb; k->held = rt_held; k->okv = rt_okv; k->nroots = rt_nroots; k->croots = rt_croots; k->fw = rt_fw; k->fh = rt_fh; k->td = rt_td; k->rng = rt_rng; k->roots = rt_roots; k->fb = rt_fb; k->tx = rt_tx; k->ty = rt_ty;
+}
+static void rt_bring(const RtKept *k) {
+  rt_live = k->live; rt_mark = k->mark; rt_cut_at = k->cut_at; rt_pieces = k->pieces; rt_cur = &rt_out;
+#ifndef VG_ASAN
+  memcpy(rt_bins, k->bins, sizeof rt_bins); rt_bump = k->bump; rt_end = k->end;
+#endif
+  rt_out = k->out; rt_sb = k->sb; rt_held = k->held; rt_okv = k->okv; rt_nroots = k->nroots; rt_croots = k->croots; rt_fw = k->fw; rt_fh = k->fh; rt_td = k->td; rt_rng = k->rng; rt_roots = k->roots; rt_fb = k->fb; rt_tx = k->tx; rt_ty = k->ty;
+}
+#endif
