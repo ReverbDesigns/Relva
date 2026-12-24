@@ -26,6 +26,7 @@ if (flag('--js') && cmd !== 'build') { console.error('`--js` goes with `build`: 
 if (flag('--lib') && cmd !== 'build') { console.error('`--lib` goes with `build`: relva build ' + file + ' --lib'); process.exit(2); }
 if (flag('--lib') && flag('--js')) { console.error('one at a time, please: `--js` for JavaScript or `--lib` for C and C++'); process.exit(2); }
 if (!fs.existsSync(file)) { console.error(`there is no file ${file}`); process.exit(2); }
+if (cmd === 'build' && !file.endsWith('.rv')) { console.error(`error: a program has to end in \`.rv\`, so that what is made from it gets another name\n   = try: rename it to \`${path.basename(file).replace(/\.\w+$/, '')}.rv\``); process.exit(2); }
 const src = fs.readFileSync(file, 'utf8'), from = { name: file, load: fileLoader(file) }, bail = es => { for (const e of es) console.error(formatError(src, e, file) + '\n'); process.exit(1); };
 export function build(c, out, paranoid, lib) { // `lib`: '.a' or '.so'
   const tmp = path.join(os.tmpdir(), `relva-${process.pid}.c`); fs.writeFileSync(tmp, c);

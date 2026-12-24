@@ -4,11 +4,11 @@
 
 # Relva
 
-**A programming language that can try a change on its real data, and take it back.**
+**Code that can change its mind.**
 
 [![tests](https://github.com/ReverbDesigns/verdigris-lang/actions/workflows/tests.yml/badge.svg)](https://github.com/ReverbDesigns/verdigris-lang/actions/workflows/tests.yml)
 
-Lasting data lives in tables, like a small database inside the program, and a *link* names a row. That makes three things simple that are hard to get right by hand:
+Relva is a programming language with undo built in. Lasting data lives in tables, like a small database inside the program, and a *link* names a row. That makes three things simple that are hard to get right by hand:
 
 * **Asking what if.** A question makes the change for real, reads the answer, and takes everything back. It runs the same code as the real change, so the two can't disagree.
 * **All of it, or none of it.** One `reject` undoes a whole block: values, links, lists, rows added and deleted, and text it printed.
