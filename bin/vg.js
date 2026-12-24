@@ -27,15 +27,16 @@ if (flag('--lib') && cmd !== 'build') { console.error('`--lib` goes with `build`
 if (flag('--lib') && flag('--js')) { console.error('one at a time, please: `--js` for JavaScript or `--lib` for C and C++'); process.exit(2); }
 if (!fs.existsSync(file)) { console.error(`there is no file ${file}`); process.exit(2); }
 const src = fs.readFileSync(file, 'utf8'), from = { name: file, load: fileLoader(file) }, bail = es => { for (const e of es) console.error(formatError(src, e, file) + '\n'); process.exit(1); };
-// On Windows, the assembler and the linker know only the letters of the language that Windows is set to, so a folder like C:\\Users\\Łukasz may stop them. There gcc works inside the folder for such files, with short names, and leaves its own in a folder that everybody has.
-const windows = process.platform === 'win32', aside = windows && /[^ -~]/.test(os.tmpdir()) && process.env.PUBLIC;
-export function build(c, out, paranoid, lib) { // `lib`: '.a' or '.so'
-  const dir = os.tmpdir(), name = `vg-${process.pid}`, tmp = path.join(dir, name + '.c'), made = path.join(dir, name + '.out'), [to, from, how] = windows ? [name + '.out', name + '.c', { cwd: dir, env: { ...process.env, ...(aside ? { TMP: aside, TEMP: aside } : {}) } }] : [out, tmp, {}]; fs.writeFileSync(tmp, c);
-  const r = spawnSync('gcc', [...gccOptions(paranoid, lib), ...(lib === '.a' ? ['-c'] : lib ? ['-shared'] : []), '-o', to, from, ...(lib === '.a' ? [] : ['-lm'])], { encoding: 'utf8', ...how }); fs.unlinkSync(tmp);
-  if (r.error?.code === 'ENOENT') return false; if (r.status) { console.error(r.stderr); process.exit(3); }
-  if (windows) { try { fs.copyFileSync(made, out); } catch { console.error(`${out} can't be written. Is it still running?`); process.exitCode = 3; } fs.rmSync(made, { force: true, maxRetries: 9 }); if (process.exitCode) process.exit(); } return true;
+const windows = process.platform === 'win32';
+// Everything native is made in a folder of its own, under short names, and then put in its place. The assembler and the linker for Windows know only the letters of the language that Windows is set to,
+// so a path like C:\\Users\\Łukasz\\... may stop them. That goes for their own files too, which then go into a folder that everybody has.
+let box; const inBox = f => { if (!box) { box = fs.mkdtempSync(path.join(os.tmpdir(), 'vg-')); process.on('exit', () => fs.rmSync(box, { recursive: true, force: true, maxRetries: 9 })); } return path.join(box, f); };
+const aside = windows && /[^ -~]/.test(os.tmpdir()) && process.env.PUBLIC, tool = (cmd, ...args) => spawnSync(cmd, args, { cwd: box, encoding: 'utf8', env: { ...process.env, ...(aside ? { TMP: aside, TEMP: aside } : {}) } });
+export function build(c, name, paranoid, lib) { // `lib`: '.a', or '.so' and '.dll'. Returns where the result is, or null if there is no gcc
+  const made = inBox(name); fs.writeFileSync(inBox('program.c'), c); const r = tool('gcc', ...gccOptions(paranoid, lib), ...(lib === '.a' ? ['-c'] : lib ? ['-shared'] : []), '-o', name, 'program.c', ...(lib === '.a' ? [] : ['-lm']));
+  if (r.error?.code === 'ENOENT') return null; if (r.status) { console.error(r.stderr); process.exit(3); } return made;
 }
-function asProgram(out) { return windows && !/\.exe$/i.test(out) ? out + '.exe' : out; } // Windows starts only files with such a name
+function put(made, out) { try { if (fs.lstatSync(out, { throwIfNoEntry: false })?.isFile()) fs.rmSync(out); fs.writeFileSync(out, fs.readFileSync(made), { mode: fs.statSync(made).mode }); } catch (e) { console.error(`${path.relative('.', out)} can't be written${windows && e.code === 'EPERM' ? '. Is it still running?' : `: ${e.message}`}`); process.exit(3); } }
 const noGcc = 'gcc was not found, and making a native program needs it';
 if (cmd === 'check') { const r = check(src, from); if (!r.ok) bail(r.errors); console.log('no mistakes found'); }
 else if (cmd === 'effects') { const r = check(src, from); if (!r.ok) bail(r.errors); for (const e of describeEffects(r.ck)) console.log(effectText(e)); }
@@ -45,7 +46,11 @@ else if (cmd === 'build' && flag('--lib')) buildLib();
 else if (cmd === 'run' || cmd === 'build' || cmd === 'c') {
   const r = compile(src, { ...from, target: 'c', checked: flag('--checked'), leaks: flag('--paranoid'), runtime: rtc }); if (!r.ok) bail(r.errors);
   if (cmd === 'c') console.log(r.c);
-  else { const out = asProgram(cmd === 'build' ? path.resolve(out0 || path.basename(file, '.vg')) : path.join(os.tmpdir(), `vg-${process.pid}`)); if (!build(r.c, out, flag('--paranoid'))) { if (cmd === 'build') { console.error(noGcc); process.exit(3); } console.error('(' + noGcc + ', so this runs as WebAssembly)'); asWasm(); } else if (cmd === 'run') { const x = spawnSync(out, given, { stdio: 'inherit' }); fs.rmSync(out, { force: true, maxRetries: 9 }); process.exitCode = x.status ?? 139; if (x.signal) console.error(`stopped by ${x.signal}`); } }
+  else {
+    const made = build(r.c, windows ? 'program.exe' : 'program', flag('--paranoid')); if (made && cmd === 'build') { const out = path.resolve(out0 || path.basename(file, '.vg')); put(made, windows && !/\.exe$/i.test(out) ? out + '.exe' : out); }
+    else if (made) { const x = spawnSync(made, given, { stdio: 'inherit' }); process.exitCode = x.status ?? 139; if (x.signal) console.error(`stopped by ${x.signal}`); }
+    else if (cmd === 'build') { console.error(noGcc); process.exit(3); } else { console.error('(' + noGcc + ', so this runs as WebAssembly)'); asWasm(); }
+  }
 } else { console.log(HELP); process.exitCode = 2; }
 function buildJs() {
   const r = compile(src, { ...from, js: true, checked: flag('--checked') }); if (!r.ok) bail(r.errors); const name = path.basename(file), read = f => fs.readFileSync(path.join(root, f)), stop = (m, h) => { console.error(`error: ${m}${h ? `\n   = try: ${h}` : ''}`); process.exit(1); };
@@ -55,13 +60,13 @@ function buildJs() {
   console.log(`${path.relative('.', out)}, ${(x.text.length / 1024).toFixed(0)} KB. JavaScript can call ${r.prog.js.doors.map(d => d.name).join(', ')}${without}`);
 }
 function buildLib() { // the name of the file says what kind of library it is and what all its names begin with
-  const stop = (m, h) => { console.error(`error: ${m}${h ? `\n   = try: ${h}` : ''}`); process.exit(1); }, own = path.basename(file, '.vg'), out = path.resolve(out0 || `lib${libName(own)}.a`), [, base, kind] = path.basename(out).match(/^(?:lib)?(.+?)(\.a|\.so)$/) ?? stop('a library has to end in `.a`, which becomes a part of the program, or in `.so`, which stays a file of its own'), name = libName(base);
+  const stop = (m, h) => { console.error(`error: ${m}${h ? `\n   = try: ${h}` : ''}`); process.exit(1); }, own = path.basename(file, '.vg'), out = path.resolve(out0 || `lib${libName(own)}.a`), [, base, kind] = path.basename(out).match(windows ? /^(?:lib)?(.+?)(\.a|\.dll)$/i : /^(?:lib)?(.+?)(\.a|\.so)$/) ?? stop(`a library has to end in \`.a\`, which becomes a part of the program, or in \`${windows ? '.dll' : '.so'}\`, which stays a file of its own`), name = libName(base);
   if (!fs.existsSync(path.dirname(out))) stop(`there is no folder \`${path.dirname(out0)}\``);
   const r = compile(src, { ...from, lib: asLib(name), checked: flag('--checked'), leaks: flag('--paranoid'), runtime: rtc }); if (!r.ok) bail(r.errors);
   const without = r.ck.leftOut.map(([n, why]) => `\nleft out: \`${n}\`, because ${why}`).join(''); if (!r.lib) stop('C can call none of the functions marked `pub`' + without); if (r.lib.error) stop(r.lib.error, r.lib.hint);
-  const o = kind === '.a' ? path.join(os.tmpdir(), `vg-${process.pid}.o`) : out; if (!build(r.c, o, flag('--paranoid'), kind)) stop(noGcc.replace('native program', 'library'));
-  if (kind === '.a') { fs.rmSync(out, { force: true }); const x = spawnSync('ar', ['rcsD', out, o], { encoding: 'utf8' }); fs.unlinkSync(o); if (x.error || x.status) stop('`ar`, which comes with gcc, could not put the library together', x.stderr); }
+  const made = build(r.c, kind === '.a' ? name + '.o' : path.basename(out), flag('--paranoid'), kind); if (!made) stop(noGcc.replace('native program', 'library'));
+  if (kind === '.a') { const x = tool('ar', 'rcsD', 'all.a', name + '.o'); if (x.error || x.status) stop('`ar`, which comes with gcc, could not put the library together', x.stderr); } put(kind === '.a' ? inBox('all.a') : made, out);
   const h = path.join(path.dirname(out), name + '.h'); fs.writeFileSync(h, r.header); const near = f => path.relative('.', f), so = near(out);
-  console.log(`${so}, ${(fs.statSync(out).size / 1024).toFixed(0)} KB, and ${near(h)}. C and C++ can call ${r.prog.js.doors.map(d => d.name).join(', ')}${without}\nfor example: gcc main.c ${so}${kind === '.a' ? ' -lm' : ` -Wl,-rpath,'$ORIGIN'`}${flag('--paranoid') ? ' -fsanitize=address,undefined' : ''}`);
+  console.log(`${so}, ${(fs.statSync(out).size / 1024).toFixed(0)} KB, and ${near(h)}. C and C++ can call ${r.prog.js.doors.map(d => d.name).join(', ')}${without}\nfor example: gcc main.c ${so}${kind === '.a' ? ' -lm' : windows ? '' : ` -Wl,-rpath,'$ORIGIN'`}${flag('--paranoid') && !windows ? ' -fsanitize=address,undefined' : ''}`);
 }
 function asWasm() { const r = compile(src, { ...from, checked: flag('--checked'), leaks: flag('--paranoid') }); if (!r.ok) bail(r.errors); runWasm(r, given); }

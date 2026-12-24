@@ -105,7 +105,7 @@ static P to${i}(${n} v) { if (!v.count) return 0; P p = rt_list_new(${stride}, (
 
   // ---- the doors
   const answer = (i, call, done, ret) => { const m = machine(i); return m.length === 1 ? `${m[0]} v = ${call}; ${decl(i, 'r')} = ${get(i, () => 'v')};${done ? ` ${cname(done)}(v);` : ''}` : `${ret} v = ${call}; ${decl(i, 'r')} = ${get(i, k => `v.v${k}`)};${done ? ` ${cname(done)}(${m.map((_, k) => `v.v${k}`).join(', ')});` : ''}`; };
-  const tuple = i => 'R_' + machine(i).map(m => ({ i32: 'w', i64: 'i', f64: 'd', f32: 'f', u32: 'r', P: 'p' })[m]).join(''), nothing = i => `(${type(i)}){ 0 }`, ends = 'if (_setjmp(lib_door)) { lib_fell(); ';
+  const tuple = i => 'R_' + machine(i).map(m => ({ i32: 'w', i64: 'i', f64: 'd', f32: 'f', u32: 'r', P: 'p' })[m]).join(''), nothing = i => `(${type(i)}){ 0 }`, ends = 'if (LIB_MARK(lib_door)) { lib_fell(); ';
   const params = (d, n) => [`${P}world *${d.params.some(p => p[0] === 'world') ? 'world_' : 'world'}`, ...d.params.map((p, k) => decl(p[1], n(p[0], k)))].join(', '), heads = [], bodies = [];
   for (const d of doors) {
     const none = d.ret === null ? 'return;' : `return ${nothing(d.ret)};`, ok = d.params.map(([n, u], k) => { const c = fits(u, 'a' + k); return c && `(${c} || lib_at(${q(`\`${field(n)}\``)}))`; }).filter(Boolean), T = d.ret === null ? 'void ' : type(d.ret).replace(/([^*])$/, '$1 ');

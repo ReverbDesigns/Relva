@@ -8,7 +8,13 @@
 //   - Texts and lists that calls give to C live until C tidies up, all those of one world together.
 //   - Tables and counters stay at fixed addresses, where the program is fastest. When a call names another world than the last one, everything there is put aside and exchanged.
 #define LIB_NIL 0xFFFFFFFFu
-#define LIB_OUT __attribute__((visibility("default"))) // nothing else in here can be seen from outside
+#ifdef _WIN32
+#define LIB_OUT __declspec(dllexport) // nothing else in here can be seen from outside
+#define LIB_MARK(place) _setjmp(place, 0) // without the address of a frame, `longjmp` only goes back, and doesn't look for handlers on the way
+#else
+#define LIB_OUT __attribute__((visibility("default")))
+#define LIB_MARK(place) _setjmp(place)
+#endif
 enum { LIB_NONE, LIB_RUNS, LIB_STOPPED };
 typedef struct Sheet { struct Sheet *next; size_t size, used; } __attribute__((aligned(16))) Sheet;
 typedef struct { u32 turn, row; i32 table, next; } Held;
@@ -80,7 +86,7 @@ static void lib_said(void) {
 // A function that can call itself looks at the stack first (see emit_c.js). The stack is the caller's, so its size has to be found out, once per thread.
 static P lib_lo, lib_hi;
 static COLD void lib_stack(P sp) {
-  pthread_attr_t a; void *lo = 0; size_t n = 0; if (!pthread_getattr_np(pthread_self(), &a)) { pthread_attr_getstack(&a, &lo, &n); pthread_attr_destroy(&a); }
+  void *lo = 0; size_t n = 0; rt_stack_ends(&lo, &n);
   size_t spare = 1 << (sizeof(P) == 8 ? 16 : 15);
 #ifdef VG_ASAN
   spare *= 4;
@@ -194,7 +200,7 @@ static void *lib_world_start(void (*print)(const char *, void *), void (*error)(
   if (k == 4096 || !lib_worlds[k]) { lib_say(k == 4096 ? lib_text("world_start: there is no room for more than 4095 worlds at a time") : 0); lib_tell(error, user); return 0; }
   World *w = lib_worlds[k]; w->state = LIB_RUNS; w->last = w->turn; w->print = print; w->error = error; w->user = user; w->free = -1; rt_fresh(&w->rt);
   void *number = (void *)(uintptr_t)lib_number(w->turn, k, 0); __attribute__((cleanup(lib_end_late))) void *late = number; // if nobody gets this world, it ends, also when a handler throws
-  lib_to(w); if (seed) rt_seed(seed); lib_enter(number, "world_start"); if (_setjmp(lib_door)) { lib_fell(); return 0; } vg_open(); vg_begin(); lib_left("world_start"); late = 0; return number;
+  lib_to(w); if (seed) rt_seed(seed); lib_enter(number, "world_start"); if (LIB_MARK(lib_door)) { lib_fell(); return 0; } vg_open(); vg_begin(); lib_left("world_start"); late = 0; return number;
 }
 #undef COLD // a program may call something of its own by these names
 #undef TURNS

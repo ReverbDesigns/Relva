@@ -16,7 +16,7 @@ function happens(src, refused) {
 }
 function called(src, js, inC) { // as a reader would do it: save both, build one, run the other
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vgdoc-')), name = js.match(inC ? /#include "(\w+)\.h"/ : /from '\.\/(\w+)\.js'/)[1], sh = (c, a) => { const r = spawnSync(c, a, { cwd: dir, encoding: 'utf8' }); return r.stdout + r.stderr; }, run = (...a) => sh('node', a);
-  try { fs.writeFileSync(path.join(dir, name + '.vg'), src); if (inC) { fs.writeFileSync(path.join(dir, 'main.c'), js); const said = run(path.join(root, 'bin/vg.js'), 'build', name + '.vg', '--lib') + sh('gcc', ['-Wall', '-Wextra', 'main.c', `lib${name}.a`, '-lm']); return fs.existsSync(path.join(dir, 'a.out')) ? sh('./a.out', []) : said; }
+  try { fs.writeFileSync(path.join(dir, name + '.vg'), src); if (inC) { fs.writeFileSync(path.join(dir, 'main.c'), js); const said = run(path.join(root, 'bin/vg.js'), 'build', name + '.vg', '--lib') + sh('gcc', ['-Wall', '-Wextra', '-o', 'main.exe', 'main.c', `lib${name}.a`, '-lm']); return fs.existsSync(path.join(dir, 'main.exe')) ? sh(path.join(dir, 'main.exe'), []).replaceAll('\r\n', '\n') : said; }
     fs.writeFileSync(path.join(dir, 'page.mjs'), js); const built = run(path.join(root, 'bin/vg.js'), 'build', name + '.vg', '--js'); return fs.existsSync(path.join(dir, name + '.js')) ? run('page.mjs') : built; } finally { fs.rmSync(dir, { recursive: true }); }
 }
 for (const f of ['README.md', 'docs/guide.md']) {

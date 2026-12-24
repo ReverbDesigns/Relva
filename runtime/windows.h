@@ -17,6 +17,8 @@ SYS int WideCharToMultiByte(unsigned page, U4 how, const wchar_t *from, int n, c
 SYS int SetThreadStackGuarantee(U4 *size);
 SYS void *AddVectoredExceptionHandler(U4 first, long (*f)(void *));
 SYS void Sleep(U4 ms);
+SYS int QueryPerformanceCounter(i64 *ticks);
+SYS int QueryPerformanceFrequency(i64 *a_second);
 SYS void *GetStdHandle(U4 which);
 SYS int GetConsoleMode(void *h, U4 *mode);
 SYS unsigned GetConsoleOutputCP(void);
@@ -35,6 +37,12 @@ static inline int rt_stack_is_full(void *what) { return **(U4 **)what == 0xC0000
 static inline void rt_watch_stack(long (*f)(void *)) { // once per thread: keep some room for the last words
   static int once; U4 room = 1 << 16; SetThreadStackGuarantee(&room); if (!__atomic_exchange_n(&once, 1, __ATOMIC_SEQ_CST)) AddVectoredExceptionHandler(1, f);
 }
+
+#ifdef VG_LIB
+SYS void GetCurrentThreadStackLimits(size_t *lo, size_t *hi);
+static inline void rt_stack_ends(void **lo, size_t *n) { size_t a, z; GetCurrentThreadStackLimits(&a, &z); *lo = (void *)a; *n = z - a; }
+#endif
+static inline f64 rt_clock(void) { i64 t, s; QueryPerformanceCounter(&t); QueryPerformanceFrequency(&s); return (f64)(t / s) + (f64)(t % s) / (f64)s; }
 
 // ---------------------------------------------------------------- files. Names are UTF-8, as everywhere in Verdigris, and Windows wants UTF-16
 static wchar_t rt_wide1[33000], rt_wide2[33000];

@@ -62,6 +62,10 @@ jobs:
         run: node tests/js.mjs $((GITHUB_RUN_NUMBER * 1000)) 300
       - name: Loops that move into functions of their own, in 5,000 random pieces of code
         run: node tests/moved.mjs $((GITHUB_RUN_NUMBER * 10000)) 5000
+      - name: Code blocks in the documents
+        run: node tests/docs.mjs
+      - name: Programs called from C and C++, and 40 random ones with the same answers as in JavaScript
+        run: node tests/lib.mjs $((GITHUB_RUN_NUMBER * 1000)) 40
       - name: Test programs, four ways each
         run: node tests/run.mjs
       - name: Real files on a real disk
@@ -85,3 +89,4 @@ jobs:
           node tests/disk.mjs
           node tests/console.mjs
           node tests/maths.mjs $GITHUB_RUN_NUMBER
+          node tests/lib.mjs $((GITHUB_RUN_NUMBER * 1000 + 500)) 10

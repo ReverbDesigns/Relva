@@ -57,7 +57,10 @@ static inline void rt_pages_end(P p, size_t n) { munmap(p, n); }
 #include <setjmp.h>
 #include <stdarg.h>
 #include <stdbool.h>
+#ifndef _WIN32
 #include <pthread.h>
+static inline void rt_stack_ends(void **lo, size_t *n) { pthread_attr_t a; if (!pthread_getattr_np(pthread_self(), &a)) { pthread_attr_getstack(&a, lo, n); pthread_attr_destroy(&a); } }
+#endif
 #endif
 #endif
 #define LIKELY(x) __builtin_expect(!!(x), 1)
@@ -135,7 +138,7 @@ static inline int rt_class(u64 n) { return n <= 16 ? 4 : 64 - __builtin_clzll(n 
 // A library knows all memory it has asked for, so that it can give it back after a stop too. Each piece has 16 bytes in front that tie it to the others.
 typedef struct Piece { struct Piece *prev, *next; } Piece;
 static Piece rt_pieces = { &rt_pieces, &rt_pieces };
-#ifdef VG_ASAN
+#ifdef __SANITIZE_ADDRESS__
 #include <sanitizer/asan_interface.h>
 #define UNSEEN __attribute__((no_sanitize("address"), noinline)) // the ties are closed to everybody else, so running out of a block backwards is noticed
 #else
@@ -532,8 +535,8 @@ RT(rt_f2i) i64 rt_f2i(f64 x) { if (x != x) return 0; if (x >= 922337203685477580
 RT(rt_clock) f64 rt_clock(void) { return host_clock(); }
 RT(rt_input) P rt_input(void) { i32 n = host_input_len(); if (!n) return 0; P p = rt_text_make(n); host_input_read(p + 8); return p; }
 #else
-static f64 rt_clock(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (f64)t.tv_sec + (f64)t.tv_nsec * 1e-9; }
 #ifndef _WIN32
+static f64 rt_clock(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (f64)t.tv_sec + (f64)t.tv_nsec * 1e-9; }
 static inline size_t rt_read(char *b, size_t n) { return fread(b, 1, n, stdin); }
 #endif
 static char rt_typed[65536]; // not on the stack: in a library, that belongs to somebody else and may be small

@@ -4,8 +4,9 @@
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import { execFile } from 'node:child_process'; import { fileURLToPath } from 'node:url';
 import { compile, formatError } from '../src/verdigris.js'; import { emitJs } from '../src/emit_js.js'; import { asLib } from '../src/emit_lib.js'; import { gccOptions } from '../src/emit_c.js'; import { dice } from './random/common.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url)), read = f => fs.readFileSync(path.join(here, f)), b64 = b => Buffer.from(b).toString('base64'), glue = read('../src/glue.js').toString(), wasm = read('../runtime/rt.wasm'), runtime = path.join(here, '../runtime/rt.c');
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vglib-')), SAFE = ['-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-U_FORTIFY_SOURCE']; process.on('exit', () => fs.rmSync(root, { recursive: true, force: true }));
-const sh = (cmd, args, o = {}) => new Promise(done => { const c = execFile(cmd, args, { encoding: 'utf8', maxBuffer: 1 << 28, timeout: 120000, ...o }, (e, out, err) => done({ code: e ? e.code ?? (e.signal || 'timeout') : 0, out, err })); c.stdin.on('error', () => {}); c.stdin.end(o.input ?? ''); }); // some programs end before they have read anything
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vglib-')), windows = process.platform === 'win32', SAFE = windows ? ['-fsanitize=undefined', '-fsanitize-undefined-trap-on-error'] : ['-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-U_FORTIFY_SOURCE']; process.on('exit', () => fs.rmSync(root, { recursive: true, force: true }));
+const lf = s => windows ? s.replaceAll('\r\n', '\n') : s; // what C prints on Windows
+const sh = (cmd, args, o = {}) => new Promise(done => { const c = execFile(cmd, args, { encoding: 'utf8', maxBuffer: 1 << 28, timeout: 120000, ...o }, (e, out, err) => done({ code: e ? e.code ?? (e.signal || 'timeout') : 0, out: lf(out), err: lf(err) })); c.stdin.on('error', () => {}); c.stdin.end(o.input ?? ''); }); // some programs end before they have read anything
 const need = r => { if (r.code) throw new Error(r.err.slice(0, 3000) || `exit ${r.code}`); return r.out; };
 
 // builds `libs`, a map from names to programs, and one host program with them
@@ -13,17 +14,25 @@ async function make(dir, libs, main, how, more = {}) {
   fs.mkdirSync(dir, { recursive: true }); const cpp = how === 'C++', memory = how === 'memory', names = [], info = {};
   for (const [name, src] of Object.entries(libs)) {
     const r = compile(src, { lib: asLib(name), leaks: memory, runtime, ...more.compile }); if (!r.ok) throw new Error(r.errors.map(e => formatError(src, e)).join('\n')); if (!r.lib || r.lib.error) throw new Error(r.lib?.error ?? 'nothing to call'); info[name] = r;
-    fs.writeFileSync(path.join(dir, name + '.c'), r.c); fs.writeFileSync(path.join(dir, name + '.h'), r.header); const o = `${name}.${cpp ? 'so' : 'o'}`; names.push('./' + o);
+    fs.writeFileSync(path.join(dir, name + '.c'), r.c); fs.writeFileSync(path.join(dir, name + '.h'), r.header); const o = `${name}.${!cpp ? 'o' : windows ? 'dll' : 'so'}`; names.push('./' + o);
     need(await sh('gcc', [...gccOptions(memory, true), cpp ? '-shared' : '-c', '-o', o, name + '.c', ...(cpp ? ['-lm'] : [])], { cwd: dir }));
   }
   fs.writeFileSync(path.join(dir, cpp ? 'main.cpp' : 'main.c'), typeof main === 'function' ? main(info) : main);
-  need(await sh(cpp ? 'g++' : 'gcc', [cpp ? '-std=c++20' : '-std=c11', '-D_GNU_SOURCE', '-g', '-O1', ...(more.quiet ? ['-w'] : ['-Wall', '-Wextra', '-Werror', '-Wno-unused-function', '-Wno-misleading-indentation']), ...(memory ? SAFE : []), '-o', 'main', cpp ? 'main.cpp' : 'main.c', ...names, '-lm', '-lpthread', ...(cpp ? ['-Wl,-rpath,$ORIGIN'] : [])], { cwd: dir }));
+  need(await sh(cpp ? 'g++' : 'gcc', [cpp ? '-std=c++20' : '-std=c11', '-D_GNU_SOURCE', '-g', '-O1', ...(more.quiet ? ['-w'] : ['-Wall', '-Wextra', '-Werror', '-Wno-unused-function', '-Wno-misleading-indentation']), ...(memory ? SAFE : []), '-o', 'main', cpp ? 'main.cpp' : 'main.c', ...names, '-lm', '-lpthread', ...(cpp && !windows ? ['-Wl,-rpath,$ORIGIN'] : [])], { cwd: dir }));
   return sh('./main', [], { cwd: dir, input: more.input });
 }
 const START = `#include <stdio.h>
 #include <string.h>
 static int errors; static void line(const char *s, void *u) { (void)u; printf("| %s\\n", s); } static void oops(const char *s, void *u) { (void)u; errors++; printf("error: %s\\n", s); }
 `;
+// the memory in use, in KB. Not the peak: that starts with the one of the program that started this one
+const USED = `#ifdef _WIN32
+#include <windows.h>
+#include <psapi.h>
+static long used(void) { PROCESS_MEMORY_COUNTERS_EX m; m.cb = sizeof m; if (!K32GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS *)&m, sizeof m)) puts("no counters"); return (long)(m.PrivateUsage / 1024); }
+#else
+static long used(void) { long all = 0, here = 0; FILE *f = fopen("/proc/self/statm", "r"); if (!f || fscanf(f, "%ld %ld", &all, &here) != 2) puts("no statm"); if (f) fclose(f); return here * 4; }
+#endif`;
 let n = 0, bad = 0; const WAYS = ['C', 'memory', 'C++'];
 async function test(name, libs, main, want, more = {}) {
   if (process.env.ONLY && !name.includes(process.env.ONLY)) return; // for looking at one of them
@@ -83,7 +92,7 @@ hé! 2
 
 await test('what C passes is checked, and the world goes on', { game: GAME }, `int main(void) {
   game_arrive(game_w, "x", 1, 2); // before the start there is nobody to tell
-  return 0; }`, 'arrive: needs a world, but got NULL. game_world_start gives you one', { end: 'SIGABRT', err: true });
+  return 0; }`, 'arrive: needs a world, but got NULL. game_world_start gives you one', { end: windows ? 0xC0000409 : 'SIGABRT', err: true });
 await test('the same with somebody to tell', { game: GAME }, `int main(void) {
   game_world_options o = { line, oops, 0, 0 }; game_begin(&o); game_Player *ada = game_arrive(game_w, "Ada", 200, 300), *bob = game_arrive(game_w, "Bob", 1, 2); game_leave(game_w, ada);
   printf("%d\\n", game_shoot(game_w, ada, 1) == NULL); game_shoot(game_w, NULL, 1); printf("%g\\n", game_Player_x(ada)); printf("%d\\n", game_Player_name(NULL) == NULL); printf("%d\\n", game_arrive(game_w, NULL, 1, 2) == NULL); game_friend(game_w, ada, bob);
@@ -271,15 +280,15 @@ await test('two libraries and two worlds of the same program in one', { red: GAM
 1 1 A C
 half of 4
 1 0 2`);
-await test('thousands of worlds and frames take no more memory than a few', { game: GAME, it: STOPS }, `static long used(void) { long all = 0, here = 0; FILE *f = fopen("/proc/self/statm", "r"); if (!f || fscanf(f, "%ld %ld", &all, &here) != 2) puts("no statm"); if (f) fclose(f); return here * 4; } // not the peak: that starts with the one of the program that started this one
+await test('thousands of worlds and frames take no more memory than a few', { game: GAME, it: STOPS }, `${USED}
 int main(void) { game_world_options o = { line, oops, 0, 0 }; it_world_options q = { 0 }; long early = 0; char big[5000]; memset(big, 'x', 4999); big[4999] = 0; int rounds = ROUNDS; // each world leaves something behind in every corner
   for (int i = 0; i < rounds; i++) { game_begin(&o); game_Player *p = NULL; for (int k = 0; k < 40; k++) { p = game_arrive(game_w, big, k, i); game_shoot(game_w, p, k); } for (int k = 0; k < 40; k++) { game_Player_list l = game_players(game_w); for (size_t j = 0; j < l.count; j++) if (game_Player_name(l.items[j])[0] != 'x') puts("wrong"); if (k % 8 == 0) game_leave(game_w, p = l.items[l.count - 1]); game_world_tidy(game_w); }
     if (!game_Player_gone(p)) puts("still here");
     if (i % 20 == 0) { q.error = oops; q.print = NULL; it_begin(&q); it_build(it_w, 9); } if (i == rounds / 10) early = used(); }
   game_world_end(game_w); it_world_end(it_w); printf("%d\\n", used() < early + 2000); printf("%d errors\\n", errors); return 0; }`.replace('ROUNDS', '400'), `${'ready\nerror: no more than 8, please (line 5 of main.vg)\n'.repeat(20)}1\n20 errors`, { ways: ['C'] });
-await test('a text used after tidying up is found by the memory detectors', { game: GAME }, `int main(void) {
+if (!windows) await test('a text used after tidying up is found by the memory detectors', { game: GAME }, `int main(void) {
   game_world_options o = { line, oops, 0, 0 }; game_begin(&o); const char *s = game_Player_name(game_arrive(game_w, "Ada", 1, 2)); printf("%s\\n", s); fflush(stdout); game_world_tidy(game_w); printf("%s\\n", s); return 0; }`, 'Ada', { ways: ['memory'], end: 1, says: /heap-use-after-free/ });
-await test('rows that come and go take the same few places', { game: GAME }, `static long used(void) { long all = 0, here = 0; FILE *f = fopen("/proc/self/statm", "r"); if (!f || fscanf(f, "%ld %ld", &all, &here) != 2) puts("no statm"); if (f) fclose(f); return here * 4; }
+await test('rows that come and go take the same few places', { game: GAME }, `${USED}
 int main(void) { game_world_options o = { line, oops, 0, 0 }; game_begin(&o); game_Player *stays = game_arrive(game_w, "stays", 7, 0); long early = 0; for (int i = 0; i < 300000; i++) { game_leave(game_w, game_arrive(game_w, "goes", i, 0)); if (i == 1000) early = used(); }
   printf("%d %g %zu\\n", used() < early + 1000, game_Player_x(stays), game_players(game_w).count); game_world_end(game_w); return errors; }`, '1 7 1', { ways: ['C'] });
 const EDGES = `pub fn next(n: int) -> int = n + 1
@@ -353,7 +362,7 @@ pub fn long_text(n: int) -> text = "é".repeat(n)
 ` }, `#include <stdlib.h>
 int main(void) { big_world_options o = { line, oops, 0, 0 }; big_begin(&o); size_t n = 1000000; big_Spot *xs = (big_Spot *)malloc(n * sizeof *xs); const char **ts = (const char **)malloc(n * sizeof *ts); for (size_t i = 0; i < n; i++) { xs[i].x = (double)i; xs[i].y = -(double)i; ts[i] = i % 2 ? "odd" : "even"; }
   big_Spot_list l = { xs, n }; l = big_turn(big_w, l); printf("%zu %g %g\\n", l.count, l.items[999999].x, l.items[999999].y); big_text_list t = { ts, n }; printf("%d\\n", (int)big_sizes(big_w, t)); free(xs); free(ts); big_world_tidy(big_w);
-  big_make(big_w, 200000); big_P_list a = big_rows(big_w); long s = 0; for (size_t i = 0; i < a.count; i++) s += big_P_n(a.items[i]); printf("%zu %ld\\n", a.count, s); big_drop_odd(big_w); int wrong = 0; for (size_t i = 0; i < a.count; i++) wrong += big_P_gone(a.items[i]) != (i % 2 == 1) || (i % 2 == 0 && big_P_n(a.items[i]) != (int64_t)i); printf("%d\\n", wrong);
+  big_make(big_w, 200000); big_P_list a = big_rows(big_w); long long s = 0; for (size_t i = 0; i < a.count; i++) s += big_P_n(a.items[i]); printf("%zu %lld\\n", a.count, s); big_drop_odd(big_w); int wrong = 0; for (size_t i = 0; i < a.count; i++) wrong += big_P_gone(a.items[i]) != (i % 2 == 1) || (i % 2 == 0 && big_P_n(a.items[i]) != (int64_t)i); printf("%d\\n", wrong);
   big_P_list c = big_rows(big_w); for (size_t i = 0; i < c.count; i++) wrong += c.items[i] != a.items[2 * i]; printf("%zu %d\\n", c.count, wrong); printf("%zu\\n", strlen(big_long_text(big_w, 3000000))); big_world_end(big_w); return errors; }`.replace('int main', 'int main'), `1000000 -999999 999999
 3500000
 200000 19999900000
@@ -365,7 +374,7 @@ int main(void) { big_world_options o = { line, oops, 0, 0 }; big_begin(&o); size
 if (!process.env.ONLY) {
   const dir = path.join(root, 'cli'), at = f => path.join(dir, f); fs.mkdirSync(dir); for (const [f, src] of Object.entries({ 'my-game.vg': GAME, 'b.vg': 'pub fn set(n: int) -> int = n', 'world.vg': 'pub fn world_start() {}', 'none.vg': 'fn f() {}', 'out.vg': 'pub fn up(mut n: int) { n += 1 }\npub fn dots() { draw_clear(0) }\npub fn then() -> int = 1', 'up.vg': 'pub fn up(mut n: int) { n += 1 }' })) fs.writeFileSync(at(f), src + '\n');
   const says = async (args, want, ...files) => { n++; const r = await sh('node', [path.join(here, '../bin/vg.js'), ...args.split(' ')], { cwd: dir }), missing = files.filter(f => !fs.existsSync(at(f))); if (want.test(r.out + r.err) && !missing.length && !/JavaScript/.test(r.out + r.err)) return; bad++; console.log(`FAIL vg ${args}\n  wanted ${want} ${missing}\n  got    ${r.out + r.err}`); };
-  await says('build my-game.vg --lib', /^libmy_game\.a, \d+ KB, and my_game\.h\. C and C\+\+ can call arrive, leave, .*\nfor example: gcc main\.c libmy_game\.a -lm\n$/, 'libmy_game.a', 'my_game.h'); await says('build b.vg --lib', /can't be called `b`.*\n.*-o libgame\.a/); await says('build b.vg --lib -o libgame.so', /^libgame\.so, .* game\.h\..* call set\n/, 'libgame.so', 'game.h');
+  await says('build my-game.vg --lib', /^libmy_game\.a, \d+ KB, and my_game\.h\. C and C\+\+ can call arrive, leave, .*\nfor example: gcc main\.c libmy_game\.a -lm\n$/, 'libmy_game.a', 'my_game.h'); await says('build b.vg --lib', /can't be called `b`.*\n.*-o libgame\.a/); const so = windows ? 'dll' : 'so'; await says(`build b.vg --lib -o libgame.${so}`, new RegExp(`^libgame\\.${so}, .* game\\.h\\..* call set\n`), `libgame.${so}`, 'game.h');
   await says('build b.vg --lib -o game', /has to end in `\.a`/); await says('build b.vg --lib -o no/libgame.a', /there is no folder `no`/); await says('build world.vg --lib', /`world_start` and a name that every library has would both be called `world_world_start`/); await says('build none.vg --lib', /so C would have nothing to call/);
   await says('build out.vg --lib', /can call then\nleft out: `up`, because it changes `n` for its caller, and that ends at the border.*\nleft out: `dots`, because it draws, and C has no screen/, 'libout.a'); await says('build up.vg --lib', /C can call none of the functions marked `pub`\nleft out: `up`/); await says('run up.vg --lib', /`--lib` goes with `build`/);
 }
