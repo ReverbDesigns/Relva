@@ -6,5 +6,5 @@ L=$(mktemp); for s in wires futures duel garden box compiler end; do echo "file 
 ffmpeg -hide_banner -loglevel error -stats -y -f concat -safe 0 -r 60 -i "$L" -i "$W" -map 0:v -map 1:a \
   -vf "scale=in_color_matrix=bt601:out_color_matrix=bt709:flags=lanczos+accurate_rnd+full_chroma_int,format=yuv420p" \
   -c:v libx264 -preset slow -crf "$Q" -maxrate 30M -bufsize 45M -profile:v high -level 4.2 -g 60 -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv \
-  -c:a aac -b:a 256k -t 16 -movflags +faststart -metadata title="Verdigris" "$O"
+  -c:a aac -b:a 256k -t 16 -movflags +faststart -metadata title="Relva" "$O"
 rm -f "$L"; ffprobe -v error -show_entries stream=codec_name,width,height,r_frame_rate,nb_frames,duration,bit_rate:format=duration,size -of compact "$O"

@@ -1,6 +1,6 @@
 // The 16-second film. Every picture is drawn from a running program, one frame at a time; nothing is painted in afterwards.
 // The upper part is the picture. What there is to read stands below it, on a plain band.
-import { build, Program } from '../src/vg.js';
+import { build, Program } from '../src/live.js';
 import { capped } from '../src/program.js';
 import { Gone } from '../src/gone.js';
 import { Maybe } from '../src/maybe.js';
@@ -25,7 +25,7 @@ const block = (lines, size = 31) => P + BAND / 2 - (lines.length - 1) * Math.rou
 const SHOTS = {
   wires: { from: 0, to: 2.75,
     start({ rt, src }) {
-      this.w = 1500; this.h = this.w * P / W; this.gl = canvas(W * 2, P * 2); this.art = new Gone(this.gl); const p = this.p = new Program(rt, build(src.threads.replace('const reach = 11.0', 'const reach = 19.0'), { name: 'threads.vg' })).main(); for (const [k, v] of [['wide', this.w], ['high', this.h], ['side', 0], ['low', -210], ['rise', .5], ['dies', 1000]]) p.set('Stage.' + k, v); for (this.t = 0, this.i = 0; this.i < 1000; this.i++) p.frame(this.t += 1 / 60);
+      this.w = 1500; this.h = this.w * P / W; this.gl = canvas(W * 2, P * 2); this.art = new Gone(this.gl); const p = this.p = new Program(rt, build(src.threads.replace('const reach = 11.0', 'const reach = 19.0'), { name: 'threads.rv' })).main(); for (const [k, v] of [['wide', this.w], ['high', this.h], ['side', 0], ['low', -210], ['rise', .5], ['dies', 1000]]) p.set('Stage.' + k, v); for (this.t = 0, this.i = 0; this.i < 1000; this.i++) p.frame(this.t += 1 / 60);
       this.lines = ['for b in Bead where away(b.at, k) < reach {', '  delete b', '}', 'commit'];
     },
     draw(x, t) {
@@ -33,12 +33,12 @@ const SHOTS = {
       if (on) { const at = k => [this.w * (on.a[0] + (on.b[0] - on.a[0]) * k), this.h * (on.a[1] + (on.b[1] - on.a[1]) * k)], k = (t - on.at) / on.len, a = at(k), b = at(k + 1 / FPS / on.len); for (const [n, v] of [['from.x', a[0]], ['from.y', a[1]], ['to.x', b[0]], ['to.y', b[1]], ['down', 1]]) p.set('Blade.' + n, v); } else p.set('Blade.down', 0);
       p.frame(this.t += 1 / 60); if (this.dry) return; this.art.draw(p, { w: this.w, h: this.h, px: this.gl.width / this.w, light: [this.w * .6, this.h * .25] });
       const zoom = 1.42 - .42 * ease(t / 2.75), cw = this.gl.width / zoom, ch = this.gl.height / zoom, cx = (this.gl.width - cw) * .62, cy = (this.gl.height - ch) * .45; x.drawImage(this.gl, cx, cy, cw, ch, 0, 0, W, P);
-      const glow = s => Math.max(...S.map(c => t >= c.at + s ? Math.max(0, 1 - (t - c.at - s) / .55) : 0)); band(x, ['Verdigris: delete a row, and', 'every link to it lets go.'], x => code(x, this.lines, 1010, block(this.lines), 31, { 1: glow(0), 3: glow(.12) }));
+      const glow = s => Math.max(...S.map(c => t >= c.at + s ? Math.max(0, 1 - (t - c.at - s) / .55) : 0)); band(x, ['Relva: delete a row, and', 'every link to it lets go.'], x => code(x, this.lines, 1010, block(this.lines), 31, { 1: glow(0), 3: glow(.12) }));
     } },
 
   futures: { from: 2.75, to: 5.5,
     start({ rt, src }) {
-      this.z = 1.62; this.w = W / this.z; this.h = P / this.z; this.gl = canvas(W * 1.5, P * 1.5); this.art = new Maybe(this.gl); const p = this.p = new Program(rt, build(src.futures.replace('const ahead = 5', 'const ahead = 6'), { name: 'futures.vg' }), { draw: this.art.drawApi }).main(); p.set('Hand.wide', this.w); p.set('Hand.high', this.h); p.set('Swallow.home.x', this.w * .5); p.set('Swallow.home.y', this.h * .5); p.set('Swallow.at.x', this.w * .38); p.set('Swallow.at.y', this.h * .5);
+      this.z = 1.62; this.w = W / this.z; this.h = P / this.z; this.gl = canvas(W * 1.5, P * 1.5); this.art = new Maybe(this.gl); const p = this.p = new Program(rt, build(src.futures.replace('const ahead = 5', 'const ahead = 6'), { name: 'futures.rv' }), { draw: this.art.drawApi }).main(); p.set('Hand.wide', this.w); p.set('Hand.high', this.h); p.set('Swallow.home.x', this.w * .5); p.set('Swallow.home.y', this.h * .5); p.set('Swallow.at.x', this.w * .38); p.set('Swallow.at.y', this.h * .5);
       this.rnd = random(11); this.t = 0; this.wait = 0; for (let i = 0; i < 300; i++) this.step(); this.lines = ['attempt {', '  fly(s, turn, depth)', '  if lives(s, depth) { reject }', '} else { safe = true }'];
     },
     step() { const p = this.p, r = this.rnd; if (this.wait-- <= 0 && p.len('Penny') < 7) { this.wait = 26; const left = r() < .5, x = left ? 20 : this.w - 20, y = 20 + r() * (this.h - 40), dx = p.get('Swallow.at.x') - x, dy = p.get('Swallow.at.y') - y, l = Math.hypot(dx, dy) || 1, v = 2 + r() * 2.4; for (const [k, z] of [['at.x', x], ['at.y', y], ['speed.x', dx / l * v], ['speed.y', dy / l * v]]) p.set('Hand.' + k, z); p.set('Hand.thrown', 1); } this.art.begin(); p.frame(this.t); this.t += 1 / 60; },
@@ -46,7 +46,7 @@ const SHOTS = {
 
   duel: { from: 5.5, to: 8,
     start({ rt, src }) {
-      const r = random(window.duelSeed ?? 42), was = Math.random; Math.random = r; try { this.d = new Duel(rt, t => build(t, { name: 'duel.vg' }), src.duel); this.d.delay = 260; this.d.loss = .15; for (let i = 0; i < (window.duelFrom ?? 1365); i++) this.d.step(); } finally { Math.random = was; } this.r = r;
+      const r = random(window.duelSeed ?? 42), was = Math.random; Math.random = r; try { this.d = new Duel(rt, t => build(t, { name: 'duel.rv' }), src.duel); this.d.delay = 260; this.d.loss = .15; for (let i = 0; i < (window.duelFrom ?? 1365); i++) this.d.step(); } finally { Math.random = was; } this.r = r;
       this.board = [canvas(860 * 1.5, 645 * 1.5), canvas(860 * 1.5, 645 * 1.5)]; this.wire = canvas(W, 170); this.lines = ['attempt {', '  while g.turn < g.now { tick() }', '  show()', '  reject', '}'];
     },
     draw(x) { const was = Math.random; Math.random = this.r; this.d.step(); Math.random = was; x.fillStyle = CHALK; x.fillRect(0, 0, W, P); this.d.line(this.wire.getContext('2d'), W, 170, 330, W - 330); x.drawImage(this.wire, 0, 14); const bw = 860, bh = 645, y = P - bh - 14; for (const me of [0, 1]) { const c = this.board[me], g = c.getContext('2d'); g.setTransform(1.5, 0, 0, 1.5, 0, 0); this.d.board(g, me, bw, bh); x.drawImage(c, me ? W - 72 - bw : 72, y, bw, bh); }
@@ -82,15 +82,15 @@ const SHOTS = {
 
   end: { from: 14, to: 16,
     start({ rt, src }) {
-      this.w = 1500; this.h = this.w * H / W; this.gl = canvas(W * 1.75, H * 1.75); this.art = new Gone(this.gl); const p = this.p = new Program(rt, build(src.threads, { name: 'threads.vg' })).main(); for (const [k, v] of [['wide', this.w], ['high', this.h], ['side', 760], ['low', 440], ['rise', .62], ['dies', 700]]) p.set('Stage.' + k, v); for (this.t = 0, this.i = 0; this.i < 1700; this.i++) p.frame(this.t += 1 / 60);
+      this.w = 1500; this.h = this.w * H / W; this.gl = canvas(W * 1.75, H * 1.75); this.art = new Gone(this.gl); const p = this.p = new Program(rt, build(src.threads, { name: 'threads.rv' })).main(); for (const [k, v] of [['wide', this.w], ['high', this.h], ['side', 760], ['low', 440], ['rise', .62], ['dies', 700]]) p.set('Stage.' + k, v); for (this.t = 0, this.i = 0; this.i < 1700; this.i++) p.frame(this.t += 1 / 60);
     },
-    draw(x) { this.p.frame(this.t += 1 / 60); if (this.dry) return; this.art.draw(this.p, { w: this.w, h: this.h, px: this.gl.width / this.w, light: [this.w * .62, this.h * .3] }); x.drawImage(this.gl, 0, 0, W, H); x.fillStyle = INK; x.textBaseline = 'alphabetic'; x.letterSpacing = '-6px'; x.font = '700 210px Atkinson'; x.fillText('Verdigris', 92, 232); x.letterSpacing = '0px'; x.font = '400 45px Atkinson'; ['A programming language in which nothing', 'can point at something that is gone.'].forEach((l, i) => x.fillText(l, 100, 322 + i * 60)); x.font = '700 38px Atkinson'; x.fillText('github.com/ReverbDesigns/verdigris-lang', 100, 466); } },
+    draw(x) { this.p.frame(this.t += 1 / 60); if (this.dry) return; this.art.draw(this.p, { w: this.w, h: this.h, px: this.gl.width / this.w, light: [this.w * .62, this.h * .3] }); x.drawImage(this.gl, 0, 0, W, H); x.fillStyle = INK; x.textBaseline = 'alphabetic'; x.letterSpacing = '-6px'; x.font = '700 210px Atkinson'; x.fillText('Relva', 92, 232); x.letterSpacing = '0px'; x.font = '400 45px Atkinson'; ['A programming language in which nothing', 'can point at something that is gone.'].forEach((l, i) => x.fillText(l, 100, 322 + i * 60)); x.font = '700 38px Atkinson'; x.fillText('github.com/ReverbDesigns/verdigris-lang', 100, 466); } },
 };
 
 export async function film() {
-  const D = '..', src = {}; for (const f of ['threads', 'futures', 'duel', 'plant', 'box']) src[f] = (await get(`${D}/vg/${f}.vg`)).trimEnd();
+  const D = '..', src = {}; for (const f of ['threads', 'futures', 'duel', 'plant', 'box']) src[f] = (await get(`${D}/programs/${f}.rv`)).trimEnd();
   for (const [name, weight, file] of [['Atkinson', 400, 'atkinson-400'], ['Atkinson', 700, 'atkinson-700'], ['Commit', 400, 'commit-400']]) { const f = new FontFace(name, `url(${D}/fonts/${file}.woff2)`, { weight }); document.fonts.add(await f.load()); }
-  const compiler = []; for (const f of ['syntax', 'types', 'check', 'layout', 'lower', 'emit_c', 'emit_wasm', 'host', 'verdigris']) compiler.push({ name: `src/${f}.js`, text: await get(`${D}/../src/${f}.js`) });
+  const compiler = []; for (const f of ['syntax', 'types', 'check', 'layout', 'lower', 'emit_c', 'emit_wasm', 'host', 'relva']) compiler.push({ name: `src/${f}.js`, text: await get(`${D}/../src/${f}.js`) });
   const rt = await WebAssembly.compile(capped(await (await fetch(`${D}/../runtime/rt.wasm`)).arrayBuffer())), out = canvas(W, H), x = out.getContext('2d'), ready = new Set(); x.imageSmoothingQuality = 'high';
   return { out, SHOTS, count: name => Math.round((SHOTS[name].to - SHOTS[name].from) * FPS), frame(name, n, keep = true) { const s = SHOTS[name]; s.dry = !keep; if (!ready.has(name)) { s.start({ rt, src, compiler }); ready.add(name); } const t = n / FPS; x.setTransform(1, 0, 0, 1, 0, 0); s.draw(x, t, s.from + t); return out; } };
 }

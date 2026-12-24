@@ -1,4 +1,4 @@
-// A compiled Verdigris program next to the runtime. Needs no compiler, so it also runs where sound is made.
+// A compiled Relva program next to the runtime. Needs no compiler, so it also runs where sound is made.
 import { Stop } from '../../src/host.js';
 export { Stop };
 
@@ -47,7 +47,7 @@ export class Program {
   // The same tables, but the compiler now wants other columns side by side: every column moves to its new place.
   move(was, old, b, x) {
     const g0 = new Map(was.globals.map(g => [g.id, g.g])), g1 = new Map(b.globals.map(g => [g.id, g.g])), from = new Map(was.stores.flatMap(s => s.cols.map(c => [c.name, { s, c }])));
-    for (const [id, g] of g1) if (g0.has(id) && !/^(us\$|ul\$|u0\$|vg_now$|vg_attempts$)/.test(id)) x[g].value = old[g0.get(id)].value; // what `attempt` keeps for itself is empty between two rounds
+    for (const [id, g] of g1) if (g0.has(id) && !/^(us\$|ul\$|u0\$|relva_now$|relva_attempts$)/.test(id)) x[g].value = old[g0.get(id)].value; // what `attempt` keeps for itself is empty between two rounds
     for (const s of b.stores) { const cap = x[g1.get('cap$' + s.table)].value, n = x[g1.get('n$' + s.table)].value; if (!cap) continue; const to = this.rt.rt_col_grow(0, s.size, 0, cap), m = new Uint8Array(this.rt.memory.buffer); m.fill(0, to, to + cap * s.size); x[s.g].value = to;
       for (const c of s.cols) { const o = from.get(c.name); if (!o) continue; const w = BYTES[c.w]; let p = old[o.s.g].value + o.c.off, q = to + c.off; for (let i = 0; i < n; i++, p += o.s.size, q += s.size) for (let k = 0; k < w; k++) m[q + k] = m[p + k]; } }
     for (const s of was.stores) { const p = old[s.g].value; if (p) this.rt.rt_free(p, BigInt(old[g0.get('cap$' + s.table)].value) * BigInt(s.size)); }

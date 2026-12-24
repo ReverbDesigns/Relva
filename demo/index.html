@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Verdigris, live</title>
-<meta name="claude:search" content="A page that shows the programming language Verdigris by running it. Its compiler works inside the page: cut copper wires, watch a swallow try every future, play a two-player game over a bad line, breed broken plants, and change the tune of a music box with one line of code while it plays. Every program can be edited on the spot. Copper and green patina, large plain type. A language demo and playground.">
+<title>Relva, live</title>
+<meta name="claude:search" content="A page that shows the programming language Relva by running it. Its compiler works inside the page: cut copper wires, watch a swallow try every future, play a two-player game over a bad line, breed broken plants, and change the tune of a music box with one line of code while it plays. Every program can be edited on the spot. Copper and green patina, large plain type. A language demo and playground.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 /*FONTS*/
@@ -113,8 +113,8 @@ pre .new{font-weight:400;background:#1f6b5a;box-shadow:-8px 0 0 #1f6b5a,8px 0 0 
 <header class="hero">
   <canvas id="wires" role="img" aria-label="Hundreds of copper wires flowing across a green plate. Dragging across them cuts them."></canvas>
   <div>
-    <h1>Verdigris</h1>
-    <p class="lede">A programming language in which nothing can point at something that is gone.</p>
+    <h1>Relva</h1>
+    <p class="lede">Code that can change its mind.</p>
     <p class="live" id="wires-live" role="status">The compiler in this page is starting…</p>
   </div>
 </header>
@@ -133,7 +133,7 @@ pre .new{font-weight:400;background:#1f6b5a;box-shadow:-8px 0 0 #1f6b5a,8px 0 0 
   <div class="side">
     <div class="words">
       <h2>It tries every future, then takes them back.</h2>
-      <p>Each scratch in the copper is a future that really ran. The swallow flew it, among the real pennies, and a green dot shows where it died. Then <code>reject</code> undid everything the flight had changed, and only the scratch is left.</p>
+      <p>Each scratch in the copper is a future that really ran. The swallow flew it, among the real pennies, and a green dot shows where it died. Then <code>reject</code> undid everything the flight had changed. Only the answer is left, and the scratch.</p>
       <p>Click the copper to throw a penny at it.</p>
       <p class="live" id="maybe-live" role="status"></p>
     </div>
@@ -215,7 +215,7 @@ pre .new{font-weight:400;background:#1f6b5a;box-shadow:-8px 0 0 #1f6b5a,8px 0 0 
 <section class="whole-of-it">
   <div class="words">
     <h2>This is the whole compiler.</h2>
-    <p>Every letter of it is on this sheet: 253 KB of JavaScript that needs no other package, plus a runtime of 58 KB. It came with the page and works here without a server.</p>
+    <p>Every letter of it is on this sheet: 293 KB of JavaScript that needs no other package, plus a runtime of 68 KB. It came with the page and works here without a server.</p>
     <p>Move the glass to read it.</p>
   </div>
   <canvas id="glass" role="img" aria-label="The compiler’s source code, printed so small that all of it fits, with a magnifying glass over it."></canvas>
@@ -230,21 +230,21 @@ pre .new{font-weight:400;background:#1f6b5a;box-shadow:-8px 0 0 #1f6b5a,8px 0 0 
   </div>
   <div>
     <h2>Against Rust</h2>
-    <div class="scroll"><table><thead><tr><th scope="col">Test</th><th scope="col">Verdigris</th><th scope="col">Safe Rust</th><th scope="col">Tuned Rust</th></tr></thead><tbody>
-      <tr><th scope="row">Move a million particles</th><td class="best">176 ms</td><td>335 ms</td><td>178 ms</td></tr>
-      <tr><th scope="row">Build and walk trees</th><td class="best">152 ms</td><td>765 ms</td><td>158 ms</td></tr>
-      <tr><th scope="row">Rank a million web pages</th><td class="best">1,454 ms</td><td>1,826 ms</td><td>1,469 ms</td></tr>
-      <tr><th scope="row">A game world</th><td class="best">339 ms</td><td>393 ms</td><td>403 ms</td></tr>
-      <tr><th scope="row">Count three million words</th><td>77 ms</td><td>66 ms</td><td class="best">32 ms</td></tr>
-      <tr><th scope="row">Primes below 50 million</th><td>240 ms</td><td class="best">231 ms</td><td></td></tr>
-      <tr><th scope="row">Orbits of five planets</th><td>209 ms</td><td class="best">152 ms</td><td></td></tr>
+    <div class="scroll"><table><thead><tr><th scope="col">Test</th><th scope="col">Relva</th><th scope="col">Safe Rust</th><th scope="col">Tuned Rust</th></tr></thead><tbody>
+      <tr><th scope="row">Move a million particles</th><td>172 ms</td><td>355 ms</td><td class="best">171 ms</td></tr>
+      <tr><th scope="row">Build and walk trees</th><td>176 ms</td><td>913 ms</td><td class="best">156 ms</td></tr>
+      <tr><th scope="row">Rank a million web pages</th><td>1,681 ms</td><td>1,791 ms</td><td class="best">1,371 ms</td></tr>
+      <tr><th scope="row">A game world</th><td class="best">339 ms</td><td>411 ms</td><td>398 ms</td></tr>
+      <tr><th scope="row">Count three million words</th><td>85 ms</td><td>72 ms</td><td class="best">35 ms</td></tr>
+      <tr><th scope="row">Primes below 50 million</th><td>275 ms</td><td class="best">271 ms</td><td></td></tr>
+      <tr><th scope="row">Orbits of five planets</th><td>247 ms</td><td class="best">164 ms</td><td></td></tr>
     </tbody></table></div>
-    <p class="small">The fastest of each row is in bold. Native programs, best of eleven runs on a two-core server. The Rust programs were written for this project too, not by outside experts, and two have no tuned version.</p>
+    <p class="small">The fastest of each row is in bold. Native programs, best of 41 runs on a two-core server. The Rust programs were written for this project too, not by outside experts, and two have no tuned version.</p>
   </div>
   <div>
     <h2>What it can’t do yet</h2>
     <ul>
-      <li>Verdigris 0.3 is a prototype. Please don’t build anything important on it.</li>
+      <li>Relva 0.07 is a prototype. Please don’t build anything important on it.</li>
       <li>It has no packages and no network, and functions can’t be stored in variables.</li>
       <li>Fast native programs have been tried only on 64-bit Linux. Everywhere else it runs as WebAssembly.</li>
       <li>The tests are good evidence that its rules hold, not a proof.</li>
@@ -255,16 +255,17 @@ pre .new{font-weight:400;background:#1f6b5a;box-shadow:-8px 0 0 #1f6b5a,8px 0 0 
     <p>You need Node 20 or newer.</p>
     <pre class="shell">git clone https://github.com/ReverbDesigns/verdigris-lang
 cd verdigris-lang
-node bin/vg.js run examples/cities.vg</pre>
+git checkout field-fixes
+node bin/relva.js run examples/cities.rv</pre>
     <p><a href="https://reverbdesigns.github.io/verdigris-lang/" target="_blank" rel="noopener">Open the playground</a> or <a href="https://github.com/ReverbDesigns/verdigris-lang" target="_blank" rel="noopener">read the source on GitHub</a>. MIT license.</p>
   </div>
 </section>
 
 <script type="module">
 import { start } from './src/page.js';
-const get = async f => (await fetch(f)).text(), programs = {}; for (const f of ['threads', 'futures', 'duel', 'plant', 'box']) programs[f] = (await get(`vg/${f}.vg`)).trimEnd();
+const get = async f => (await fetch(f)).text(), programs = {}; for (const f of ['threads', 'futures', 'duel', 'plant', 'box']) programs[f] = (await get(`programs/${f}.rv`)).trimEnd();
 const worker = kind => new Worker(`src/${kind}-worker.js`, { type: 'module' });
-const compiler = []; for (const f of ['syntax', 'types', 'check', 'layout', 'lower', 'emit_c', 'emit_wasm', 'host', 'verdigris']) compiler.push({ name: `src/${f}.js`, text: await get(`../src/${f}.js`) });
+const compiler = []; for (const f of ['syntax', 'types', 'check', 'layout', 'lower', 'emit_c', 'emit_wasm', 'host', 'relva']) compiler.push({ name: `src/${f}.js`, text: await get(`../src/${f}.js`) });
 start({ runtime: await (await fetch('../runtime/rt.wasm')).arrayBuffer(), programs, worker, sound: w => w.addModule('src/box-worklet.js'), compiler }).catch(e => { console.error(e); });
 </script>
 </body>

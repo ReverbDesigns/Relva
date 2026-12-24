@@ -1,5 +1,5 @@
 // One clock for every picture on the page. Only what can be seen moves, and a program that stops takes nothing else down with it.
-import { build, Program, Stop, stats } from './vg.js';
+import { build, Program, Stop, stats } from './live.js';
 
 export const num = n => Math.round(n).toLocaleString('en-US'), ms = n => n < 10 ? n.toFixed(1) : num(n), still = matchMedia('(prefers-reduced-motion: reduce)');
 export const why = e => e instanceof Stop ? `It stopped: ${e.message}${e.line ? ` (line ${e.line})` : ''}.` : /^no (column|table)/.test(e.message) ? `It compiles, but the picture is drawn from a ${e.message.split(' ')[1]} that is gone: ${e.message.split(' ')[2].replace(/;$/, '')}.` : `The page could not draw this: ${e.message}`;

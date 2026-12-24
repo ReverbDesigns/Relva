@@ -11,15 +11,10 @@ const pace = 3.1     // how fast it flies
 
 // Can it live if it turns like this now? It tries it.
 fn survives(s: Swallow, turn: float, depth: int) -> bool {
-  var safe = false
-  attempt {
-    attempt {
-      fly(s, turn, depth)
-      if lives(s, depth) { reject }    // yes: undo it
-    } else { safe = true }
-    if not safe { reject }             // no: undo it too
+  return attempt {
+    fly(s, turn, depth)
+    reject lives(s, depth)    // undo it all, keep the answer
   }
-  return safe
 }
 
 fn lives(s: Swallow, depth: int) -> bool {

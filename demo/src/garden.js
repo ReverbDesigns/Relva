@@ -1,5 +1,5 @@
 // Break it. Takes a small program, makes one random mistake in it, and lets the compiler decide.
-import { build, Program, Stop } from './vg.js';
+import { build, Program, Stop } from './live.js';
 
 export const random = seed => () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 const TOKEN = /\/\/[^\n]*|"[^"]*"|\d+(?:\.\d+)?|[A-Za-z_]\w*|[-+*\/%<>=!]=|[-+*\/%<>=]|\S|\s+/g;
@@ -24,7 +24,7 @@ export function mistake(src, rnd) {
 
 // Compiles and runs one of them. A program that draws or grows without end is stopped by the page.
 export function grow(rt, src, { most = 6000, rows = 9000, leash = false } = {}) {
-  const t0 = performance.now(); let b; try { b = build(src, { name: 'plant.vg', leash }); } catch (e) { return { state: 'crashed', why: 'the compiler: ' + e.message, src }; }
+  const t0 = performance.now(); let b; try { b = build(src, { name: 'plant.rv', leash }); } catch (e) { return { state: 'crashed', why: 'the compiler: ' + e.message, src }; }
   if (!b.ok) return { state: 'refused', why: b.text[0], src, ms: performance.now() - t0, compiled: b.ms };
   const lines = [], dots = []; let n = 0; const stroke = () => { if (++n > most) throw new Stop('enough'); };
   const draw = r => ({ rt_draw_line: (a, b, c, d, w) => { stroke(); lines.push(a, b, c, d, Number(w)); }, rt_draw_dot: (x, y, r) => { stroke(); dots.push(x, y, Number(r)); }, rt_draw_circle: stroke, rt_col_grow: (b, w, o, n) => { if (n > rows) throw new Stop('enough'); return r.rt_col_grow(b, w, o, n); } });

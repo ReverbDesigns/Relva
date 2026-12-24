@@ -6,9 +6,9 @@ const here = path.dirname(fileURLToPath(import.meta.url)), root = path.join(here
 // each script tag, and the modules in it; a module stands after everything it imports
 const SCRIPTS = {
   host: ['src/host.js'],
-  compiler: ['syntax', 'types', 'check', 'layout', 'lower', 'emit_c', 'emit_wasm', 'verdigris'].map(m => `src/${m}.js`),
+  compiler: ['syntax', 'types', 'check', 'layout', 'lower', 'emit_c', 'emit_wasm', 'relva'].map(m => `src/${m}.js`),
   run: ['program', 'synth'].map(m => `demo/src/${m}.js`),
-  grow: ['vg', 'garden'].map(m => `demo/src/${m}.js`),
+  grow: ['live', 'garden'].map(m => `demo/src/${m}.js`),
   page: ['web/highlight.js', ...['gl', 'gone', 'maybe', 'duel', 'match', 'editor', 'box', 'sound', 'glass', 'scene', 'page'].map(m => `demo/src/${m}.js`)],
 }, AWAY = { 'garden-worker': 'demo/src/garden-worker.js', 'box-worklet': 'demo/src/box-worklet.js' };
 
@@ -37,7 +37,7 @@ const start = `
 const b64 = f => fs.readFileSync(path.join(root, f)).toString('base64'), tag = (id, body, more = '') => { if (/<\/script|<!--/i.test(body)) die(`${id} would end its script early`); return `<script id="${id}"${more}>\n${body.trimEnd()}\n</script>`; };
 const scripts = [
   tag('runtime', b64('runtime/rt.wasm'), ' type="text/plain"'),
-  ...['threads', 'futures', 'duel', 'plant', 'box'].map(p => tag('program-' + p, read(`demo/vg/${p}.vg`), ` type="text/plain" data-program="${p}"`)),
+  ...['threads', 'futures', 'duel', 'plant', 'box'].map(p => tag('program-' + p, read(`demo/programs/${p}.rv`), ` type="text/plain" data-program="${p}"`)),
   ...Object.entries(AWAY).map(([id, f]) => tag(id, plain(f), ' type="text/plain"')),
   ...Object.entries(SCRIPTS).map(([id, fs]) => tag(id, fs.map(wrap).join('\n') + (id === 'page' ? start : ''))),
 ].join('\n\n');

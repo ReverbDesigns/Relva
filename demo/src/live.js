@@ -1,10 +1,10 @@
-// Runs Verdigris programs in the page, with the compiler exactly as it is in ../src.
+// Runs Relva programs in the page, with the compiler exactly as it is in ../src.
 //
 // Two things the stock host does not do:
 //  * The program's globals are exported, so the page can find each table in memory. A table is a dense run of
 //    rows and a link is a row number, so the GPU can read tables, and follow their links, without any copying in between.
 //  * A program can be replaced while it runs. All lasting state lives in tables, so new code can take over the old rows.
-import { compile, formatError, describeLayout, describeEffects, effectText } from '../../src/verdigris.js';
+import { compile, formatError, describeLayout, describeEffects, effectText } from '../../src/relva.js';
 import { Program, Stop } from './program.js';
 export { formatError, describeLayout, describeEffects, effectText, Program, Stop };
 
@@ -68,7 +68,7 @@ export function startOf(src) {
 }
 
 export function build(src, opt = {}) {
-  const t0 = performance.now(), r = compile(src, { name: opt.name || 'main.vg', load: opt.load || null, checked: !!opt.checked });
+  const t0 = performance.now(), r = compile(src, { name: opt.name || 'main.rv', load: opt.load || null, checked: !!opt.checked });
   const ms = performance.now() - t0; stats.compiles++; stats.last = ms; stats.ms += ms;
   if (!r.ok) return { ok: false, ms, errors: r.errors, text: r.errors.map(e => formatError(e.file?.text ?? src, e)) };
   const p = r.prog, stores = p.stores.map((s, i) => ({ g: 'g' + (i + 1), size: s.size, table: s.table.name, cols: s.cols.map(c => ({ name: c.name, w: c.w, off: c.off })) }));
