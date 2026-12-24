@@ -536,3 +536,10 @@ print(a + 1, b, c)
 //! this has no value to give as an answer
 //0 has to give an answer
 //0 nothing called `a`
+=== a mistake in an attempt that is a default value
+table Log { n: int }
+struct S { n: int = if true { let a = nope; a } else { 0 } }
+table T { id: int = attempt { new Log(1); reject len(Lag) }, n: int = 1 }
+print(new T().n)
+//! there is no
+//! there is nothing called `nope` here
