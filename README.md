@@ -292,7 +292,7 @@ Best of 41 runs, taken in turns, on a two-core Intel Xeon server at 2.3 GHz. rus
 
 Verdigris loses at orbits because it follows links where Rust uses a small fixed array, and at words because it copies each word before looking it up. No tuned version was written for the last two tests.
 
-The server is shared, so times vary, and small differences mean little. Up to version 0.3 this table showed web pages a quarter ahead of safe Rust. Sixty direct comparisons with the same code now put the two level.
+The server is shared, so times vary, and small differences mean little. Up to version 0.03 this table showed web pages a quarter ahead of safe Rust. Sixty direct comparisons with the same code now put the two level.
 
 `python3 bench/measure.py 41` repeats the measurement.
 
@@ -379,7 +379,7 @@ The question and the real change call the same function, so they can't come to d
 
 ## How far to trust it
 
-This is version 0.6, a prototype. Please don't build anything important on it yet. If you have an older version, please update. All of them had [bugs](CHANGELOG.md) that could give wrong answers without any error.
+This is version 0.06, a prototype. Please don't build anything important on it yet. If you have an older version, please update. All of them had [bugs](CHANGELOG.md) that could give wrong answers without any error.
 
 What has been checked:
 

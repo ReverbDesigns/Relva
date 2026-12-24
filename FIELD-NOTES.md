@@ -1,8 +1,8 @@
 # Field notes
 
-Problems met while using Verdigris 0.3 for real programs: a simulation of 230,000 linked beads, a search that plays moves out inside `attempt`, a two-player game that guesses ahead and takes the guess back, and a small drawing program that is changed at random. Each note says what I tried, what happened and what I expected.
+Problems met while using Verdigris 0.03 for real programs: a simulation of 230,000 linked beads, a search that plays moves out inside `attempt`, a two-player game that guesses ahead and takes the guess back, and a small drawing program that is changed at random. Each note says what I tried, what happened and what I expected.
 
-Two things that also came up are not listed, because 0.4 was already about them: a `reject` now takes back what the block printed, and JavaScript can call a program. A test that looks at the state halfway through a rejected attempt has to use `assert`, not `print`.
+Two things that also came up are not listed, because 0.04 was already about them: a `reject` now takes back what the block printed, and JavaScript can call a program. A test that looks at the state halfway through a rejected attempt has to use `assert`, not `print`.
 
 What held up: 20,778 of the test programs and examples with one to three random mistakes in them, and 60,000 copies of the drawing program with one. The compiler threw an exception four times, always the one in note 4. No program that compiled crashed, and none gave a different result on the runtime that never reuses freed memory. The compiler also gave an answer, and never an exception, for 45,789 programs that stop in the middle, as they do while someone is typing.
 
@@ -12,7 +12,7 @@ What held up: 20,778 of the test programs and examples with one to three random 
 
 ### 1. A `par for` could ask whether other rows are doomed while it deletes rows
 
-**Status:** fixed in 0.4. The loop is refused, also when a function does the asking.
+**Status:** fixed in 0.04. The loop is refused, also when a function does the asking.
 
 **Tried:** `par for b in Bead { if let a = b.ahead { if doomed(a) { delete b } } }`, on a chain of 400,000 beads whose first one is doomed.
 
@@ -22,7 +22,7 @@ What held up: 20,778 of the test programs and examples with one to three random 
 
 ### 2. A `par for` lost what a function adds to a shared variable
 
-**Status:** fixed in 0.4. The loop is refused.
+**Status:** fixed in 0.04. The loop is refused.
 
 **Tried:** `fn add(mut t: int, x: int) { t += x }`, and `par for p in P { add(mut total, p.x) }`.
 
@@ -32,7 +32,7 @@ What held up: 20,778 of the test programs and examples with one to three random 
 
 ### 3. The `where` of a `par for` could read the sum it is adding to
 
-**Status:** fixed in 0.4. The loop is refused.
+**Status:** fixed in 0.04. The loop is refused.
 
 **Tried:** `par for p in P where p.x > top * 2 { top += 1 }`.
 
@@ -44,7 +44,7 @@ What held up: 20,778 of the test programs and examples with one to three random 
 
 ### 4. The compiler throws on a `back` field whose other end has an unknown type
 
-**Status:** fixed in 0.4.
+**Status:** fixed in 0.04.
 
 **Tried:** `table Team { players: back Player.team }` with a typing mistake in `table Player { team: Taem }`.
 
@@ -58,7 +58,7 @@ A game that runs on two computers and only sends moves needs both to get the sam
 
 ### 5. Plain arithmetic gives different numbers natively and in WebAssembly
 
-**Status:** fixed in 0.4. `nbody` takes about 12% longer without the fused instruction; on the other six benchmarks the difference is lost in the noise. The time for `nbody` in the README was measured with it, so it needs measuring again.
+**Status:** fixed in 0.04. `nbody` takes about 12% longer without the fused instruction; on the other six benchmarks the difference is lost in the noise. The time for `nbody` in the README was measured with it, so it needs measuring again.
 
 **Tried:** `var x = 0.4`, then 200 times `x = 3.9 * x - 3.9 * x * x`.
 
@@ -68,7 +68,7 @@ A game that runs on two computers and only sends moves needs both to get the sam
 
 ### 6. The maths functions differ in the last digit
 
-**Status:** fixed in 0.4. `sin`, `cos`, `tan`, `exp`, `ln`, `pow` and `atan2` are now our own, in `runtime/maths.c`, compiled the same way for both. `tests/maths.mjs` compares hundreds of thousands of values bit for bit, and measures the error against a library with twice the digits: it is always less than 0.9 of the last digit.
+**Status:** fixed in 0.04. `sin`, `cos`, `tan`, `exp`, `ln`, `pow` and `atan2` are now our own, in `runtime/maths.c`, compiled the same way for both. `tests/maths.mjs` compares hundreds of thousands of values bit for bit, and measures the error against a library with twice the digits: it is always less than 0.9 of the last digit.
 
 **Tried:** printing `sin(x)` for 20,000 values of `x`, natively and as WebAssembly, and the same for the other functions.
 
@@ -78,7 +78,7 @@ A game that runs on two computers and only sends moves needs both to get the sam
 
 ### 7. A sum of floats in a `par for` depends on the number of cores
 
-**Status:** fixed in 0.4. Blocks of 4,096 rows are added up on their own and then joined in order, natively and in WebAssembly. A plain `for` adds row by row, so it can still differ from a `par for` in the last digits.
+**Status:** fixed in 0.04. Blocks of 4,096 rows are added up on their own and then joined in order, natively and in WebAssembly. A plain `for` adds row by row, so it can still differ from a `par for` in the last digits.
 
 **Tried:** `par for p in P { total += p.x }` over 300,000 rows.
 
@@ -88,7 +88,7 @@ A game that runs on two computers and only sends moves needs both to get the sam
 
 ### 8. `rand()` goes on after a `reject`
 
-**Status:** fixed in 0.4. The numbers go on after a `reject`, on purpose: in `while not placed { attempt { ... } }` another try would otherwise meet the same bad luck for ever. The guide says so now. For a guess about the future, `let here = seed()` notes where the numbers are, and `seed(here)` goes back there.
+**Status:** fixed in 0.04. The numbers go on after a `reject`, on purpose: in `while not placed { attempt { ... } }` another try would otherwise meet the same bad luck for ever. The guide says so now. For a guess about the future, `let here = seed()` notes where the numbers are, and `seed(here)` goes back there.
 
 **Tried:** guessing a few turns of a game ahead inside `attempt`, with `rand()` in the rules, and then `reject`.
 
@@ -100,7 +100,7 @@ A game that runs on two computers and only sends moves needs both to get the sam
 
 ### 9. The advice for `+=` on a small number column goes in a circle
 
-**Status:** fixed in 0.4. When the place is a whole number and the rest isn't, the advice is to write it out: `n = int(float(n) * ...)`.
+**Status:** fixed in 0.04. When the place is a whole number and the rest isn't, the advice is to write it out: `n = int(float(n) * ...)`.
 
 **Tried:** `b.x += rand()`, where `x` is an `f32`.
 
@@ -110,7 +110,7 @@ A game that runs on two computers and only sends moves needs both to get the sam
 
 ### 10. A plain number is blamed for a missing conversion
 
-**Status:** fixed in 0.4.
+**Status:** fixed in 0.04.
 
 **Tried:** `b.x = rand() * 0.5`, where `x` is an `f32`.
 
@@ -120,7 +120,7 @@ A game that runs on two computers and only sends moves needs both to get the sam
 
 ### 11. No advice when a struct meets the wrong kind of number
 
-**Status:** fixed in 0.4, for `min` and `max` as well.
+**Status:** fixed in 0.04, for `min` and `max` as well.
 
 **Tried:** `V(1, 0) * rand()`, where `V` is made of `f32` fields, and `V(1, 2) * n` with a whole number `n`.
 
@@ -130,7 +130,7 @@ A game that runs on two computers and only sends moves needs both to get the sam
 
 ### 12. `argmin` doesn't say how it wants to be asked
 
-**Status:** fixed in 0.4, and the guide says it too.
+**Status:** fixed in 0.04, and the guide says it too.
 
 **Tried:** `argmin(s for s in Scrap by distance(s))`, and then `argmin(s for s in Scrap)`.
 
@@ -140,7 +140,7 @@ A game that runs on two computers and only sends moves needs both to get the sam
 
 ### 13. Habits from other languages get puzzling answers
 
-**Status:** fixed in 0.4, together with `n--`, `#` and `null`. Words such as `def`, `class` and `switch` still get "expected a new line before ...".
+**Status:** fixed in 0.04, together with `n--`, `#` and `null`. Words such as `def`, `class` and `switch` still get "expected a new line before ...".
 
 **Tried:** `a && b`, `a || b`, `elif`, `n++` and `/* a note */`.
 
@@ -150,7 +150,7 @@ A game that runs on two computers and only sends moves needs both to get the sam
 
 ### 14. Only the first mistake in a function is shown
 
-**Status:** fixed in 0.4. After a mistake the compiler goes on with the next statement. A name that the broken statement would have made is unknown from there on, and lines that only use it stay out of the list.
+**Status:** fixed in 0.04. After a mistake the compiler goes on with the next statement. A name that the broken statement would have made is unknown from there on, and lines that only use it stay out of the list.
 
 **Tried:** a program with three unrelated mistakes, one after the other.
 
@@ -162,7 +162,7 @@ A game that runs on two computers and only sends moves needs both to get the sam
 
 ### 15. `first` doesn't work on a table
 
-**Status:** fixed in 0.4. `last` still only works on lists.
+**Status:** fixed in 0.04. `last` still only works on lists.
 
 **Tried:** a table with a single row for the state of a game, and `first(Game)!` to get at it. Then `first(folder.files)` on a list of back-links.
 
@@ -172,7 +172,7 @@ A game that runs on two computers and only sends moves needs both to get the sam
 
 ### 16. `doomed` refuses a link that can be empty
 
-**Status:** fixed in 0.4.
+**Status:** fixed in 0.04.
 
 **Tried:** `count(b for b in Bead where doomed(b.ahead))`, to see how many beads just lost the one ahead.
 
@@ -182,7 +182,7 @@ A game that runs on two computers and only sends moves needs both to get the sam
 
 ### 17. A `match` can't stand on one line
 
-**Status:** fixed in 0.4.
+**Status:** fixed in 0.04.
 
 **Tried:** `match n { 1 => "one", 2 => "two", _ => "many" }`
 
@@ -192,7 +192,7 @@ A game that runs on two computers and only sends moves needs both to get the sam
 
 ### 18. `sin` and its relatives refuse an `f32`
 
-**Status:** fixed in 0.4, for `cos`, `tan`, `exp`, `ln`, `pow` and `atan2` as well.
+**Status:** fixed in 0.04, for `cos`, `tan`, `exp`, `ln`, `pow` and `atan2` as well.
 
 **Tried:** `b.x = sin(b.angle) * 2.0`, with `f32` columns.
 
@@ -226,9 +226,9 @@ A number, such as how good a move is, can't come out at all. Looking ahead is wh
 
 **Expected:** a way to take everything back except one value, for example `let safe = attempt { fly(s, turn); reject not doomed(s) }`.
 
-**Seen again with note 26 fixed:** the game for two compiles in 0.4, but this search still doesn't, because it also draws each future it tries. A block may draw only if it always ends in `reject`, and to get its answer out this one has to be able to succeed. A form that always takes everything back and hands out one value would fall under the rule of note 26 as it stands, so the search could draw as well. Until then it can look ahead twice: once to draw, and once for the answer.
+**Seen again with note 26 fixed:** the game for two compiles in 0.04, but this search still doesn't, because it also draws each future it tries. A block may draw only if it always ends in `reject`, and to get its answer out this one has to be able to succeed. A form that always takes everything back and hands out one value would fall under the rule of note 26 as it stands, so the search could draw as well. Until then it can look ahead twice: once to draw, and once for the answer.
 
-**Seen again in 0.4:** [`bench/whatif`](bench/whatif) asks an airline what would happen if a flight left late. The answer people want is a number, the minutes lost, and it can't come out. So the program can only ask whether they are more than 200, with one block inside another. Its test leaves out one line at a time, and 4 of 48 slips spoil the data without a word. All 4 are in that double block. With the form proposed below there is no such block, and no way to forget its last `reject`: now it is none of 36.
+**Seen again in 0.04:** [`bench/whatif`](bench/whatif) asks an airline what would happen if a flight left late. The answer people want is a number, the minutes lost, and it can't come out. So the program can only ask whether they are more than 200, with one block inside another. Its test leaves out one line at a time, and 4 of 48 slips spoil the data without a word. All 4 are in that double block. With the form proposed below there is no such block, and no way to forget its last `reject`: now it is none of 36.
 
 **Proposal:** `reject` may carry a value, and then the `attempt` is an expression with that value.
 
@@ -346,7 +346,7 @@ The guide should also say what it does not do: `arm.boss` still shows a boss who
 
 ### 23. `break` is refused in a loop inside a `par for`
 
-**Status:** fixed in 0.4.
+**Status:** fixed in 0.04.
 
 **Tried:** `par for p in P { for i in 0..10 { if i > p.x { break }; p.n += 1 } }`
 
@@ -358,7 +358,7 @@ The guide should also say what it does not do: `arm.boss` still shows a boss who
 
 ### 24. A busy loop at the top level runs 2.4 to 3.8 times slower than it could as WebAssembly
 
-**Status:** fixed in 0.4, for browsers as well. In WebAssembly, a loop in code that runs once is now a function of its own, which is called for 1 round, then for 2, 4, 8 and so on, so the fast code gets its chance early. In Chromium `nbody` went from 2,240 to 524 ms, `particles` from 1,626 to 498 and `sieve` from 1,718 to 961; in Node the gain is as large. `tests/cost.mjs` compares such a loop with the same loop in a function.
+**Status:** fixed in 0.04, for browsers as well. In WebAssembly, a loop in code that runs once is now a function of its own, which is called for 1 round, then for 2, 4, 8 and so on, so the fast code gets its chance early. In Chromium `nbody` went from 2,240 to 524 ms, `particles` from 1,626 to 498 and `sieve` from 1,718 to 961; in Node the gain is as large. `tests/cost.mjs` compares such a loop with the same loop in a function.
 
 **Tried:** the benchmarks with `vg run --wasm`, which is also what happens on a computer without `gcc`.
 
@@ -368,7 +368,7 @@ The guide should also say what it does not do: `arm.boss` still shows a boss who
 
 ### 25. A function that calls itself 10,000 deep stops in WebAssembly
 
-**Status:** fixed in 0.4 for `vg run --wasm`. A program with recursion now runs on a thread with a stack of 256 MB, which has room for millions of calls. Other programs start as before. In a browser the size of the stack can't be changed, so there the limit stays; the guide now says so.
+**Status:** fixed in 0.04 for `vg run --wasm`. A program with recursion now runs on a thread with a stack of 256 MB, which has room for millions of calls. Other programs start as before. In a browser the size of the stack can't be changed, so there the limit stays; the guide now says so.
 
 **Tried:** a depth-first walk along a chain of 20,000 rows.
 
@@ -376,11 +376,11 @@ The guide should also say what it does not do: `arm.boss` still shows a boss who
 
 **Expected:** a deeper stack, or a message that says the program may be right and the walk is too deep for WebAssembly.
 
-## Met on the way to 0.4
+## Met on the way to 0.04
 
 ### 26. A guess about the future can't be drawn any more
 
-**Status:** fixed in 0.4. A block that always ends in `reject` may draw now. A block that may also succeed still can't, because the picture of a rejected try would stay on the screen. Printed text stays held back in both, so a block that only looks ahead prints nothing.
+**Status:** fixed in 0.04. A block that always ends in `reject` may draw now. A block that may also succeed still can't, because the picture of a rejected try would stay on the screen. Printed text stays held back in both, so a block that only looks ahead prints nothing.
 
 **Tried:** what a game for two does to hide a slow line. Each frame starts from the state both sides agree on, plays ahead with the moves that are still on their way, draws the result, and takes everything back:
 
@@ -388,13 +388,13 @@ The guide should also say what it does not do: `arm.boss` still shows a boss who
 attempt { for i in 0..12 { step() }; show(); reject }
 ```
 
-**Happened:** 0.3 draws it. The first draft of 0.4 said "`show` draws, so it can't run inside `attempt`" and "draw it after the block". But after the block the guess is gone, and nothing can be handed out of a rejected `attempt` (note 19). A search that draws every future it tries has the same trouble.
+**Happened:** 0.03 draws it. The first draft of 0.04 said "`show` draws, so it can't run inside `attempt`" and "draw it after the block". But after the block the guess is gone, and nothing can be handed out of a rejected `attempt` (note 19). A search that draws every future it tries has the same trouble.
 
 **Expected:** drawing stays possible in a block that can only end in `reject`. Such a block is a look ahead, so there is no "all or nothing" to break, and the guide can say that a picture stays. Otherwise note 19 has to come first, with an answer that can hold a list of what to draw.
 
 ### 27. A text over several lines only says that a quote is missing
 
-**Status:** fixed in 0.4. The message now says how to write it.
+**Status:** fixed in 0.04. The message now says how to write it.
 
 **Tried:** the holes of a music box as a small picture, eight lines between one pair of quotes:
 
@@ -409,7 +409,7 @@ o...o...
 
 **Expected:** the message says so, and shows `\n`. For a picture like this one, a list of texts reads better than one long text, and a list may run over several lines.
 
-## Calling a program from JavaScript, 0.4
+## Calling a program from JavaScript, 0.04
 
 ### 28. Small questions cost more at the border than in the program
 
@@ -556,11 +556,11 @@ print(k)
 
 ### 37. One deletion made every later lookup by number slower
 
-**Status:** fixed. An outside evaluation of 0.5 found it.
+**Status:** fixed. An outside evaluation of 0.05 found it.
 
 **Tried:** 100,000 rows with the numbers 0 to 99,999. Delete number 1, `commit`, then find each remaining row by its number.
 
-**Happened:** it took about 10% longer than in 0.4, and over four times as long as without the deletion. Since 0.5, the row is guessed: the number minus the first number (note 32). Behind the gap, every guess was off by one, so each lookup looked in the wrong place first and asked the index afterwards.
+**Happened:** it took about 10% longer than in 0.04, and over four times as long as without the deletion. Since 0.05, the row is guessed: the number minus the first number (note 32). Behind the gap, every guess was off by one, so each lookup looked in the wrong place first and asked the index afterwards.
 
 **Expected:** a deletion that moves all rows by the same distance shouldn't matter.
 
@@ -584,7 +584,7 @@ Now the guess is made anew whenever the index is: a look at up to 64 rows shows 
 
 ### 39. A few changes in large tables cost about twice as much as undo by hand
 
-**Status:** open. An outside evaluation of 0.5 found it.
+**Status:** open. An outside evaluation of 0.05 found it.
 
 **Tried:** 100,000 bookings on 10,000 flights. Each question moves two bookings to another flight, looks whether they fit, and takes it back.
 

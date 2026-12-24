@@ -30,10 +30,10 @@ The middle of several runs for one question, each of 21 to 25 rounds:
 | Verdigris, one call for all | 46 ns | 42 ns | 395 ns | 380 ns |
 | Verdigris, one call for each | 42 ns | 34 ns | 365 ns | 360 ns |
 
-Measured on a shared cloud server with an Intel Xeon, all of it in the same hour, because the times vary by a third from run to run. So small differences mean nothing: read it as "about as long as undo by hand". Version 0.4 needed 184 ns for a late flight and 786 ns for a cancelled one, in Node on another server.
+Measured on a shared cloud server with an Intel Xeon, all of it in the same hour, because the times vary by a third from run to run. So small differences mean nothing: read it as "about as long as undo by hand". Version 0.04 needed 184 ns for a late flight and 786 ns for a cancelled one, in Node on another server.
 
 * **Working the answer out directly is always fastest.** If a question is as simple as the first one, do that.
-* **Undo is not what costs time.** Inside the program, a question about a late flight takes about 27 ns with `attempt` and 22 ns with undo by hand. The rest is the border between JavaScript and the program. In 0.4 a call cost about 90 ns, even if it did nothing. Now it is about 15 ([field note 28](../../FIELD-NOTES.md)).
+* **Undo is not what costs time.** Inside the program, a question about a late flight takes about 27 ns with `attempt` and 22 ns with undo by hand. The rest is the border between JavaScript and the program. In 0.04 a call cost about 90 ns, even if it did nothing. Now it is about 15 ([field note 28](../../FIELD-NOTES.md)).
 * **The undo by hand is a careful one.** It notes that a booking went onto the end of a list and takes it off again. With a copy of the list in its notes, as is common, cancelling took it 840 ns.
 * **Copying is what `attempt` replaces**, because it is the way that can't go wrong. It pays for everything that stays the same: here 240 flights and 1,440 bookings, for every question.
 
@@ -50,7 +50,7 @@ Measured on a shared cloud server with an Intel Xeon, all of it in the same hour
 | **The day is spoiled, and nothing says so** | **13** | **0** |
 | No difference here | 8 | 6 |
 
-In JavaScript, 7 of the 13 are in the rules themselves, so every new rule brings new ones. With version 0.4 of Verdigris it was 4 of 48. All 4 were in the double block that a yes or no needed to get out of a rejected `attempt`. Now `reject` can carry the answer, and that block is gone ([field note 19](../../FIELD-NOTES.md)).
+In JavaScript, 7 of the 13 are in the rules themselves, so every new rule brings new ones. With version 0.04 of Verdigris it was 4 of 48. All 4 were in the double block that a yes or no needed to get out of a rejected `attempt`. Now `reject` can carry the answer, and that block is gone ([field note 19](../../FIELD-NOTES.md)).
 
 ## What this doesn't show
 
