@@ -18,11 +18,15 @@ export function serve(input = process.stdin, output = process.stdout, exit = cod
 
   // What is open in the editor counts, not what is on the disk
   const loader = main => { const disk = fileLoader(main), load = p => { const at = real(path.join(path.dirname(main), p)); for (const d of open.values()) if (d.path === at) return d.text; return disk(p); }; load.real = disk.real; return load; };
+  // Two files may use each other. If the other one has statements outside functions and uses this one, then that one is the program, and this file is a part of it
+  function program(at, text) {
+    const r = check(text, { name: at, load: loader(at) }); for (const f of r.files.slice(1)) if (f.ast?.top.length) { const p = real(f.name), q = check(f.text, { name: p, load: loader(p) }); if (q.files.slice(1).some(x => real(x.name) === at)) return q; } return r;
+  }
   // Each open file is checked as if it were the program. That finds mistakes in the files it uses too, so one mistake may turn up more than once
   function look() {
     timer = null; const found = new Map([...open.keys()].map(uri => [uri, new Map()]));
     for (const [uri, d] of open) {
-      let r; try { r = check(d.text, { name: d.path || 'untitled.rv', load: d.path ? loader(d.path) : () => null }); }
+      let r; try { r = d.path ? program(d.path, d.text) : check(d.text, { name: 'untitled.rv', load: () => null }); }
       catch (e) { send({ method: 'window/logMessage', params: { type: 1, message: `The Relva compiler broke down while it checked ${d.path || uri}. That is a mistake in Relva, not in your program.\n${e.stack}` } }); continue; }
       for (const e of r.errors) {
         let at = uri, text = d.text; if (e.file) { const p = real(e.file.name); text = e.file.text; at = [...open].find(([, o]) => o.path === p)?.[0] ?? pathToFileURL(p).href; }

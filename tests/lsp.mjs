@@ -40,6 +40,12 @@ await test('a file that uses another one', async e => {
   assert.deepEqual(await e.type(lib, 'pub fn area(r: float, k: float) -> float = r * k\n'), []); assert.equal((await seen(u, x => x.length)).length, 1, 'what the editor has not saved yet counts'); e.close(lib); assert.equal((await seen(lib, x => x.length)).length, 1, 'once it is closed, the disk counts again');
   file('shapes.rv', 'pub fn area(r: float) -> float = r\n'); e.tell('workspace/didChangeWatchedFiles', { changes: [] }); assert.deepEqual(await seen(lib, x => !x.length), []); assert.deepEqual(await e.type(u, 'use area from "gone.rv"\nprint(area(2.0))\n').then(d => d.map(first).map(m => /can't find/.test(m))), [true]);
 });
+await test('two files that use each other', async e => {
+  const main = 'use area from "part.rv"\npub table Room { w: float }\nprint(area(new Room(2.0)))\n', part = 'use Room from "round.rv"\npub fn area(r: Room) -> float = r.w * 2.0\n', m = file('round.rv', main), u = file('part.rv', part);
+  assert.deepEqual(await e.open(u, part), []); assert.ok(!e.shown.get(m)?.diagnostics.length, 'the program is the other file, so its statements are fine'); assert.deepEqual(await e.open(m, main), []); assert.deepEqual(await e.type(u, part), []); assert.deepEqual(e.shown.get(m).diagnostics, []);
+  const d = await e.type(u, part.replace('r.w', 'r.v')); assert.equal(d.length, 1); assert.equal(d[0].range.start.line, 1); assert.deepEqual(e.shown.get(m).diagnostics, []);
+  const other = 'use Room from "round.rv"\nprint(len(Room))\n'; await e.type(u, part); await e.open(file('other.rv', other), other); assert.match(first(e.shown.get(m).diagnostics[0]), /only the file you run/, 'a second program can\'t use the first one');
+});
 await test('a file without a name', async e => { assert.equal((await e.open('untitled:Untitled-1', 'print(1 +)')).length, 1); assert.equal((await e.type('untitled:Untitled-1', 'use a from "a.rv"\nprint(a())')).length, 1); assert.deepEqual(await e.type('untitled:Untitled-1', 'print(1)'), []); });
 await test('a closed file shows nothing any more', async e => { const u = file('c.rv', ''); assert.equal((await e.open(u, 'print(x)')).length, 1); e.close(u); for (let k = 0; k < 500 && e.shown.get(u).diagnostics.length; k++) await e.rest(10); assert.deepEqual(e.shown.get(u).diagnostics, []); });
 await test('many keys in a row need few checks, and the last one counts', async e => {
