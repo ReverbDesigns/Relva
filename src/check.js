@@ -1039,7 +1039,8 @@ export class Checker {
   }
   contracts() {
     // a link that may be missing is emptied when its row goes. In a key, that would change the key, and two rows could end up with the same one
-    const gone = [...new Set([...this.deleted, ...this.cascading])];
+    // Only deletions that last count. A function that is called in trials alone deletes nothing for good, so look at those where something starts: the main program, `pub`, and what nobody calls yet
+    const list = [...this.insts.values()].filter(i => i.eff), called = new Set(list.flatMap(i => i.own.calls.map(c => c.fn))), lost = new Set(list.filter(i => i === this.main || i.decl.pub || !called.has(i)).flatMap(i => [...i.eff.last.dels.keys()])), gone = [...lost, ...this.takesAlong(lost).along];
     for (const t of this.tables) for (const f of t.fields) if (f.key) this.guard(() => {
       const of = gone.find(g => this.loosens(f.t, new Set([g]))); if (!of) return;
       this.err(`\`${f.name}\` is a key, but it would lose its link when a row of \`${of.name}\` goes`, f.pos, `then two rows could end up with the same key. ${f.t.k === 'opt' && f.t.of.k === 'link' ? `Make it \`${of.name} key\`, and the row goes along` : 'Leave the `?` out, and the row goes along'}, or use something else as the key, such as a number`);

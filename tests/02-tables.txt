@@ -601,3 +601,34 @@ delete o
 commit
 print(T[a]!.name, T[none]!.name, len(S), S[p!, none] != none)
 //> one none 1 true
+=== a deletion that is only tried takes no link out of a key
+table Other { n: int }
+table Dep { o: Other }
+table T { k: Other? key, d: Dep? key, name: text }
+let a = new Other(1)
+new T(a, new Dep(a), "first"); new T(none, none, "second")
+fn drop(o: Other) { delete o }
+fn preview(o: Other) -> [text] = attempt { drop(o); cascade(); reject ["{d.name} {d.rows} {d.emptied}" for d in doomed()] }
+print(preview(a), T[a, a_dep()]!.name, T[none, none]!.name)
+fn a_dep() -> Dep = first(Dep)!
+//> ["Other 1 0", "Dep 1 0", "T.k 0 1", "T.d 0 1"] first second
+=== a key that would lose its link, by a function that is tried and also meant
+table Other { n: int }
+table T { k: Other? key }
+new T(new Other(1)); new T(none)
+fn drop(o: Other) { delete o }
+fn preview(o: Other) -> int = attempt { drop(o); reject len(T) }
+fn sell(o: Other) { if preview(o) > 1 { drop(o) } }
+sell(first(Other)!)
+//! `k` is a key, but it would lose its link when a row of `Other` goes
+=== a key that would lose its link, if the try works out
+table Other { n: int }
+table T { k: Other? key }
+new T(new Other(1)); new T(none)
+attempt { clear Other; if len(T) > 5 { reject } }
+//! `k` is a key, but it would lose its link when a row of `Other` goes
+=== a key that would lose its link in a function that nobody calls yet
+table Other { n: int }
+table T { k: Other? key }
+fn drop(o: Other) { delete o }
+//! `k` is a key, but it would lose its link when a row of `Other` goes

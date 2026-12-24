@@ -690,7 +690,7 @@ This changes every call from C. A call that chooses the current world would have
 
 **Expected:** a key never changes, and no two rows share one.
 
-**Now:** the compiler refuses such a key if the program ever deletes rows of `Other`, or if they can go along with something else. Programs that never do keep working.
+**Now:** the compiler refuses such a key if the program ever deletes rows of `Other`, or if they can go along with something else. Programs that never do keep working, and so do those that only try it in an `attempt` that always takes it back.
 
 ### 47. A function that ends with an `attempt`
 
