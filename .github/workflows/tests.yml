@@ -49,7 +49,7 @@ jobs:
       - name: "Without gcc: installed into an empty project, and run as WebAssembly"
         run: |
           export PATH=$(echo "$PATH" | tr ':' '\n' | while read d; do [ -e "$d/gcc.exe" ] || echo "$d"; done | paste -sd:)
-          ! gcc --version
+          if gcc --version; then echo "gcc is still there"; exit 1; fi
           node tests/install.mjs
           node bin/vg.js check examples/cities.vg
           node bin/vg.js effects examples/cities.vg
