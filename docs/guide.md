@@ -163,7 +163,7 @@ print(all, len(Job))
 
 ### What would go along?
 
-Before a deletion, people want to know what else will disappear. Deleting marks a row, `cascade()` marks every row that would go with it, and `doomed()` counts the marked rows of every table. Inside a question, that is a preview:
+Before a deletion, people want to know what else will disappear. Deleting marks a row, `cascade()` marks every row that would go with it, and `doomed()` counts, table by table, the rows that are marked and the links that would be emptied. Inside a question, that is a preview:
 
 ```rust relva
 table Customer { name: text key }
@@ -186,25 +186,29 @@ new Order(ada, 25)
 new Order(bob, 10)
 new Review(ada, 5)
 
-for d in if_deleted(ada) { print("{d.name}: {d.rows}") }
+for d in if_deleted(ada) {
+  print(if d.rows > 0 { "{d.name}: {d.rows} deleted" } else { "{d.name}: {d.emptied} emptied" })
+}
 print("worth {worth(ada)}")
 print(len(Customer), len(Order), len(Parcel))
 ```
 
 ```text prints
-Customer: 1
-Order: 2
-Parcel: 1
+Customer: 1 deleted
+Order: 2 deleted
+Parcel: 1 deleted
+Review.by: 1 emptied
 worth 65
 2 3 1
 ```
 
-The preview can't disagree with the deletion, because both use the same code. A table that is added later and needs an `Order` shows up in the list by itself.
+The preview can't disagree with the deletion, because both use the same code. A table that is added later shows up in the list by itself, whether its rows need an `Order` or only point at one.
 
-* **`doomed()` is a list of `Doomed`**, a struct that comes with the language: `name` is the table, `rows` how many of its rows are marked. Tables without a marked row aren't in it. The rows you deleted yourself are, and without `cascade()` they are all there is.
+* **`doomed()` is a list of `Doomed`**, a struct that comes with the language. For a table, `name` is its name and `rows` says how many of its rows are marked, the ones you deleted yourself too. For a field, `name` looks like `Review.by`, and `emptied` says in how many of the rows that stay it would lose a link, also one in a list. What would lose nothing isn't in the list.
+* **Without `cascade()`** it only counts what is marked so far.
 * **For more than numbers, ask the rows.** `doomed(o)` is true for a marked one, as in `worth`.
 * **`cascade()` is more than a question.** It says how many rows it marked. Outside an `attempt` those marks stay, and the rows go at the next `commit`, even if you change their links after it. Without it, only the `commit` decides who goes along.
-* **It empties no links.** Ada's review stays, without a name. Until the `commit`, `review.by` still shows her, and `doomed(review.by)` is true. The list says nothing about that.
+* **It empties no links.** Ada's review stays, without a name. But until the `commit`, `review.by` still shows her, and `doomed(review.by)` is true.
 * **It can run where a `commit` can't:** inside `attempt`, inside a loop over a table, and in the middle of an expression. In a `par for` it has to be inside an `attempt`.
 
 ## The language
@@ -219,7 +223,7 @@ The preview can't disagree with the deletion, because both use the same code. A 
 | `id: int key` | fast lookup: `T[5]` gives a `T?` |
 | `kids: back Person.parent` | every row that links here, always up to date |
 | `delete x`, `commit`, `clear T`, `doomed(x)` | mark a row, remove all marked rows, mark a whole table, ask whether a row is marked |
-| `cascade()`, `doomed()` | mark every row that the next `commit` would take along; list how many rows of each table are marked |
+| `cascade()`, `doomed()` | mark every row that the next `commit` would take along; list how many rows of each table are marked, and how many links to them would be emptied |
 | `if let`, `let ... else`, `while let`, `??`, `?.`, `!` | dealing with what may be missing |
 | `for x in T where ... order by ... desc` | loops over tables, lists, ranges and back links |
 | `[x.a for x in T where ...]` | the same, as a list |

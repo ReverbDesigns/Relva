@@ -280,7 +280,7 @@ for j in J where j.ahead != none order by j.n desc { print(j.n, j.ahead?.n); for
 
 ### 21. What a deletion takes along can't be seen before the `commit`
 
-**Status:** built after 0.08, as `cascade()`, the way the answer below asks for. The tests are in `tests/14-cascade.txt`, and the random programs use it too. In a `par for` it is refused only if its marks would stay: in a question that takes them back, each row can ask what it would take along. `doomed()` without a row exists as well now, and it is a question this time: it changes nothing, and lists how many rows of each table are marked.
+**Status:** built after 0.08, as `cascade()`, the way the answer below asks for. The tests are in `tests/14-cascade.txt`, and the random programs use it too. In a `par for` it is refused only if its marks would stay: in a question that takes them back, each row can ask what it would take along. `doomed()` without a row exists as well now, and it is a question this time: it changes nothing, and lists how many rows of each table are marked and in how many rows each field would lose a link.
 
 **Tried:** `delete body`, and then `doomed(arm)` for a row that needs that body.
 

@@ -20,7 +20,9 @@ export function makeLinks(seed) {
   const along = new Set(), emptied = new Set(); // what a commit really took along, to compare with what `relva effects` announces
   // what needs a deleted row is marked as well, until nothing changes: `cascade()` does it and counts, and a commit starts with it
   const cascade = () => { let n = 0; for (let ch = true; ch;) { ch = false; for (const t of T) for (const r of t.rows) if (!r.doomed && t.f.some(f => (f.kind === 'req' && r[f.name].doomed) || (f.kind === 'goal' && brokenG(r[f.name])))) { r.doomed = r.along = ch = true; n++; } } return n; };
-  const marks = () => { out.push(`marks [${T.map(t => [t.name, t.rows.filter(r => r.doomed).length]).filter(x => x[1]).map(([n, k]) => `Doomed(name: "${n}", rows: ${k})`).join(', ')}]`); return 'print("marks", doomed())'; };
+  // what a field of a row that stays would lose at a commit: links that are optional or in a list
+  const losesG = g => !!g && (g.v === 'Two' ? !!g.b?.doomed : g.v === 'Many' && g.l.some(x => x.doomed)), loses = (f, v) => ({ opt: () => !!v?.doomed, list: () => v.some(x => x.doomed), pair: () => !!v?.a.doomed, pairs: () => v.some(x => x.a.doomed), goal: () => losesG(v), ogoal: () => brokenG(v) || losesG(v), goals: () => v.some(g => brokenG(g) || losesG(g)), deep: () => v.some(x => x.some(y => y.doomed)) })[f.kind]?.() || false;
+  const marks = () => { const all = T.flatMap(t => [[t.name, t.rows.filter(r => r.doomed).length, 0], ...t.f.map(f => [`${t.name}.${f.name}`, 0, t.rows.filter(r => !r.doomed && loses(f, r[f.name])).length])]).filter(x => x[1] || x[2]); out.push(`marks [${all.map(([n, k, e]) => `Doomed(name: "${n}", rows: ${k}, emptied: ${e})`).join(', ')}]`); return 'print("marks", doomed())'; };
   const commit = () => {
     const was = T.flatMap(t => t.rows.flatMap(r => t.f.filter(f => f.kind !== 'back').map(f => [t, r, f, fmt(f, r)])));
     cascade(); for (const t of T) if (t.rows.some(r => r.along)) along.add(t.name); // what a `reject` gave back doesn't count
