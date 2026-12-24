@@ -33,7 +33,7 @@ const windows = process.platform === 'win32';
 let box; const inBox = f => { if (!box) { box = fs.mkdtempSync(path.join(os.tmpdir(), 'vg-')); process.on('exit', () => fs.rmSync(box, { recursive: true, force: true, maxRetries: 9 })); } return path.join(box, f); };
 const aside = windows && /[^ -~]/.test(os.tmpdir()) && process.env.PUBLIC, tool = (cmd, ...args) => spawnSync(cmd, args, { cwd: box, encoding: 'utf8', env: { ...process.env, ...(aside ? { TMP: aside, TEMP: aside } : {}) } });
 export function build(c, name, paranoid, lib) { // `lib`: '.a', or '.so' and '.dll'. Returns where the result is, or null if there is no gcc
-  const made = inBox(name); fs.writeFileSync(inBox('program.c'), c); const r = tool('gcc', ...gccOptions(paranoid, lib), ...(lib === '.a' ? ['-c'] : lib ? ['-shared'] : []), '-o', name, 'program.c', ...(lib === '.a' ? [] : ['-lm']));
+  const made = inBox(name); fs.writeFileSync(inBox('program.c'), c); const r = tool('gcc', ...gccOptions(paranoid, lib), ...(lib === '.a' ? ['-c'] : lib ? ['-shared', ...(windows ? ['-Wl,--out-implib,for-visual-c.lib'] : [])] : []), '-o', name, 'program.c', ...(lib === '.a' ? [] : ['-lm']));
   if (r.error?.code === 'ENOENT') return null; if (r.status) { console.error(r.stderr); process.exit(3); } return made;
 }
 function put(made, out) { try { if (fs.lstatSync(out, { throwIfNoEntry: false })?.isFile()) fs.rmSync(out); fs.writeFileSync(out, fs.readFileSync(made), { mode: fs.statSync(made).mode }); } catch (e) { console.error(`${path.relative('.', out)} can't be written${windows && e.code === 'EPERM' ? '. Is it still running?' : `: ${e.message}`}`); process.exit(3); } }
@@ -65,8 +65,8 @@ function buildLib() { // the name of the file says what kind of library it is an
   const r = compile(src, { ...from, lib: asLib(name), checked: flag('--checked'), leaks: flag('--paranoid'), runtime: rtc }); if (!r.ok) bail(r.errors);
   const without = r.ck.leftOut.map(([n, why]) => `\nleft out: \`${n}\`, because ${why}`).join(''); if (!r.lib) stop('C can call none of the functions marked `pub`' + without); if (r.lib.error) stop(r.lib.error, r.lib.hint);
   const made = build(r.c, kind === '.a' ? name + '.o' : path.basename(out), flag('--paranoid'), kind); if (!made) stop(noGcc.replace('native program', 'library'));
-  if (kind === '.a') { const x = tool('ar', 'rcsD', 'all.a', name + '.o'); if (x.error || x.status) stop('`ar`, which comes with gcc, could not put the library together', x.stderr); } put(kind === '.a' ? inBox('all.a') : made, out);
+  if (kind === '.a') { const x = tool('ar', 'rcsD', 'all.a', name + '.o'); if (x.error || x.status) stop('`ar`, which comes with gcc, could not put the library together', x.stderr); } put(kind === '.a' ? inBox('all.a') : made, out); const other = kind !== '.a' && windows ? path.join(path.dirname(out), name + '.lib') : null; if (other) put(inBox('for-visual-c.lib'), other);
   const h = path.join(path.dirname(out), name + '.h'); fs.writeFileSync(h, r.header); const near = f => path.relative('.', f), so = near(out);
-  console.log(`${so}, ${(fs.statSync(out).size / 1024).toFixed(0)} KB, and ${near(h)}. C and C++ can call ${r.prog.js.doors.map(d => d.name).join(', ')}${without}\nfor example: gcc main.c ${so}${kind === '.a' ? ' -lm' : windows ? '' : ` -Wl,-rpath,'$ORIGIN'`}${flag('--paranoid') && !windows ? ' -fsanitize=address,undefined' : ''}`);
+  console.log(`${so}, ${(fs.statSync(out).size / 1024).toFixed(0)} KB, and ${near(h)}. C and C++ can call ${r.prog.js.doors.map(d => d.name).join(', ')}${without}\nfor example: gcc main.c ${so}${kind === '.a' ? ' -lm' : windows ? `, or with Visual C++: cl main.c ${near(other)}` : ` -Wl,-rpath,'$ORIGIN'`}${flag('--paranoid') && !windows ? ' -fsanitize=address,undefined' : ''}`);
 }
 function asWasm() { const r = compile(src, { ...from, checked: flag('--checked'), leaks: flag('--paranoid') }); if (!r.ok) bail(r.errors); runWasm(r, given); }

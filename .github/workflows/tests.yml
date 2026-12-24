@@ -66,6 +66,8 @@ jobs:
         run: node tests/docs.mjs
       - name: Programs called from C and C++, and 40 random ones with the same answers as in JavaScript
         run: node tests/lib.mjs $((GITHUB_RUN_NUMBER * 1000)) 40
+      - name: A library called from programs made with Visual C++
+        run: node tests/visualc.mjs
       - name: Test programs, four ways each
         run: node tests/run.mjs
       - name: Real files on a real disk
