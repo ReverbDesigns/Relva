@@ -45,7 +45,12 @@ static COLD void rt_split_start(Split *s, int workers) {
       return;
     }
   }
-  for (int i = 0; i < k; i++) while (waitpid(kid[i], 0, 0) < 0 && errno == EINTR) {}
+  // A worker that stops with an error ends the program, so nobody waits for the others then: one of them may be in a row that a plain `for` never reaches, and that never ends
+  for (int going = k; going;) {
+    pid_t p = waitpid(-1, 0, 0); if (p < 0) { if (errno == EINTR) continue; break; }
+    int i = 0; while (i < k && kid[i] != p) i++; if (i == k) continue;
+    kid[i] = 0; going--; if (__atomic_load_n(s->next + 1, __ATOMIC_RELAXED)) for (i = 0; i < k; i++) if (kid[i]) kill(kid[i], SIGKILL);
+  }
   s->at = 0;
 }
 #endif

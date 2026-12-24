@@ -109,3 +109,15 @@ for i in 0..20 { new P(i) }
 fn dig(p: P) -> int = attempt { p.n += 1; reject 1 + dig(p) }
 par for p in P { p.n = if p.n == 9 { dig(p) } else { 0 } }
 //x too much recursion
+=== a worker stops with an error while another one is in a row that never ends
+table P { n: int, a: int = 0 }
+for i in 0..6 { new P(i) }
+fn ahead(p: P) -> int = attempt {
+  if p.n == 1 { for i in 0..20000000 { p.a = (p.a * 7 + i) % 1000003 }; fail("row {p.n}") }
+  while p.n > 2 { p.a = (p.a + 1) % 1000 }
+  reject p.n
+}
+print("start")
+par for p in P { p.a = ahead(p) }
+//> start
+//x row 1
