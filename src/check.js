@@ -100,7 +100,7 @@ export class Checker {
     for (const o of this.all) { let id = o.name; for (let n = 2; used.has(id) || (id !== o.name && ids.has(id)); n++) id = `${o.name}_${n}`; used.add(id); o.sym = id; o.label = this.all.some(x => x !== o && x.name === o.name) ? `${o.name} of ${o.mod.name}` : o.name; }
     // the one struct that comes with the language. A program that has its own `Doomed` keeps it
     const field = (name, t) => ({ name, type: { k: 'TName', n: t }, pos: 0 }), mine = this.all.some(o => o.name === 'Doomed'); let sym = 'Doomed'; while (used.has(sym)) sym += '_';
-    this.fields(this.doom = { k: 'struct', name: 'Doomed', sym, label: mine ? 'the built-in Doomed' : 'Doomed', mod: this.files[0], pos: 0, ast: { fields: [field('name', 'text'), field('rows', 'int')] }, fields: [], variants: [], keys: [] });
+    this.fields(this.doom = { k: 'struct', name: 'Doomed', sym, label: mine ? 'the built-in Doomed' : 'Doomed', mod: this.files[0], pos: 0, ast: { fields: [field('name', 'text'), field('rows', 'int'), field('emptied', 'int')] }, fields: [], variants: [], keys: [] }); this.doom.fields.slice(1).forEach(f => { f.def = { h: 'Const', v: 0n, t: INT }; });
     if (this.errors.length) return this;
     for (const m of this.files) for (const u of m.ast.items) if (u.k === 'Use') this.guard(() => { this.mod = m; this.bring(u); });
     if (this.errors.length) return this;
@@ -976,6 +976,7 @@ export class Checker {
       if (h.h === 'Col') { x.reads.add(h.f); x.readVia.push({ f: h.f, r: this.rowRoot(h.row), pos: h.pos }); go(h.row); return; }
       if (h.h === 'Back' || h.h === 'BackLen' || (h.gen && h.kind === 'back')) { x.reads.add(h.f.link); x.readVia.push({ f: h.f.link, r: '*', pos: h.pos }); }
       if (h.h === 'Doomed') x.readVia.push({ f: h.e.t.table, r: this.rowRoot(h.e), pos: h.pos }); // the mark of a row belongs to its table, not to a field
+      if (h.h === 'Doomeds') { const gone = new Set([...this.deleted, ...this.cascading]); for (const t of this.tables) for (const f of t.fields) if (!f.back && this.loosens(f.t, gone)) { x.reads.add(f); x.readVia.push({ f, r: '*', pos: h.pos }); } } // it looks for links to marked rows
       if (h.h === 'Cascade') { // it asks every mark, follows every link that a row can't do without, and marks rows
         const gone = new Set([...this.deleted, ...this.cascading]); for (const t of gone) x.readVia.push({ f: t, r: '*', pos: h.pos });
         if (!trial) x.marks ??= h; for (const t of this.cascading) { wr('dels', t, '*'); for (const f of t.fields) if (!f.back && this.dies(f.t, gone)) { x.reads.add(f); x.readVia.push({ f, r: '*', pos: h.pos }); } }

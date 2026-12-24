@@ -262,9 +262,10 @@ print(doomed(), len(Order))
 //> 2 Order
 //> 1 Customer
 //> 1 Parcel
-//> [Doomed(name: "Customer", rows: 1)] []
+//> 0 Review.by
+//> [Doomed(name: "Customer", rows: 1, emptied: 0), Doomed(name: "Review.by", rows: 0, emptied: 1)] []
 //> true false
-//> [Doomed(name: "Customer", rows: 1), Doomed(name: "Shelf", rows: 1)] 4 5
+//> [Doomed(name: "Customer", rows: 1, emptied: 0), Doomed(name: "Review.by", rows: 0, emptied: 1), Doomed(name: "Shelf", rows: 1, emptied: 0)] 5 5
 //> [] 1
 === the breakdown after every way to mark rows
 table A { id: int key }
@@ -305,7 +306,7 @@ let a = new A(1)
 delete a
 let mine = Doomed("rust")
 print(mine, Lost(mine), doomed(), [d.rows for d in doomed()])
-//> Doomed(why: "rust") Lost(Doomed(why: "rust")) [Doomed(name: "A", rows: 1)] [1]
+//> Doomed(why: "rust") Lost(Doomed(why: "rust")) [Doomed(name: "A", rows: 1, emptied: 0)] [1]
 === the two kinds of `Doomed` don't mix
 struct Doomed { why: text }
 table A { id: int }
@@ -321,7 +322,7 @@ print(fate(3), Doomed("x"), doomed()[0].name, doomed())
 pub struct Doomed { why: text }
 table A { n: int }
 pub fn fate(n: int) -> [int] { delete new A(n); return [d.rows for d in doomed()] }
-//> [1, 1] Doomed(why: "x") A of main.rv [Doomed(name: "A of main.rv", rows: 1), Doomed(name: "A of other.rv", rows: 1)]
+//> [1, 1] Doomed(why: "x") A of main.rv [Doomed(name: "A of main.rv", rows: 1, emptied: 0), Doomed(name: "A of other.rv", rows: 1, emptied: 0)]
 === counting marks in a program without any `delete`
 table A { id: int }
 new A(1)
@@ -350,3 +351,82 @@ par for a in A {
 }
 print(sum(a.b for a in A), len(B), sum(a.c for a in A), len(C), doomed())
 //> 300 300 150 150 []
+=== every way to lose a link but stay
+table N { id: int, up: N? }
+struct Pin { at: N, n: int, also: N? }
+struct Tree { of: N?, kids: [Tree] }
+enum Goal { Rest, Reach(N), Watch(N?, [N]) }
+table T { id: int, one: N?, all: [N], pin: Pin?, pins: [Pin], deep: [[N]], goal: Goal, maybe: Goal?, goals: [Goal], tree: Tree, nums: [int], who: text }
+let a = new N(1, none)
+let b = new N(2, a)
+fn row(id: int, x: N, b: N, g: Goal) -> T = new T(id, x, [b, x], Pin(x, 1, b), [Pin(b, 1, none), Pin(b, 2, x)], [[], [b, x]], g, Watch(x, []), [Rest, Reach(x)], Tree(b, [Tree(none, []), Tree(b, [Tree(x, [])])]), [1], "t")
+row(1, a, b, Watch(b, [b, a]))
+row(2, b, b, Watch(b, [b]))
+row(3, a, b, Reach(a))
+row(4, b, b, Reach(b))
+row(5, a, b, Rest)
+new T(6, none, [], none, [], [], Rest, none, [], Tree(none, []), [], "")
+fn show(ds: [Doomed]) -> text = ["{d.name} {d.rows} {d.emptied}" for d in ds].join(", ")
+let first_look = attempt { delete a; reject doomed() }
+let whole = attempt { delete a; cascade(); reject doomed() }
+print(show(first_look))
+print(show(whole))
+delete a
+commit
+print(show(doomed()) == "", [t.id for t in T], [t.one != none for t in T], [len(t.all) for t in T])
+//> N 1 0, N.up 0 1, T.one 0 3, T.all 0 3, T.pin 0 3, T.pins 0 3, T.deep 0 3, T.goal 0 1, T.maybe 0 3, T.goals 0 3, T.tree 0 3
+//> N 1 0, N.up 0 1, T 1 0, T.one 0 2, T.all 0 2, T.pin 0 2, T.pins 0 2, T.deep 0 2, T.goal 0 1, T.maybe 0 2, T.goals 0 2, T.tree 0 2
+//> true [1, 2, 4, 5, 6] [false, true, true, false, false] [1, 2, 2, 1, 0]
+=== a field that is emptied counts rows, not links
+table P { id: int key, friends: [P], best: P? }
+for i in 0..5 { new P(i, [], none) }
+for p in P { p.friends = [q for q in P where q != p]; p.best = P[(p.id + 1) % 5] }
+fn ask(ids: [int]) -> [Doomed] = attempt { for i in ids { delete P[i]! }; cascade(); reject doomed() }
+print(ask([0]))
+print(ask([0, 1, 2]))
+print(ask([0, 1, 2, 3, 4]), sum(d.rows for d in ask([1, 3])), sum(d.emptied for d in ask([1, 3])))
+//> [Doomed(name: "P", rows: 1, emptied: 0), Doomed(name: "P.friends", rows: 0, emptied: 4), Doomed(name: "P.best", rows: 0, emptied: 1)]
+//> [Doomed(name: "P", rows: 3, emptied: 0), Doomed(name: "P.friends", rows: 0, emptied: 2), Doomed(name: "P.best", rows: 0, emptied: 1)]
+//> [Doomed(name: "P", rows: 5, emptied: 0)] 2 5
+=== back links are only the other side
+table Person { name: text key, boss: Person?, team: back Person.boss }
+let ann = new Person("Ann", none)
+new Person("Bob", ann)
+new Person("Cat", ann)
+print(attempt { delete ann; cascade(); reject doomed() }, len(ann.team))
+delete Person["Bob"]!
+print(doomed())
+//> [Doomed(name: "Person", rows: 1, emptied: 0), Doomed(name: "Person.boss", rows: 0, emptied: 2)] 2
+//> [Doomed(name: "Person", rows: 1, emptied: 0)]
+=== a table that never loses rows can lose links
+use City from "map.rv"
+table City2 { n: int }
+table Log { at: City?, n: int }
+let c = new City(1)
+new Log(c, 1)
+new Log(none, 2)
+new Log(new City(2), 3)
+delete c
+print(doomed(), len(Log))
+//@ map.rv
+pub table City { n: int }
+table Log { of: City? }
+//> [Doomed(name: "Log.at of main.rv", rows: 0, emptied: 1), Doomed(name: "City", rows: 1, emptied: 0)] 3
+=== what `doomed()` reads
+table City { n: int }
+table Log { at: City?, n: int }
+fn drop(c: City) { delete c }
+fn look() -> int = len(doomed())
+print(look())
+//> 0
+//~ look()  pure
+//~   reads    Log.at
+=== a par for can't change links that `doomed()` looks at
+table City { n: int }
+table Log { at: City?, n: int }
+delete new City(1)
+par for l in Log { l.at = none; l.n = len(doomed()) }
+//! this loop can't run in parallel: it changes `Log.at` while also reading it from other rows
+=== making one by hand
+print(Doomed("a"), Doomed("a", 2) == Doomed("a", rows: 2, emptied: 0), Doomed("a.b", emptied: 3))
+//> Doomed(name: "a", rows: 0, emptied: 0) true Doomed(name: "a.b", rows: 0, emptied: 3)

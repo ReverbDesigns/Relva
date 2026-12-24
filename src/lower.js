@@ -150,6 +150,9 @@ export class Lower {
     if (kind === 'show') return this.later(name, ['p'], [], ([p]) => {
       const n = this.tmp(LEN(p)); this.lit('['); this.forN(n, i => { this.iff(cmp('ne', i, I(0)), () => this.lit(', ')); this.show(el, this.loadAt(el, this.tmp(this.elem(p, i, el))), true); }, 'i32'); this.lit(']');
     });
+    if (kind === 'loses') return this.later(name, ['p'], ['i32'], ([p]) => { // would `patch` drop or change an item?
+      this.forN(this.tmp(LEN(p)), i => { const ls = this.loadAt(el, this.tmp(this.elem(p, i, el))).map(x => this.tmp(x)); for (const bad of [this.doomed(el, ls), this.loses(el, ls)]) if (bad) this.iff(bad, () => this.ret([I(1)])); }, 'i32'); this.ret([I(0)]);
+    });
     if (kind === 'patch') return this.later(name, ['p'], [], ([p]) => { // drop items whose row is gone, renumber the rest
       this.iff(cmp('eq', p, NULL), () => this.ret()); const n = this.tmp(LEN(p)), j = this.loc('i32'); this.set(j, I(0));
       this.forN(n, i => {
@@ -314,7 +317,7 @@ export class Lower {
   sCommit(s) { this.usesCommit = true; if (!this.mortal.size) return; const r = this.spill(s.roots); this.callv('relva_commit', []); this.unspill(r); }
   // marks what the next commit would take along. Inside an `attempt` every mark goes to the undo log as well
   eCascade() { if (!this.ck.cascading.length) return { l: [J(0)] }; this.cascades.add(this.trail); return { l: [this.ext(this.tmp(this.call(this.trail ? 'relva_cascade$u' : 'relva_cascade', 'i32', [])))] }; }
-  // how many rows of each table are marked. Which tables there are in the end is only known later
+  // how many rows of each table are marked, and which fields point at them. Which tables there are in the end is only known later
   eDoomeds(h) { if (!this.mortal.size) return { l: [NULL], own: true, fixed: true }; this.tally = h.t.of; return { l: [this.tmp(this.call('relva_doomed', 'p', []))], own: true }; }
   // links held in local variables ride along through a commit and come back renumbered, or gone
   moves(t) { return t.mv ??= this.ty.leaves(t).some(l => (l.kind === 'link' && this.mortal.has(l.table)) || (l.kind === 'list' && l.elem !== t && this.movesList(l.elem))); }
@@ -982,6 +985,16 @@ export class Lower {
     if (t.k === 'enum') { const r = this.loc('i32'); this.set(r, I(0)); t.d.variants.forEach((v, vi) => { if (!v.fields.some(f => this.dies(f.t))) return; this.iff(cmp('eq', ls[0], I(vi)), () => v.fields.forEach((f, fi) => { if (!this.dies(f.t)) return; const x = this.doomed(f.t, t.slots[vi][fi].map(k => ls[k])); if (x) this.set(r, B('or', 'i32', r, x)); })); }); return r; }
     return null;
   }
+  // Would a commit empty something inside this value: an optional, or an entry of a list? Whether the value itself is lost is what `doomed` says
+  loses(t, ls) {
+    if (t.k === 'list') return this.movesList(t.of) ? this.tmp(this.call(this.listFn('loses', t.of), 'i32', [ls[0]])) : null;
+    if (t.k === 'link' || !this.moves(t)) return null; if (t.k === 'opt' && t.of.k === 'link') return this.doomed(t.of, ls);
+    const r = this.loc('i32'), or = xs => { for (const x of xs) if (x) this.set(r, B('or', 'i32', r, x)); }; this.set(r, I(0));
+    if (t.k === 'opt') this.iff(ls[0], () => { const y = ls.slice(1); or([this.doomed(t.of, y), this.loses(t.of, y)]); });
+    if (t.k === 'struct') t.d.fields.forEach((f, i) => or([this.loses(f.t, ls.slice(t.off[i], t.off[i] + this.ty.leaves(f.t).length))]));
+    if (t.k === 'enum') t.d.variants.forEach((v, vi) => this.iff(cmp('eq', ls[0], I(vi)), () => v.fields.forEach((f, fi) => or([this.loses(f.t, t.slots[vi][fi].map(k => ls[k]))]))));
+    return r;
+  }
   // the links a value can't do without: where each sits, what it points at, and the enum cases it belongs to
   needs(t, at = k => k, when = []) {
     if (!this.dies(t)) return [];
@@ -1035,7 +1048,21 @@ export class Lower {
     });
   }
   genDoomed(el) {
-    this.func('relva_doomed', [], ['p'], () => { const p = this.loc('p'); this.set(p, NULL); for (const T of this.tables) if (T.mortal && T.used) this.iff(T.nd, () => this.pushTo(el, p, [this.text(T.d.label), this.ext(this.tmp(T.nd))])); this.ret([p]); });
+    this.func('relva_doomed', [], ['p'], () => {
+      const p = this.loc('p'), of = d => d.label.slice(d.name.length); this.set(p, NULL);
+      for (const T of this.tables) if (T.used) {
+        if (T.mortal) this.iff(T.nd, () => this.pushTo(el, p, [this.text(T.d.label), this.ext(this.tmp(T.nd)), J(0)]));
+        for (const f of T.d.fields) if (!f.back && this.ck.loosens(f.t, this.mortal)) { // in how many of the rows that stay would this field lose a link?
+          const to = [...this.ty.rowsIn(f.t)].map(d => this.tmap.get(d)).filter(R => R.mortal && R.used); if (!to.length) continue;
+          this.iff(to.map(R => R.nd).reduce((a, b) => this.tmp(B('or', 'i32', a, b))), () => {
+            const n = this.loc('i32'), look = r => { const x = this.loses(f.t, T.f.get(f).map(c => this.tmp(CO(c, r)))); if (x) this.iff(x, () => this.set(n, B('add', 'i32', n, I(1)))); }; this.set(n, I(0));
+            this.forN(this.tmp(T.n), r => T.mortal ? this.iff(this.not(this.tmp(CO(T.dead, r))), () => look(r)) : look(r));
+            this.iff(n, () => this.pushTo(el, p, [this.text(`${T.d.name}.${f.name}${of(T.d)}`), J(0), this.ext(n)]));
+          });
+        }
+      }
+      this.ret([p]);
+    });
   }
   genCommit() {
     if (!this.mortal.size) return;
