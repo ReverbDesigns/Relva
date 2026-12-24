@@ -1,0 +1,4 @@
+.work/
+local-results/
+__pycache__/
+bevy/target/

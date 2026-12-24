@@ -4,3 +4,4 @@
 docs/index.html linguist-generated=true
 src/runtime.js linguist-generated=true
 editors/vscode/package-lock.json linguist-generated=true
+bench/peers/bevy/Cargo.lock linguist-generated=true

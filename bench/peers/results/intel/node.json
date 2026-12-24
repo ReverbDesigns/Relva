@@ -1,0 +1,76 @@
+{
+  "late": {
+    "title": "A flight leaves late: a few numbers change",
+    "questions": 50000,
+    "fine": 17502,
+    "rows": [
+      {
+        "way": "JavaScript, only calculates",
+        "first": 39.67421999999999,
+        "best": 19.310519999999087,
+        "median": 24.274379999999383
+      },
+      {
+        "way": "JavaScript, undo by hand",
+        "first": 196.66123999999996,
+        "best": 39.261979999999994,
+        "median": 49.72455999999511
+      },
+      {
+        "way": "JavaScript, copies everything",
+        "first": 498791.76999999996,
+        "best": 466243.2799999999,
+        "median": 590270.7599999997
+      },
+      {
+        "way": "Relva, one call for all",
+        "first": 197.97847999999988,
+        "best": 42.11191999999983,
+        "median": 50.50881999999547
+      },
+      {
+        "way": "Relva, one call for each",
+        "first": 144.21611999999982,
+        "best": 34.883839999999964,
+        "median": 45.18318000000363
+      }
+    ]
+  },
+  "cancel": {
+    "title": "A flight is cancelled: bookings move and disappear",
+    "questions": 5000,
+    "fine": 4667,
+    "rows": [
+      {
+        "way": "JavaScript, only calculates",
+        "first": 960.5013999999755,
+        "best": 232.02560000008816,
+        "median": 247.92959999995222
+      },
+      {
+        "way": "JavaScript, undo by hand",
+        "first": 3596.0391999999956,
+        "best": 483.07540000005247,
+        "median": 498.34579999997
+      },
+      {
+        "way": "JavaScript, copies everything",
+        "first": 608348.8649999981,
+        "best": 575304.4950000003,
+        "median": 593403.5399999993
+      },
+      {
+        "way": "Relva, one call for all",
+        "first": 1357.8307999999197,
+        "best": 413.7455999998565,
+        "median": 428.0370000000403
+      },
+      {
+        "way": "Relva, one call for each",
+        "first": 1512.0014000000083,
+        "best": 388.16440000009607,
+        "median": 405.8795999999347
+      }
+    ]
+  }
+}

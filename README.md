@@ -346,6 +346,8 @@ The server is shared, so times vary, and small differences mean little. Up to ve
 
 `python3 bench/measure.py 41` repeats the measurement.
 
+The game world also runs [next to Bevy, Flecs and Odin](bench/peers/README.md). There Relva is in the fastest group, but not first, and on a processor from AMD the safe Rust version was a quarter faster than Relva.
+
 </details>
 
 ## Run it on your computer

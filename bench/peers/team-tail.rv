@@ -1,0 +1,14 @@
+// Independent check on all per-team costs and original membership, outside timing.
+var weighted = 0
+var wrong = 0
+for t in Team {
+  weighted += (t.no + 1) * t.cost
+  if len(t.jobs) != 50 or t.hours != 20 + t.no * 7 % 41 { wrong += 1 }
+  var i = 0
+  for j in t.jobs {
+    let serial = (t.no * 3871) % 4000 + i * 4000
+    if j.hours != serial * 13 % 9 or j.skill != serial % 5 or j.team != t { wrong += 1 }
+    i += 1
+  }
+}
+print("jobs", weighted, wrong)

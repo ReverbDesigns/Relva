@@ -2,6 +2,8 @@
 
 Planning tools and games ask the same kind of question all day: what would happen if? Change something, look at what follows, and take it back. Here an airline asks it about flights that leave late, and about flights that are cancelled.
 
+The same questions as native programs, next to Bevy, Flecs and Odin, are in [`bench/peers`](../peers/README.md).
+
 ```sh
 node bench/whatif/run.mjs          # speed, in Node
 node bench/whatif/mistakes.mjs     # what a slip of one line does

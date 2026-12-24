@@ -1,0 +1,23 @@
+// Appended to the unmodified bench/whatif/airline.rv.
+open_day(40)
+let late_q = [Late(i * 7 % 240, 20 + i * 11 % 180) for i in 0..50000]
+let gone_q = [i * 7 % 240 for i in 0..5000]
+print("day", the_day())
+var good_late = 0
+var good_cancel = 0
+let t0 = clock()
+for r in 0..40 { good_late += late_ones(late_q, 200) }
+let t1 = clock()
+for r in 0..40 { good_cancel += cancelled_ones(gone_q, 700) }
+let t2 = clock()
+print("late", good_late, int((t1 - t0) * 1000000000.0))
+print("cancel", good_cancel, int((t2 - t1) * 1000000000.0))
+print("day", the_day())
+// One more pass outside timing, pack each 50 booleans into an integer for exact comparison.
+var bits = 0
+for i in 0..55000 {
+  let yes = if i < 50000 { late_is_fine(late_q[i].number, late_q[i].minutes, 200) } else { cancelling_is_fine(gone_q[i - 50000], 700) }
+  bits = bits * 2 + (if yes { 1 } else { 0 })
+  if i % 50 == 49 { print("bits", bits); bits = 0 }
+}
+print("day", the_day())

@@ -1,0 +1,32 @@
+{
+  "rechecked": "406792905b0b00b33210f945a3e31f22c460d557",
+  "matched_inputs": true,
+  "sha256_same_build_paths": {
+    "relva": {
+      "4a8a4d9": "692afcbcd7b0f927a49efead9c119305b750b9a95c0c388c16d10db75ef02a61",
+      "4067929": "692afcbcd7b0f927a49efead9c119305b750b9a95c0c388c16d10db75ef02a61"
+    },
+    "check": {
+      "4a8a4d9": "271eb0b15cebe9d76cb6db2fb0b81a19f75afb80318062a9b1abe10a5c393ebc",
+      "4067929": "271eb0b15cebe9d76cb6db2fb0b81a19f75afb80318062a9b1abe10a5c393ebc"
+    },
+    "teams": {
+      "4a8a4d9": "2ae034b5560d7dc926cfbe8f563cd7376cae4671d3ba1421dc5b373e0f8d0439",
+      "4067929": "e4c2c8f1ff56d4672bbcb4fd0dc042af2a3e678971b0b2bc1415b0a8faa1b42d"
+    },
+    "air": {
+      "4a8a4d9": "9ca1b57a4d3958cdec1441470c83eabcacdff078750fa0be21389839085cad9a",
+      "4067929": "9ca1b57a4d3958cdec1441470c83eabcacdff078750fa0be21389839085cad9a"
+    },
+    "air.mjs": {
+      "4a8a4d9": "169d0a5bf6f92e905f24978a37c67698bb7db1bac301a28f4e6f3be141bf33ac",
+      "4067929": "169d0a5bf6f92e905f24978a37c67698bb7db1bac301a28f4e6f3be141bf33ac"
+    }
+  },
+  "team_rounds": 12,
+  "team_warmups": 1,
+  "team_cpu": 3,
+  "team_source": "tip-teams.csv",
+  "team_order": "Rotate relva, bevy, flecs, odin by one each round, beginning with warm-up. Same build flags and CPU. A separate checkout path was used for the timed Relva rerun.",
+  "team_executable_sha256": "471f64f6e373dd7cfa13a06002c4b80f0ec63d156eab65296210867214236b9a"
+}

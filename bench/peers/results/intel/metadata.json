@@ -1,0 +1,36 @@
+{
+  "commit": "5b4e19456b8ae931c068b4a4d5797e0cd09b4702",
+  "versions": [
+    "v22.24.0",
+    "rustc 1.97.0 (2d8144b78 2026-07-07)",
+    "no odin",
+    "gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0",
+    "Linux x86_64",
+    "model name\t: Intel(R) Xeon(R) Processor @ 2.10GHz"
+  ],
+  "inputs": [
+    "ba46b19ee8de296780bc2c4788717fb3329e83d4ed6a591f0b84d02cbca0bba0  bench/world.rv",
+    "51166e22e27d1e78eb2da4c00b99f2d87cfbfc0d82e549d09081e253d02eeb1a  bench/rust/world.rs",
+    "7182c587c1afcb3abe74fb1dfba700406863a5abfdd707219fc72be0577e932e  bench/rust/world_expert.rs",
+    "108443d9b8f9ace3202ed1fb687be6b7db4e905f554530919492ef302d812841  bench/whatif/teams.rv",
+    "a8fc86c0af4f2398ff57bc9982bdccb0d1048c297a02469adc1198ffe8d17ac0  bench/whatif/airline.rv",
+    "04475244b0cb896669d87b30aaf65041176c7e6dfc6cab09325c225494df0fd4  bench/whatif/plain.js",
+    "25859369baef0038aa66a519f328c388b920a4f492f9981437195abded061d7d  bench/whatif/race.js",
+    "846fbc5d678445deaf2b9d0c89d2651aa47aaac3fbc9d68ab6ec2b7cada49afb  bench/whatif/byhand.js"
+  ],
+  "cpu": 2,
+  "rounds": 12,
+  "started": "2026-12-24T20:45:53Z",
+  "world": "388670 122058 18496797 499.477",
+  "world_extra": "extra 10742104425008237 499.122",
+  "teams": [
+    33887542500,
+    67762581867000
+  ],
+  "air": {
+    "day": 40891847,
+    "late": 17502,
+    "cancel": 4667
+  },
+  "seed": 4096
+}

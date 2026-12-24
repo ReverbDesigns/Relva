@@ -719,3 +719,19 @@ This changes every call from C. A call that chooses the current world would have
 **Happened:** a `par for` with trials copies the process and uses no OpenMP, but the C code had an `#pragma omp ordered` where the first process adds up the sums. gcc ignores that there. The rules of OpenMP don't allow it.
 
 **Looked at as well, and left alone:** the process is copied after OpenMP has started its threads, and a trial can run a `par for` of its own. OpenMP doesn't promise that this works. With gcc it does: each copy uses one thread, and 40 of 40 runs with four copies gave the right answer. It would have to be tested again before another compiler or macOS is supported.
+
+## From a comparison with Bevy, Flecs and Odin
+
+### 50. `back` lists are slow to read, and fill most of the undo notes
+
+**Status:** open. Two outside benchmarks of 4067929 and 2df198a led to it. They are in [`bench/peers`](bench/peers/README.md).
+
+**Tried:** 4,000 teams with 50 jobs each. Every question adds up the hours of about eleven teams, `sum(j.hours for j in t.jobs)`, and the jobs of a team are far apart in the table.
+
+**Happened:** 240,000 questions took 1,244 ms on an Intel server, and 916 ms with Flecs. The same steps written by hand in C took about 140 ms.
+
+**Why:** a `back` list is a chain. Each row knows only the next one, so the processor has to wait for one row before it can ask for the next. Adding up takes roughly four fifths of the time here, and undo is the smaller part. With the jobs of each team side by side in the table, a similar run took 350 to 620 ms.
+
+**Also:** when a flight is cancelled, 82.8% of the undo notes (789 of 953 bytes) are for these chains: next, previous, first, last and count. Each is saved in a block of 64 bytes. Smaller blocks were no faster in 40 direct comparisons.
+
+**Idea:** keep the rows of each list side by side, as an array of row numbers. Reading should gain a lot. Taking a row out of the middle would cost more, and so might saving a list before it changes. That has to be measured before anything is decided.

@@ -1,0 +1,6 @@
+// Appended for a separate, untimed validation run.
+var edges = 0
+for u in Unit {
+  if let t = u.target { edges += (u.id + 1) * (t.id + 1) }
+}
+print("extra", edges, "{sum(float(u.pos.y) for u in Unit) / float(size):.3}")
