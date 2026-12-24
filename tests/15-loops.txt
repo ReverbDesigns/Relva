@@ -234,3 +234,29 @@ for i in 0..=len(xs) order by i desc { print(xs[i]) }
 //> 0 5
 //> [5, 12]
 //x index 2 is outside a list of length 2
+=== an empty range is surely a mistake
+for i in 5..1 { print(i) }
+//! `5..1` is always empty, because 5 is larger than 1
+//! to count down, write `for i in 1..=5 order by i desc`
+=== an empty range with its end
+for k in 3..=-2 where k != 0 order by k desc { print(k) }
+//! `3..=-2` is always empty, because 3 is larger than -2
+//! to count down, write `for k in -2..=3 order by k desc`
+=== an empty range in a list
+print([i * i for i in 10..0])
+//! `10..0` is always empty, because 10 is larger than 0
+//! to count down, write `for i in 0..=10 order by i desc`
+=== an empty range in a sum has no direction
+print(sum(i for i in 10..0))
+//! `10..0` is always empty, because 10 is larger than 0
+//! put the smaller number first: `0..=10`
+//0 order by
+=== an empty range that is meant that way
+let rows = 0
+const nothing = 0
+fn upto(n: int) -> int = count(i for i in 1..n)
+for i in 0..0 { print("never") }
+for i in 1..rows { print("never") }
+for i in 1..nothing { print("never") }
+for i in 5..=5 { print(i, upto(0), upto(3), [k for k in 7..rows]) }
+//> 5 0 2 []

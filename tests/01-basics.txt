@@ -57,7 +57,7 @@ print(grade)
 var t = 0
 for i in 0..5 { t += i }
 for i in 0..=5 { if i == 3 { continue }; t += i }
-for i in 5..2 { t += 1000 }
+let two = 2; for i in 5..two { t += 1000 }
 var k = 0
 while true { k += 1; if k > 10 { break } }
 while k > 0 { k -= 3 }
@@ -547,7 +547,7 @@ print(steps)
 var fib = [0, 1]; for i in 0..60 { fib.push(fib[i] + fib[i + 1]) }; print(fib[60])
 for i in 9_223_372_036_854_775_800..9_223_372_036_854_775_807 { if i % 3 == 0 { print(i) } }
 let big = -9_223_372_036_854_775_807; for i in big..9_223_372_036_854_775_807 { if i > big + 5 { print(i); break } }
-for i in 5..1 { print("never") }
+let one = 1; for i in 5..one { print("never") }
 //> found 23 after 22 nothing up to 2 [7, 6] [] 64
 //> 14 9 40.0
 //> 111

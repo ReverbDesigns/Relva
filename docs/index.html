@@ -1195,10 +1195,11 @@ class Checker {
       if (s.conds.length === 1 && s.conds[0].e.k === 'Bool' && s.conds[0].e.v && !brk(s.body)) { r.forever = true; this.fx.dead = true; }
     });
   }
-  source(g) {
+  source(g, down) { // `down`: may `order by` stand here?
     const x = g.src, name = g.vars[0];
     if (x.k === 'Range') {
       if (g.vars.length > 1) this.err('a range gives one number at a time', g.pos);
+      if (x.a.k === 'Int' && x.b.k === 'Int' && x.a.v > x.b.v) this.err(`\`${x.a.v}${x.incl ? '..=' : '..'}${x.b.v}\` is always empty, because ${x.a.v} is larger than ${x.b.v}`, x.pos, down ? `to count down, write \`for ${name} in ${x.b.v}..=${x.a.v} order by ${name} desc\`` : `put the smaller number first: \`${x.b.v}..=${x.a.v}\``);
       let a = this.ex(x.a, INT), b = this.ex(x.b, INT);
       if (a.lit && isInt(b.t)) a = this.adapt(a, b.t, x.a.pos);
       a = this.fit(a, INT, x.a.pos); b = this.fit(b, INT, x.b.pos);
@@ -1216,7 +1217,7 @@ class Checker {
   // run f inside the nested loops described by gens
   gens(gs, f, i = 0, acc = [], stmt = false) {
     if (i === gs.length) return f(acc);
-    const g = gs[i], src = this.source(g);
+    const g = gs[i], src = this.source(g, stmt && i === gs.length - 1);
     if (g.order.length && (i < gs.length - 1 || !stmt)) this.err('`order by` can only go on the last `for` of a list or a `for` loop', g.order[0].e.pos);
     return this.scoped(() => {
       if (g.vars.length > 1) { src.iv = this.declare(g.vars[0], INT, g.pos); src.v = this.declare(g.vars[1], src.vt, g.pos); } else src.v = this.declare(g.vars[0], src.vt, g.pos);
@@ -1242,7 +1243,7 @@ class Checker {
         g = { vars: named ? ['_'] : g.vars, src: { k: 'Comp', body: named ? { k: 'Kept', names: named, pos: g.pos } : { k: 'Name', n: g.vars[0], pos: g.pos }, gens: [g], pos: g.pos }, where: null, order: [], pos: g.pos, named };
       }
     }
-    const src = this.source(g); src.down = !!g.down;
+    const src = this.source(g, !s.par); src.down = !!g.down;
     return this.loop({ walks: src.walks }, [g.where, s.body], () => this.scoped(() => {
       if (g.vars.length > 1) { src.iv = this.declare(g.vars[0], INT, g.pos); src.v = this.declare(g.vars[1], src.vt, g.pos); } else src.v = this.declare(g.vars[0], src.vt, g.pos);
       src.v.loopVar = true;

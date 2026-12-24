@@ -318,7 +318,7 @@ The guide should also say what it does not do: `arm.boss` still shows a boss who
 
 ### 22. Counting in steps
 
-**Status:** part 1 is built after 0.09: counting down takes no list and no time to sort. The tests are in `tests/15-loops.txt`. `by` is left for later, because `where` does the same: `for i in 3..100 where i % 7 == 3` for steps of 7, and `for i in 1..=5 order by i desc` for 5, 4, 3, 2, 1.
+**Status:** built after 0.09, except for part 2. Counting down takes no list and no time to sort, and `5..1` is refused with advice. The advice after `step`, `downto`, `reversed` and `range` is still open. The tests are in `tests/15-loops.txt`. `by` is left for later, because `where` does the same: `for i in 3..100 where i % 7 == 3` for steps of 7, and `for i in 1..=5 order by i desc` for 5, 4, 3, 2, 1.
 
 **Tried:** `for i in 0..10 step 2`, and counting down from 5 to 1.
 
