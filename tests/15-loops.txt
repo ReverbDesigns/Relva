@@ -260,3 +260,18 @@ for i in 1..rows { print("never") }
 for i in 1..nothing { print("never") }
 for i in 5..=5 { print(i, upto(0), upto(3), [k for k in 7..rows]) }
 //> 5 0 2 []
+=== `order by` in a loop that doesn't use its variable
+var left = 2
+for _ in 0..3 order by 0 { print("round"); left -= 1; if left == 0 { break } }
+for _ in 0..3 where let x = first([left + 7]) order by x desc { print(x); left += 1 }
+for _ in ["b", "a"] where left > 0 order by left { print("text", left); left = 0 }
+//> round
+//> round
+//> 7
+//> 7
+//> 7
+//> text 3
+//> text 0
+=== a division by the loop variable stops the program before the first round
+for i in 0..4 where 6 / i > 1 order by i desc { print("round", i) }
+//x division by zero

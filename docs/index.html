@@ -1239,8 +1239,8 @@ class Checker {
       if (g.vars.length > 1) this.err('`order by` works with a single loop variable', g.pos);
       const [o] = g.order; if (g.order.length === 1 && g.src.k === 'Range' && o.e.k === 'Name' && o.e.n === g.vars[0] && this.calm(g.where, o.e.n)) g = { ...g, order: [], down: o.desc }; // no need to collect and sort the numbers: count
       else {
-        const named = Array.isArray(g.where) ? [...new Set([g.vars[0], ...g.where.filter(c => c.name).map(c => c.name)])] : null;
-        g = { vars: named ? ['_'] : g.vars, src: { k: 'Comp', body: named ? { k: 'Kept', names: named, pos: g.pos } : { k: 'Name', n: g.vars[0], pos: g.pos }, gens: [g], pos: g.pos }, where: null, order: [], pos: g.pos, named };
+        const named = Array.isArray(g.where) ? [...new Set([g.vars[0], ...g.where.filter(c => c.name).map(c => c.name)])].filter(n => n !== '_') : null;
+        g = { vars: named ? ['_'] : g.vars, src: { k: 'Comp', body: named ? { k: 'Kept', names: named, pos: g.pos } : g.vars[0] === '_' ? { k: 'Int', v: 0n, pos: g.pos } : { k: 'Name', n: g.vars[0], pos: g.pos }, gens: [g], pos: g.pos }, where: null, order: [], pos: g.pos, named };
       }
     }
     const src = this.source(g, !s.par); src.down = !!g.down;
@@ -1249,7 +1249,7 @@ class Checker {
       src.v.loopVar = true;
       if (g.where) src.where = this.filter(g.where);
       if (s.par && src.kind !== 'table') this.err('`par for` works on tables', s.pos, 'for example: `par for p in Particle { ... }`');
-      const kept = (g.named || []).map((n, i) => { const f = src.vt.d.fields[i], v = this.declare(n, f.t, g.pos); v.loopVar = i === 0; return { s: 'Let', view: true, v, e: { h: 'Fld', e: { h: 'Var', v: src.v, t: src.vt, pos: g.pos }, f, t: f.t, pos: g.pos } }; });
+      const kept = (g.named || []).map((n, i) => { const f = src.vt.d.fields[i], v = this.declare(n, f.t, g.pos); v.loopVar = n === g.vars[0]; return { s: 'Let', view: true, v, e: { h: 'Fld', e: { h: 'Var', v: src.v, t: src.vt, pos: g.pos }, f, t: f.t, pos: g.pos } }; });
       const b = this.block(s.body, null, false); b.ss.unshift(...kept); return { s: 'For', par: s.par, g: src, b };
     }));
   }
@@ -1891,7 +1891,8 @@ class Checker {
   }
   contracts() {
     // a link that may be missing is emptied when its row goes. In a key, that would change the key, and two rows could end up with the same one
-    const gone = [...new Set([...this.deleted, ...this.cascading])];
+    // Only deletions that last count. A function that is called in trials alone deletes nothing for good, so look at those where something starts: the main program, `pub`, and what nobody calls yet
+    const list = [...this.insts.values()].filter(i => i.eff), called = new Set(list.flatMap(i => i.own.calls.map(c => c.fn))), lost = new Set(list.filter(i => i === this.main || i.decl.pub || !called.has(i)).flatMap(i => [...i.eff.last.dels.keys()])), gone = [...lost, ...this.takesAlong(lost).along];
     for (const t of this.tables) for (const f of t.fields) if (f.key) this.guard(() => {
       const of = gone.find(g => this.loosens(f.t, new Set([g]))); if (!of) return;
       this.err(`\`${f.name}\` is a key, but it would lose its link when a row of \`${of.name}\` goes`, f.pos, `then two rows could end up with the same key. ${f.t.k === 'opt' && f.t.of.k === 'link' ? `Make it \`${of.name} key\`, and the row goes along` : 'Leave the `?` out, and the row goes along'}, or use something else as the key, such as a number`);
