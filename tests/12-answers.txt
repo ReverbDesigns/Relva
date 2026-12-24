@@ -213,3 +213,8 @@ pure fn cut(t: Team) { attempt { t.hours -= 1; reject } else { new Log(1) } }
 table Team { hours: int }
 pure fn show(t: Team) -> int = attempt { t.hours -= 1; draw_dot(1.0, 1.0, 0); reject t.hours }
 //! `show` is marked `pure`, but it prints
+=== pure: a function that draws leaves something on the screen, also when a trial calls it
+table Team { hours: int }
+fn mark(t: Team) { t.hours -= 1; draw_dot(1.0, 1.0, 0) }
+pure fn show(t: Team) -> int = attempt { mark(t); reject t.hours }
+//! `show` is marked `pure`, but it prints

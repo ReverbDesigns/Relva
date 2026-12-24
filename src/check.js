@@ -948,10 +948,10 @@ export class Checker {
     for (let ch = true; ch;) { ch = false; for (const t of this.tables) if (!along.has(t) && own(t).some(f => this.dies(f.t, gone))) { along.add(t); gone.add(t); ch = true; } }
     return { along: [...along], empties: this.tables.flatMap(own).filter(f => this.loosens(f.t, gone)) };
   }
-  // effects of one call seen from the caller: parameter rows become the caller's rows. A `quiet` call sits in a trial, so nothing of it lasts
+  // effects of one call seen from the caller: parameter rows become the caller's rows. A `quiet` call sits in a trial, so nothing of it lasts, except what it draws
   through(c, inst, quiet) {
     const e = c.fn.eff, map = s => { const r = new Set(); for (const k of s) r.add(typeof k === 'number' ? this.rowRoot(c.args[k]?.e) : k); return r; }, m = x => new Map([...x].map(([f, s]) => [f, map(s)]));
-    return { reads: e.reads, news: e.news, prints: e.prints, rand: e.rand, heap: e.heap, loads: e.loads, saves: e.saves, draws: e.draws, asks: e.asks, tries: e.tries, writes: m(e.writes), dels: m(e.dels), last: quiet ? nothing() : { writes: m(e.last.writes), news: e.last.news, dels: m(e.last.dels), prints: e.last.prints } };
+    return { reads: e.reads, news: e.news, prints: e.prints, rand: e.rand, heap: e.heap, loads: e.loads, saves: e.saves, draws: e.draws, asks: e.asks, tries: e.tries, writes: m(e.writes), dels: m(e.dels), last: quiet ? { ...nothing(), prints: e.draws } : { writes: m(e.last.writes), news: e.last.news, dels: m(e.last.dels), prints: e.last.prints } };
   }
   // a row reached directly through a parameter or loop variable, or '*' for "some other row"
   rowRoot(h) { return h?.h === 'Var' && !h.v.mut ? (h.v.param !== undefined ? h.v.param : h.v) : '*'; }
