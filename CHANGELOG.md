@@ -2,7 +2,7 @@
 
 Versions count in hundredths now, because 0.6 sounded closer to finished than it is. What was called 0.1 to 0.6 is 0.01 to 0.06 here. Older commits and branches keep the old names. npm allows no zero in front of a number, so there 0.06 is written 0.0.6.
 
-## After 0.09
+## 0.10
 
 * **`where let`.** `for u in Unit where let t = u.target { ... }` takes only the units that have a target, and names it. It works in lists, sums and `delete ... for` as well, together with other conditions, as in `where let t = u.target and t.hp > 0`.
 * **Counting down is as fast as counting up.** `for i in 0..n order by i desc` collected and sorted all the numbers first. Now it just counts, unless its `where` reads something that the loop could change.
@@ -13,7 +13,7 @@ Versions count in hundredths now, because 0.6 sounded closer to finished than it
 * **Mistakes show while you type.** `relva lsp` is a language server for any editor that can talk to one, such as Neovim, Helix or Zed. It shows every mistake with its hint, also in the other files a program uses, and counts what is not saved yet.
 * **An extension for VS Code** in `editors/vscode` colours `.rv` files and has that server inside, so there is nothing else to install.
 * **`back` lists are much faster to read.** The rows of a list, such as `t.jobs`, lie side by side now, and no longer in a chain. On an Intel Xeon, 240,000 questions about 4,000 teams take 251 ms on one core and not 1,115, and a question about a cancelled flight about a third less. Changing the lists costs more than before: giving a row to another list takes about 130 ns and not 22 if the lists have 50 rows, and a new row in a list 41 ns and not 18. Reading such a list once makes up for several changes. [Field note 50](FIELD-NOTES.md) has all the numbers.
-* **Compared with Bevy, Flecs and Odin.** [`bench/peers`](bench/peers/README.md) has the results on two processors, also where Relva loses, and everything to repeat them.
+* **Compared with Bevy, Flecs and Odin.** [`bench/peers`](bench/peers/README.md) has the results on three processors, also where Relva loses, and everything to repeat them.
 
 ## 0.09
 
