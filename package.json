@@ -16,8 +16,8 @@
   "engines": {
     "node": ">=20"
   },
-  "repository": "github:ReverbDesigns/verdigris-lang",
-  "homepage": "https://reverbdesigns.github.io/verdigris-lang/",
+  "repository": "github:ReverbDesigns/Relva",
+  "homepage": "https://reverbdesigns.github.io/Relva/",
   "author": "Reverb Designs (https://github.com/ReverbDesigns)",
   "license": "MIT"
 }

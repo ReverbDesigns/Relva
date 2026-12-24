@@ -1,12 +1,12 @@
 <p align="center">
-  <a href="https://reverbdesigns.github.io/verdigris-lang/"><img src="assets/pond.gif" width="800" alt="Copper and white koi chasing crumbs in a green pond, drawn by a Relva program"></a>
+  <a href="https://reverbdesigns.github.io/Relva/"><img src="assets/pond.gif" width="800" alt="Copper and white koi chasing crumbs in a green pond, drawn by a Relva program"></a>
 </p>
 
 # Relva
 
 **Code that can change its mind.**
 
-[![tests](https://github.com/ReverbDesigns/verdigris-lang/actions/workflows/tests.yml/badge.svg)](https://github.com/ReverbDesigns/verdigris-lang/actions/workflows/tests.yml)
+[![tests](https://github.com/ReverbDesigns/Relva/actions/workflows/tests.yml/badge.svg)](https://github.com/ReverbDesigns/Relva/actions/workflows/tests.yml)
 
 Relva is a programming language with undo built in. Lasting data lives in tables, like a small database inside the program, and a *link* names a row. That makes three things simple that are hard to get right by hand:
 
@@ -16,7 +16,7 @@ Relva is a programming language with undo built in. Lasting data lives in tables
 
 Under all three lies one promise: nothing can point at something that is gone. Delete a row, and one `commit` repairs every link to it in the whole program. There is no garbage collector and no borrow checker.
 
-**[Open the playground](https://reverbdesigns.github.io/verdigris-lang/)**. The whole compiler runs in your browser, on a phone too. The pond above is [a 101-line Relva program](examples/koi.rv), and in the playground you can feed the fish.
+**[Open the playground](https://reverbdesigns.github.io/Relva/)**. The whole compiler runs in your browser, on a phone too. The pond above is [a 101-line Relva program](examples/koi.rv), and in the playground you can feed the fish.
 
 ## What if?
 
@@ -364,8 +364,8 @@ npx relva build game.rv --lib
 To look around and try the examples:
 
 ```sh
-git clone https://github.com/ReverbDesigns/verdigris-lang
-cd verdigris-lang
+git clone https://github.com/ReverbDesigns/Relva
+cd Relva
 node bin/relva.js run examples/cities.rv
 node bin/relva.js build examples/maze.rv
 ./maze
