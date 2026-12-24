@@ -4,7 +4,7 @@ Versions count in hundredths now, because 0.6 sounded closer to finished than it
 
 ## After 0.08
 
-* **See what a deletion would take along, before it happens.** `cascade()` marks every row that the next `commit` would remove, and says how many it marked. Inside an `attempt` that is a preview: delete, `cascade()`, count what is `doomed`, and take it all back. A program with a function of its own called `cascade` has to rename it.
+* **See what a deletion would take along, before it happens.** `attempt { delete c; cascade(); reject doomed() }` is a complete preview, and nothing is deleted. `cascade()` marks every row that the next `commit` would remove, and `doomed()` lists how many rows of each table are marked. A program with a function of its own called `cascade` has to rename it. One with a type called `Doomed` keeps it.
 * **Relva is on npm:** `npm install --save-dev relva`. From now on a new version on `main` goes there by itself, once all tests pass.
 
 ## 0.08

@@ -33,7 +33,7 @@ export class Lower {
     while (this.todo.length) this.todo.shift()();
     for (const t of this.tables) if (t.usedNew || t.used) this.tableFns(t);
     while (this.todo.length) this.todo.shift()();
-    if (this.usesCommit) this.genCommit(); for (const u of this.cascades) this.genCascade(u); while (this.todo.length) this.todo.shift()();
+    if (this.usesCommit) this.genCommit(); for (const u of this.cascades) this.genCascade(u); if (this.tally) this.genDoomed(this.tally); while (this.todo.length) this.todo.shift()();
     if (this.leaks) { this.genFini(); while (this.todo.length) this.todo.shift()(); }
     return { funcs: [...this.funcs.values()], globals: [...this.globals.values()], cols: this.cols, stores: this.stores, splits: !!this.splits, texts: [...this.texts.keys()], main: this.main, frame: this.frame, tables: this.tables, js };
   }
@@ -314,6 +314,8 @@ export class Lower {
   sCommit(s) { this.usesCommit = true; if (!this.mortal.size) return; const r = this.spill(s.roots); this.callv('relva_commit', []); this.unspill(r); }
   // marks what the next commit would take along. Inside an `attempt` every mark goes to the undo log as well
   eCascade() { if (!this.ck.cascading.length) return { l: [J(0)] }; this.cascades.add(this.trail); return { l: [this.ext(this.tmp(this.call(this.trail ? 'relva_cascade$u' : 'relva_cascade', 'i32', [])))] }; }
+  // how many rows of each table are marked. Which tables there are in the end is only known later
+  eDoomeds(h) { if (!this.mortal.size) return { l: [NULL], own: true, fixed: true }; this.tally = h.t.of; return { l: [this.tmp(this.call('relva_doomed', 'p', []))], own: true }; }
   // links held in local variables ride along through a commit and come back renumbered, or gone
   moves(t) { return t.mv ??= this.ty.leaves(t).some(l => (l.kind === 'link' && this.mortal.has(l.table)) || (l.kind === 'list' && l.elem !== t && this.movesList(l.elem))); }
   movesList(t, seen = new Set()) { if (seen.has(t)) return false; seen.add(t); return this.ty.leaves(t).some(l => (l.kind === 'link' && this.mortal.has(l.table)) || (l.kind === 'list' && this.movesList(l.elem, seen))); }
@@ -1031,6 +1033,9 @@ export class Lower {
       });
       this.ret([sum]);
     });
+  }
+  genDoomed(el) {
+    this.func('relva_doomed', [], ['p'], () => { const p = this.loc('p'); this.set(p, NULL); for (const T of this.tables) if (T.mortal && T.used) this.iff(T.nd, () => this.pushTo(el, p, [this.text(T.d.label), this.ext(this.tmp(T.nd))])); this.ret([p]); });
   }
   genCommit() {
     if (!this.mortal.size) return;

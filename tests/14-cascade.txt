@@ -199,3 +199,119 @@ pure fn gone() -> int = cascade()
 fn drop(c: City) { delete c }
 print(gone())
 //! `gone` is marked `pure`, but it deletes from `Road`
+=== how many rows of each table would go
+table Customer { name: text key }
+table Order { by: Customer, total: int }
+table Parcel { order: Order }
+table Review { by: Customer?, stars: int }
+table Shelf { id: int }
+pure fn if_deleted(c: Customer) -> [Doomed] = attempt { delete c; cascade(); reject doomed() }
+pure fn only_marked(c: Customer) -> [Doomed] = attempt { delete c; reject doomed() }
+let ada = new Customer("Ada")
+let bob = new Customer("Bob")
+new Parcel(new Order(ada, 40))
+new Order(ada, 25)
+new Order(bob, 10)
+new Review(ada, 5)
+new Shelf(1)
+for d in if_deleted(ada) order by d.rows desc { print(d.rows, d.name) }
+print(only_marked(ada), doomed())
+print(if_deleted(bob) == [Doomed("Customer", 1), Doomed("Order", rows: 1)], if_deleted(bob) == if_deleted(ada))
+delete s for s in Shelf
+delete ada
+let before = doomed()
+cascade()
+print(before, len(doomed()), sum(d.rows for d in doomed()))
+commit
+print(doomed(), len(Order))
+//> 2 Order
+//> 1 Customer
+//> 1 Parcel
+//> [Doomed(name: "Customer", rows: 1)] []
+//> true false
+//> [Doomed(name: "Customer", rows: 1), Doomed(name: "Shelf", rows: 1)] 4 5
+//> [] 1
+=== the breakdown after every way to mark rows
+table A { id: int key }
+table B { of: A }
+fn fill() { for i in 0..6 { let a = new A(i); new B(a); new B(a) } }
+fn show(what: text) { print(what, ["{d.name} {d.rows}" for d in doomed()].join(", ")) }
+fill()
+par for a in A { if a.id % 2 == 0 { delete a } }
+show("par for:")
+cascade()
+show("cascade:")
+delete A[0]!
+show("again:")
+attempt { clear A; new A(50); cascade(); show("in:"); attempt { delete A[50]!; show("deeper:"); reject } else { show("less deep:") }; delete A[50]!; if len(A) == 7 { reject } } else { show("out:") }
+attempt { clear B; show("kept:") } else { fail("no") }
+commit
+show("after:")
+print(len(A), len(B), max(attempt { delete a; cascade(); reject sum(d.rows for d in doomed()) } for a in A)!)
+//> par for: A 3
+//> cascade: A 3, B 6
+//> again: A 3, B 6
+//> out: A 3, B 6
+//> kept: A 3, B 12
+//> after: 
+//> 3 0 1
+=== what the text of a rejected attempt would have been
+table A { id: int key }
+table B { of: A }
+for i in 0..3 { new B(new A(i)) }
+fn marks() -> text = ["{d.name} {d.rows}" for d in doomed()].join(", ")
+print(attempt { clear A; let a = new A(50); let x = marks(); delete a; reject "{x}; {marks()}; {cascade()}; {marks()}" }, marks() == "")
+//> A 3; A 4; 3; A 4, B 3 true
+=== a program with a `Doomed` of its own
+struct Doomed { why: text }
+enum Fate { Fine, Lost(Doomed) }
+table A { id: int }
+let a = new A(1)
+delete a
+let mine = Doomed("rust")
+print(mine, Lost(mine), doomed(), [d.rows for d in doomed()])
+//> Doomed(why: "rust") Lost(Doomed(why: "rust")) [Doomed(name: "A", rows: 1)] [1]
+=== the two kinds of `Doomed` don't mix
+struct Doomed { why: text }
+table A { id: int }
+delete a for a in A
+let d: [Doomed] = doomed()
+//! the built-in Doomed
+=== a `Doomed` from another file, and two tables with the same name
+use Doomed, fate from "other.rv"
+table A { id: int }
+delete new A(1)
+print(fate(3), Doomed("x"), doomed()[0].name, doomed())
+//@ other.rv
+pub struct Doomed { why: text }
+table A { n: int }
+pub fn fate(n: int) -> [int] { delete new A(n); return [d.rows for d in doomed()] }
+//> [1, 1] Doomed(why: "x") A of main.rv [Doomed(name: "A of main.rv", rows: 1), Doomed(name: "A of other.rv", rows: 1)]
+=== counting marks in a program without any `delete`
+table A { id: int }
+new A(1)
+let xs = doomed()
+print(xs, len(xs), sum(d.rows for d in doomed()))
+//> [] 0 0
+=== the breakdown thrown away
+table A { id: int }
+delete a for a in A
+doomed()
+//! this value is computed and then thrown away
+=== a par for that deletes can't count marks
+table A { id: int }
+par for a in A { delete a; a.id = len(doomed()) }
+//! this loop can't run in parallel
+=== each row asks for the breakdown, on all cores
+table A { id: int key, b: int, c: int }
+table B { of: A }
+table C { of: B }
+for i in 0..200 { let a = new A(i, 0, 0); for j in 0..i % 4 { let b = new B(a); if j > 0 { new C(b) } } }
+fn rows(ds: [Doomed], name: text) -> int = sum(d.rows for d in ds where d.name == name)
+par for a in A {
+  let ds = attempt { delete a; cascade(); reject doomed() }
+  a.b = rows(ds, "B")
+  a.c = rows(ds, "C")
+}
+print(sum(a.b for a in A), len(B), sum(a.c for a in A), len(C), doomed())
+//> 300 300 150 150 []

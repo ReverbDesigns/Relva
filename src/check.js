@@ -98,6 +98,9 @@ export class Checker {
     // two files may use the same name for different things: `id` tells them apart inside the compiler, `label` in messages
     const ids = new Set(this.all.map(o => o.name)), used = new Set();
     for (const o of this.all) { let id = o.name; for (let n = 2; used.has(id) || (id !== o.name && ids.has(id)); n++) id = `${o.name}_${n}`; used.add(id); o.sym = id; o.label = this.all.some(x => x !== o && x.name === o.name) ? `${o.name} of ${o.mod.name}` : o.name; }
+    // the one struct that comes with the language. A program that has its own `Doomed` keeps it
+    const field = (name, t) => ({ name, type: { k: 'TName', n: t }, pos: 0 }), mine = this.all.some(o => o.name === 'Doomed'); let sym = 'Doomed'; while (used.has(sym)) sym += '_';
+    this.fields(this.doom = { k: 'struct', name: 'Doomed', sym, label: mine ? 'the built-in Doomed' : 'Doomed', mod: this.files[0], pos: 0, ast: { fields: [field('name', 'text'), field('rows', 'int')] }, fields: [], variants: [], keys: [] });
     if (this.errors.length) return this;
     for (const m of this.files) for (const u of m.ast.items) if (u.k === 'Use') this.guard(() => { this.mod = m; this.bring(u); });
     if (this.errors.length) return this;
@@ -135,11 +138,12 @@ export class Checker {
   }
 
   // ---- declarations
+  named(n) { return this.types.get(n) ?? (n === 'Doomed' ? this.doom : undefined); }
   type(a) {
     if (a.k === 'TList') return this.ty.list(this.type(a.of));
     if (a.k === 'TOpt') return this.ty.opt(this.type(a.of));
     if (BASE[a.n]) return BASE[a.n];
-    const d = this.types.get(a.n);
+    const d = this.named(a.n);
     if (!d) { const g = near(a.n, [...Object.keys(BASE), ...this.types.keys()]); this.err(`there is no type called \`${a.n}\``, a.pos, ({ f64: '`float`', i64: '`int`', String: '`text`', str: '`text`', string: '`text`', u8: '`byte`', double: '`float`', number: '`int` or `float`' })[a.n] || (g && `did you mean \`${g}\`?`)); }
     return d.k === 'table' ? this.ty.link(d) : d.k === 'struct' ? this.ty.struct(d) : this.ty.enum(d);
   }
@@ -502,7 +506,7 @@ export class Checker {
     }
     const vs = this.pickVariant(n, want, e.pos, true);
     if (vs) { if (vs.fields.length) this.err(`\`${n}\` carries values: \`${n}(${vs.fields.map(f => f.name).join(', ')})\``, e.pos); return { h: 'Variant', vr: vs, args: [], order: [], t: this.ty.enum(vs.en) }; }
-    const d = this.types.get(n);
+    const d = this.named(n);
     if (d?.k === 'table') return { h: 'TableRef', table: d, t: { k: 'tableref', key: d.sym, name: `the table ${n}` } };
     const g = near(n, [...this.types.keys(), ...this.variants.keys()]);
     this.err(d ? `\`${n}\` is a type, not a value` : `there is nothing called \`${n}\``, e.pos, d?.k === 'struct' ? `make one: \`${n}(...)\`` : g ? `did you mean \`${g}\`?` : undefined);
@@ -791,7 +795,7 @@ export class Checker {
     }
     if (upper(name)) {
       const v = this.pickVariant(name, want, e.pos); if (v) return this.variant(v, args, e.pos);
-      const d = this.types.get(name);
+      const d = this.named(name);
       if (d?.k === 'struct') { const { vals, order } = this.fill(d, args, e.pos, `\`${name}\``); return { h: 'Struct', vals, order, t: this.ty.struct(d) }; }
       if (d?.k === 'table') this.err(`rows are made with \`new\``, e.pos, `write \`new ${name}(...)\``);
       this.err(`there is nothing called \`${name}\``, e.pos, near(name, [...this.types.keys(), ...this.variants.keys()]) ? `did you mean \`${near(name, [...this.types.keys(), ...this.variants.keys()])}\`?` : undefined);
@@ -848,7 +852,8 @@ export class Checker {
     if (n === 'fail') { need(1); return { h: 'Fail', e: arg(0, TEXT), t: NEVER, pos }; }
     if (n === 'assert') { if (args.length < 1 || args.length > 2) need(1); return { h: 'Assert', c: arg(0, BOOL), e: args[1] ? arg(1, TEXT) : null, t: UNIT, pos }; }
     if (n === 'len') { need(1); const x = this.ex(A[0]); if (!(x.t.k === 'list' || x.t === TEXT || x.t.k === 'back' || x.t.k === 'tableref')) this.err(`\`${tstr(x.t)}\` has no length`, pos); return this.len(x); }
-    if (n === 'doomed') { need(1, '`doomed(row)` is true once the row was deleted but not yet committed'); const x = this.ex(A[0]);
+    if (n === 'doomed' && !A.length) return { h: 'Doomeds', t: this.ty.list(this.ty.struct(this.doom)), pos };
+    if (n === 'doomed') { need(1, '`doomed(row)` is true once the row was deleted but not yet committed, and `doomed()` counts such rows for every table'); const x = this.ex(A[0]);
       if (x.weak) this.fit(x, x.t.of, A[0].pos); // the row may be gone already, and this says so
       if (x.t.k === 'opt' && x.t.of.k === 'link') { // an empty link is not doomed
         const v = this.scoped(() => this.declare('_opt', x.t.of, pos)), is = val => ({ blk: 1, ss: [], val, t: BOOL });
