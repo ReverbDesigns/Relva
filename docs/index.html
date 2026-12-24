@@ -2534,7 +2534,7 @@ class Lower {
     if (this.trail) for (const c of own) this.callv(this.saveAll(c), []); // these cells may come back from a worker without a word to the undo log
     const x = this.into(() => { for (const [v, m, part] of sums) { this.set(part, C(part.t, isFloat(v.t) ? 0 : part.t === 'i64' ? 0n : 0)); this.vmap.set(v, { ...m, l: [part] }); } this.vmap.set(g.v, { l: [r], own: false }); this.weakFlag(g.v); run(body); });
     const y = this.into(() => { for (const [v, m, part] of sums) { this.set(m.l[0], this.num('+', v.t, m.l[0], part, s.pos)); this.vmap.set(v, m); } });
-    this.splits = true; this.emit({ s: 'for', id: r.id, t: 'r', lo: C('r', 0), hi: n, body: [...x.r, { s: 'blk', lb: ++this.lb, body: y.r, turn: true }], split: { own, sums: sums.map(q => q[2]) } });
+    this.splits = true; this.emit({ s: 'for', id: r.id, t: 'r', lo: C('r', 0), hi: n, body: [...x.r, { s: 'blk', lb: ++this.lb, body: y.r }], split: { own, sums: sums.map(q => q[2]) } });
   }
   sFor(s) {
     const fr = this.frames.length; this.push();

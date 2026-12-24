@@ -674,7 +674,7 @@ This changes every call from C. A call that chooses the current world would have
 
 ### 45. `tests/parallel.mjs` can't clean up on Windows
 
-**Status:** open. The file belongs to another session. Until it changes, the Windows job in `.github/workflows/tests.yml` changes the line itself.
+**Status:** fixed. The Windows job in `.github/workflows/tests.yml` no longer changes the line itself.
 
 **Happened:** `gcc -o p0` makes `p0.exe` on Windows, so `fs.rmSync(f)` stops the test because there is no `p0`.
 
@@ -711,3 +711,11 @@ This changes every call from C. A call that chooses the current world would have
 **Happened:** the answer was right, but 600 million rounds took 1,500 ms instead of 900. Such a loop runs in pieces that grow, so that the browser can swap in fast code between two of them. The number of rounds left was more than an `int` can hold, looked negative, and so the first piece was the whole loop.
 
 **Now:** that number is compared without a sign.
+
+### 49. An `omp ordered` without a loop around it
+
+**Status:** fixed. The same review found it. `tests/parallel.mjs` checks the C code for it.
+
+**Happened:** a `par for` with trials copies the process and uses no OpenMP, but the C code had an `#pragma omp ordered` where the first process adds up the sums. gcc ignores that there. The rules of OpenMP don't allow it.
+
+**Looked at as well, and left alone:** the process is copied after OpenMP has started its threads, and a trial can run a `par for` of its own. OpenMP doesn't promise that this works. With gcc it does: each copy uses one thread, and 40 of 40 runs with four copies gave the right answer. It would have to be tested again before another compiler or macOS is supported.
