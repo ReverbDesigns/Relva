@@ -323,6 +323,7 @@ use f from "/etc/a.rv"
 === not a source file
 use f from "a.txt"
 //! has to end in `.rv`
+//! try `"a.rv"`
 === the same thing twice
 use f, f from "a.rv"
 //@ a.rv

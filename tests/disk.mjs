@@ -6,6 +6,7 @@ fs.writeFileSync(at('put.rv'), 'let a = args()\nprint(if a[0] == "add" { append_
 fs.writeFileSync(at('get.rv'), 'let t = read_file(args()[0])\nprint(t?.len, t == read_file(args()[0]), write_file("copy", t ?? ""))\n');
 fs.mkdirSync(at('lib')); fs.writeFileSync(at('lib/main.rv'), 'use f from "../up.rv"\nprint(f())\n'); fs.writeFileSync(at('up.rv'), 'use g from "lib/side.rv"\npub fn f() -> int = g()\n'); fs.writeFileSync(at('lib/side.rv'), 'use f from "../up.rv"\npub fn g() -> int = [1, 2][5]\n');
 fs.writeFileSync(at('deep.rv'), 'fn depth(n: int) -> int { if n == 0 { return 0 }; let a = [depth(n - 1)]; return a[0] + 1 }\nprint(depth(args()[0].to_int()!))\n');
+{ fs.writeFileSync(at('game.txt'), 'print(1)\n'); const r = spawnSync('node', [relva, 'build', 'game.txt'], { cwd: dir, encoding: 'utf8' }); is('making a program leaves its source alone', fs.readFileSync(at('game.txt'), 'utf8'), 'print(1)\n'); is('and says what to do', r.stderr.trim().split('\n').pop().trim(), '= try: rename it to `game.rv`'); }
 for (const how of [[], ['--wasm']]) {
   const run = (f, ...a) => { const r = spawnSync('node', [relva, 'run', f, ...how, '--', ...a], { cwd: dir, encoding: 'utf8' }); return (r.stdout + r.stderr).trim(); }, name = s => `${s} (${how[0] || 'native'})`;
   for (const f of fs.readdirSync(dir)) if (!/\.rv$|^lib$/.test(f)) fs.rmSync(at(f), { recursive: true });

@@ -25,7 +25,7 @@ export function check(src, { name = 'main.rv', load = null, js = false } = {}) {
   function open(f, u) {
     const bad = (m, h) => { throw new RelvaError(m, u.pathPos, h); };
     if (/^[\\/]|\\|^\w+:|\0/.test(u.path)) bad('write this path with `/`, starting from the folder this file is in', 'for example `"shapes.rv"` or `"../lib/shapes.rv"`');
-    if (!u.path.endsWith('.rv')) bad('a file you use has to end in `.rv`', `try \`"${u.path.split('/').pop()}.rv"\``);
+    if (!u.path.endsWith('.rv')) bad('a file you use has to end in `.rv`', `try \`"${u.path.split('/').pop().replace(/\.\w+$/, '')}.rv"\``);
     const parts = f.path.split('/').slice(0, -1); for (const p of u.path.split('/')) if (p === '..' && parts.length && parts[parts.length - 1] !== '..') parts.pop(); else if (p && p !== '.') parts.push(p);
     let path = parts.join('/'); if (load?.real) path = load.real(path); const have = files.find(x => x.path === path); if (have) return have;
     if (!load) bad('this program is on its own here, so it can\'t use other files', 'run it on your computer with `relva run`');
