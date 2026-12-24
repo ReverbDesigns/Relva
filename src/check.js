@@ -439,8 +439,8 @@ export class Checker {
   sAttempt(s) {
     const st = this.save(); this.fx.loops.push({ attempt: true });
     const a = this.block(s.body, null, false); this.fx.loops.pop();
-    const after = this.save(); after.dead = false; this.load(st);
-    const b = s.els ? this.block(s.els, null, false) : null; this.join(after, this.save());
+    const after = this.save(), ends = after.dead; after.dead = false; this.load(st);
+    const b = s.els ? this.block(s.els, null, false) : null, dead = ends && this.fx.dead; this.join(after, this.save()); this.fx.dead = dead; // the program only goes on after it if one of the two blocks does
     return { s: 'Attempt', a, b };
   }
   // `attempt { ... reject value }` as a value: takes everything back, and only the answer comes out

@@ -691,3 +691,13 @@ This changes every call from C. A call that chooses the current world would have
 **Expected:** a key never changes, and no two rows share one.
 
 **Now:** the compiler refuses such a key if the program ever deletes rows of `Other`, or if they can go along with something else. Programs that never do keep working.
+
+### 47. A function that ends with an `attempt`
+
+**Status:** fixed. The same review found it. The tests are in `tests/08-undo.txt`.
+
+**Tried:** `fn f() -> int { attempt { ...; reject } else { return 1 } }`.
+
+**Happened:** "`f` promises `int` but can reach the end without returning one", although the block always rejects and `else` always returns.
+
+**Now:** the program goes on after an `attempt` only if one of its two blocks reaches its end. A line that can never run after it is an error, as it is after an `if`.

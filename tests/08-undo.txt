@@ -312,3 +312,22 @@ print(xs.len, [last_one(mut xs); 2], xs.len)
 //> [1, 2, 3]
 //> [1, 2, 3]
 //> 3 [3, 3] 2
+=== an attempt that ends on both ways
+table A { n: int }
+let a = new A(1)
+fn f(a: A, x: int) -> int { attempt { a.n += x; if a.n > 5 { reject }; reject } else { return a.n * 10 } }
+fn g(a: A, x: int) -> int {
+  attempt { a.n += x; if a.n > 5 { reject } } else { return -1 }
+  return a.n
+}
+fn h(x: int) -> int { for i in 0..9 { attempt { reject } else { if i < x { continue }; return i } }; return 99 }
+print(f(a, 9), a.n, g(a, 9), a.n, g(a, 2), a.n, h(4), h(20))
+//> 10 1 -1 1 3 3 4 99
+=== nothing runs after an attempt that ends on both ways
+fn f() -> int { attempt { reject } else { return 1 }; print("never"); return 2 }
+print(f())
+//! this line can never run
+=== something may run after an attempt that ends on one way
+fn f(x: int) -> int { attempt { if x > 0 { reject } } else { return 1 } }
+print(f(1))
+//! `f` promises `int` but can reach the end without returning one
