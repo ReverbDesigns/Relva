@@ -671,3 +671,11 @@ This changes every call from C. A call that chooses the current world would have
 | `particles` | 826 ms | 72 ms | 168 ms | 167 ms |
 | `nbody` | 588 ms | 363 ms | 239 ms | 242 ms |
 | `graph` | 1,323 ms | 982 ms | 1,220 ms | 963 ms |
+
+### 45. `tests/parallel.mjs` can't clean up on Windows
+
+**Status:** open. The file belongs to another session. Until it changes, the Windows job in `.github/workflows/tests.yml` changes the line itself.
+
+**Happened:** `gcc -o p0` makes `p0.exe` on Windows, so `fs.rmSync(f)` stops the test because there is no `p0`.
+
+**Expected:** `fs.rmSync(f, { force: true })`. The folder with everything in it is removed at the end anyway.

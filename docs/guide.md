@@ -430,10 +430,10 @@ room 1: shoot: `p`: this Player is gone
 * **If the program stops with an error, its world is over, but yours isn't.** `error` gets the message, all other worlds go on, and `game_world_start` gives you a new one. Without an `error` function, every mistake shows its message and ends everything, as a failed `assert` does. A C++ program may throw an exception out of it.
 * **There can be up to 4,095 worlds at a time**, such as one for every match on a server. If the tables of a program have 20 columns in all, Linux has room for about 1,600. In a library, a table can hold 268 million rows. Each has its own rows, and a row that ends up in the wrong world is an error. A row knows its world, so reading a field needs only the row. All worlds of a library together take calls from one thread at a time.
 * **A world is a pointer that nobody follows either.** After `game_world_end(w)` it is recognized as ended, and so are all its rows. `error` and `print` get what you put into `user`, so they know whose world it is.
-* **`-o libgame.so` makes a shared library**, for engines and languages that load one while they run.
-* **`--paranoid` turns every memory detector on**, in your part too if you add `-fsanitize=address,undefined`. Then a text used after `game_world_tidy` is found at once.
+* **`-o libgame.so` makes a shared library**, for engines and languages that load one while they run. On Windows that is `-o game.dll`, and it comes with `game.lib` for programs made with Visual C++.
+* **`--paranoid` turns every memory detector on**, in your part too if you add `-fsanitize=address,undefined`. Then a text used after `game_world_tidy` is found at once. `gcc` for Windows has no memory detectors. There `--paranoid` checks only numbers, and that all memory is given back.
 
-A library needs `gcc` and works on Linux so far. It runs on every computer of the same kind, and it starts no threads: a `par for` takes its turns one after another. What `draw_...` draws isn't shown, `args()` is empty, and a function that changes a variable of its caller is left out, as the build tells you.
+A library needs `gcc`, on Linux or Windows. It runs on every computer of the same kind, and it starts no threads: a `par for` takes its turns one after another. What `draw_...` draws isn't shown, `args()` is empty, and a function that changes a variable of its caller is left out, as the build tells you.
 
 A call takes 5 to 10 ns, reading a field 2 to 3 ns, a change from one world to another about 35 ns, and handing over 10,000 positions as a list about a hundredth of a millisecond.
 
@@ -499,6 +499,7 @@ What you get for it: links half the size of a pointer, no counting or checking w
 | `tests/disk.mjs` | the `vg` command with real files, full disks, links and deep recursion |
 | `tests/cost.mjs` | costs follow the size of a change and not the size of the tables, and a busy loop is as fast in the main program as in a function |
 | `tests/docs.mjs` | every code block in the README and in this guide |
+| `tests/console.mjs`, `tests/visualc.mjs` | only on Windows: letters in a real console, and a library called from programs made with Visual C++ |
 | `tests/maths.mjs` | `sin` and the others: how far they are off, special values, and the same bits natively and as WebAssembly |
 | `tests/js.mjs` | programs called from JavaScript: values of random types there and back, and rows that stay right through thousands of deletions |
 | `tests/lib.mjs` | programs called from C and C++, also under memory detectors, and random ones that have to give the same answers and errors as in JavaScript |
