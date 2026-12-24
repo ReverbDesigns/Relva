@@ -2,10 +2,11 @@
 
 Versions count in hundredths now, because 0.6 sounded closer to finished than it is. What was called 0.1 to 0.6 is 0.01 to 0.06 here. Older commits and branches keep the old names. npm allows no zero in front of a number, so there 0.06 is written 0.0.6.
 
-## After 0.08
+## 0.09
 
 * **See what a deletion would take along, before it happens.** `attempt { delete c; cascade(); reject doomed() }` is a complete preview, and nothing is deleted. `cascade()` marks every row that the next `commit` would remove, and `doomed()` lists how many rows of each table are marked, and which fields would lose links to them. A program with a function of its own called `cascade` has to rename it. One with a type called `Doomed` keeps it.
 * **Relva is on npm:** `npm install --save-dev relva`. From now on a new version on `main` goes there by itself, once all tests pass.
+* **New addresses.** The code is at [github.com/ReverbDesigns/Relva](https://github.com/ReverbDesigns/Relva) and the playground at [reverbdesigns.github.io/Relva](https://reverbdesigns.github.io/Relva/). The playground's old address no longer works.
 
 ## 0.08
 

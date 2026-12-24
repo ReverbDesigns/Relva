@@ -6,7 +6,7 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), rtc 
 let args = process.argv.slice(2); const dd = args.indexOf('--'), given = dd < 0 ? [] : args.splice(dd).slice(1), at = args.indexOf('-o'), out0 = at < 0 ? null : args.splice(at, 2)[1];
 const flags = args.filter(a => a.startsWith('--')), [cmd, file, ...more] = args.filter(a => !a.startsWith('--')), flag = f => flags.includes(f);
 const odd = flags.find(f => !['--wasm', '--checked', '--paranoid', '--js', '--lib'].includes(f)); if (odd) { console.error(`I don't know the option ${odd}`); process.exit(2); }
-const HELP = `Relva 0.08
+const HELP = `Relva 0.09
 
   relva run file.rv            compile to native code and run it
   relva run file.rv -- a b     give the program some words: \`args()\` is ["a", "b"]

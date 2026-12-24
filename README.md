@@ -390,12 +390,12 @@ leave(text)
 
 ## How far to trust it
 
-This is version 0.08, a prototype. Please don't build anything important on it yet. If you have an older version, please update. All of them had [bugs](CHANGELOG.md) that could give wrong answers without any error.
+This is version 0.09, a prototype. Please don't build anything important on it yet. If you have an older version, please update. All of them had [bugs](CHANGELOG.md) that could give wrong answers without any error.
 
 What has been checked:
 
 <!-- checks -->
-* 176 test programs run four ways each, one of them as native code under memory detectors, and 128 more must be refused.
+* 201 test programs run four ways each, one of them as native code under memory detectors, and 138 more must be refused.
 * 4,000 random programs printed 120,772 lines, and all of them matched a separate model of the rules.
 * 1,555 random parallel loops, 448 of them with trials in an `attempt`, gave the same answers on 1, 2, 3 and 4 processors, and row by row.
 * 1,500 random programs called from JavaScript gave 360,000 values back unchanged, and kept every row right.
