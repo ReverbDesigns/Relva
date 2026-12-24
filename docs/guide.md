@@ -395,48 +395,47 @@ pub fn shots() -> [Spot] = [Spot(s.by.x, 0.0) for s in Shot]
 #include <stdio.h>
 #include "game.h"
 
-static void oops(const char *message) { printf("%s\n", message); }
+static void oops(const char *message, void *user) { printf("%s: %s\n", (char *)user, message); }
 
 int main(void) {
-  game_world_start(&(game_world_options){ .error = oops });
-  game_Player *ada = game_join("Ada");
-  game_Player *bob = game_join("Bob");
-  game_shoot(ada);
-  game_shoot(bob);
+  game_world *w = game_world_start(&(game_world_options){ .error = oops, .user = "room 1" });
+  game_Player *ada = game_join(w, "Ada");
+  game_Player *bob = game_join(w, "Bob");
+  game_shoot(w, ada);
+  game_shoot(w, bob);
 
-  game_leave(ada);
+  game_leave(w, ada);
   printf("%d %d %s\n", game_Player_gone(ada), game_Player_gone(bob), game_Player_name(bob));
 
-  game_Spot_list shots = game_shots();
+  game_Spot_list shots = game_shots(w);
   for (size_t i = 0; i < shots.count; i++) printf("%g %g\n", shots.items[i].x, shots.items[i].y);
 
-  game_shoot(ada);
-  game_world_end();
+  game_shoot(w, ada);
+  game_world_end(w);
 }
 ```
 
 ```text prints
 1 0 Bob
 0 0
-shoot: `p`: this Player is gone
+room 1: shoot: `p`: this Player is gone
 ```
 
 `gcc main.c libgame.a -lm` puts the two together.
 
 * **A row is a pointer that nobody follows.** Keep it, compare it and pass it on for as long as you like. A `commit` keeps it right, or `game_Player_gone` becomes true and stays true. There is nothing to free, and no old pointer can ever mean another row. `NULL` stands for `none` where a function takes a `Player?`.
-* **Texts and lists that a call gives you stay until `game_world_tidy()`.** It lets go of all of them at once, so a game calls it at the end of every frame. Whatever you pass in is copied and stays yours.
+* **Texts and lists that a call gives you stay until `game_world_tidy(w)`.** It lets go of all of them at once, so a game calls it at the end of every frame. Whatever you pass in is copied and stays yours.
 * **The header shows every type.** An `int` is an `int64_t`, a `float` a `double`, and a text a `const char *` in UTF-8. A list has `items` and a `count`, and an optional number has `has` and a `value`. An enum with values has a `kind` and one part for each case: `if (s.kind == game_Shape_Circle) use(s.Circle.r)`.
 * **What you pass is checked.** A row that is gone, a `NULL` in place of a text, or an enum with an unknown number goes to `error` with a message that says where, as in ``place: `spots`[3].name needs a text, but got NULL``. The call gives back zeros, nothing has happened, and the world goes on.
-* **If the program stops with an error, its world is over, but yours isn't.** `error` gets the message, and `game_world_start` begins a new world. Without an `error` function, every mistake shows its message and ends everything, as a failed `assert` does. A C++ program may throw an exception out of it.
-* **There is one world at a time, and it takes calls from one thread at a time.** For a second world next to it, build the library again under another name: `-o libenemy.a` has `enemy_join` and `enemy.h`.
+* **If the program stops with an error, its world is over, but yours isn't.** `error` gets the message, all other worlds go on, and `game_world_start` gives you a new one. Without an `error` function, every mistake shows its message and ends everything, as a failed `assert` does. A C++ program may throw an exception out of it.
+* **There can be up to 4,095 worlds at a time**, such as one for every match on a server. Each has its own rows, and a row that ends up in the wrong world is an error. A row knows its world, so reading a field needs only the row. All worlds of a library together take calls from one thread at a time.
+* **A world is a pointer that nobody follows either.** After `game_world_end(w)` it is recognized as ended, and so are all its rows. `error` and `print` get what you put into `user`, so they know whose world it is.
 * **`-o libgame.so` makes a shared library**, for engines and languages that load one while they run.
-* **`--paranoid` turns every memory detector on**, in your part too if you add `-fsanitize=address,undefined`. Then a text used after `game_world_tidy()` is found at once.
-
-**These calls are new and may still change.** Soon, each of them may name its world, so that one library can have several ([field note 42](../FIELD-NOTES.md)).
+* **`--paranoid` turns every memory detector on**, in your part too if you add `-fsanitize=address,undefined`. Then a text used after `game_world_tidy` is found at once.
 
 A library needs `gcc` and works on Linux so far. It runs on every computer of the same kind, and it starts no threads: a `par for` takes its turns one after another. What `draw_...` draws isn't shown, `args()` is empty, and a function that changes a variable of its caller is left out, as the build tells you.
 
-A call takes 5 to 10 ns, reading a field 2 to 3 ns, and handing over 10,000 positions as a list about a hundredth of a millisecond.
+A call takes 5 to 10 ns, reading a field 2 to 3 ns, a change from one world to another about 35 ns, and handing over 10,000 positions as a list about a hundredth of a millisecond.
 
 ## Why a program cannot touch freed memory
 

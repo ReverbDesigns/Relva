@@ -17,7 +17,7 @@ export const asLib = name => (js, file) => emitLib(js, { name, file });
 export function emitLib({ types, rows, doors }, { name, file }) {
   if (/^(rt|lib|vg|js|b|list|st|va|T|R|pthread|f\d+)$/.test(name)) return { error: `a library can't be called \`${name}\`, because names that begin with \`${name}_\` are in use inside of it`, hint: 'choose another name with `-o`, for example `-o libgame.a`' };
   const used = new Map(), P = name + '_', clash = [], claim = (n, what) => { if (used.has(n)) clash.push([n, what, used.get(n)]); used.set(n, what); return n; };
-  for (const w of ['world_start', 'world_end', 'world_running', 'world_tidy', 'world_options']) used.set(P + w, 'a name that every library has');
+  for (const w of ['world', 'world_start', 'world_end', 'world_running', 'world_tidy', 'world_options']) used.set(P + w, 'a name that every library has');
   for (const d of doors) claim(P + d.name, `the function \`${d.name}\``);
   for (const t of rows) { claim(P + t.name, `the table \`${t.name}\``); claim(`${P}${t.name}_gone`, `the question whether a row of \`${t.name}\` is gone`); for (const f of t.fields) claim(`${P}${t.name}_${f[0]}`, `the field \`${f[0]}\` of \`${t.name}\``); }
   if (clash.length) { const [n, x, y] = clash[0]; return { error: `in C, ${x} and ${y} would both be called \`${n}\``, hint: 'give one of them another name' }; }
@@ -79,7 +79,7 @@ export function emitLib({ types, rows, doors }, { name, file }) {
   const fits = (i, x) => {
     const t = types[i], all = cs => cs.filter(Boolean).join(' && ') || null, at = (c, s) => c && `(${c} || lib_at(${q(s)}))`; switch (t[0]) {
       case 'text': return `(${x} || lib_wrong(" needs a text, but got NULL"))`; case 'row': return `lib_is_row(${t[1]}, ${x})`; case 'list': return `fits${i}(${x})`;
-      case 'opt': { if (pointer(i) !== null) return null; const c = fits(t[1], `${x}.value`); return c && `(!${x}.has || ${c})`; }
+      case 'opt': { if (pointer(i) !== null) return types[t[1]][0] === 'row' ? `lib_may_be_row(${types[t[1]][1]}, ${x})` : null; const c = fits(t[1], `${x}.value`); return c && `(!${x}.has || ${c})`; }
       case 'struct': return all(t[2].map(([f, u]) => at(fits(u, `${x}.${field(f)}`), '.' + field(f))));
       case 'enum': {
         const k = plain(t) ? x : `${x}.kind`, range = `((u32)${k} < ${t[2].length} || lib_case(${q(t[2].map((v, j) => names.get(`${i}.${j}`)).join(', '))}, (i32)${k}))`;
@@ -106,13 +106,13 @@ static P to${i}(${n} v) { if (!v.count) return 0; P p = rt_list_new(${stride}, (
   // ---- the doors
   const answer = (i, call, done, ret) => { const m = machine(i); return m.length === 1 ? `${m[0]} v = ${call}; ${decl(i, 'r')} = ${get(i, () => 'v')};${done ? ` ${cname(done)}(v);` : ''}` : `${ret} v = ${call}; ${decl(i, 'r')} = ${get(i, k => `v.v${k}`)};${done ? ` ${cname(done)}(${m.map((_, k) => `v.v${k}`).join(', ')});` : ''}`; };
   const tuple = i => 'R_' + machine(i).map(m => ({ i32: 'w', i64: 'i', f64: 'd', f32: 'f', u32: 'r', P: 'p' })[m]).join(''), nothing = i => `(${type(i)}){ 0 }`, ends = 'if (_setjmp(lib_door)) { lib_fell(); ';
-  const params = (d, n) => d.params.length ? d.params.map((p, k) => decl(p[1], n(p[0], k))).join(', ') : 'void', heads = [], bodies = [];
+  const params = (d, n) => [`${P}world *${d.params.some(p => p[0] === 'world') ? 'world_' : 'world'}`, ...d.params.map((p, k) => decl(p[1], n(p[0], k)))].join(', '), heads = [], bodies = [];
   for (const d of doors) {
     const none = d.ret === null ? 'return;' : `return ${nothing(d.ret)};`, ok = d.params.map(([n, u], k) => { const c = fits(u, 'a' + k); return c && `(${c} || lib_at(${q(`\`${field(n)}\``)}))`; }).filter(Boolean), T = d.ret === null ? 'void ' : type(d.ret).replace(/([^*])$/, '$1 ');
     const call = `${cname(d.door)}(${d.params.flatMap(([, u], k) => give(u, 'a' + k)).join(', ')})`, moved = d.commits ? ' lib_moved();' : '';
     heads.push(`// ${d.name}(${d.params.map(([n, u]) => `${n}: ${vg(u)}`).join(', ')})${d.ret === null ? '' : ` -> ${vg(d.ret)}`}\n${T}${P}${d.name}(${params(d, field)});`);
     const body = d.ret === null ? `${call};${moved} lib_left(${q(d.name)});` : `${answer(d.ret, call, d.done, tuple(d.ret)).replace(/; /, `;${moved} `)} return lib_left(${q(d.name)}) ? r : ${nothing(d.ret)};`;
-    bodies.push(`LIB_OUT ${T}${P}${d.name}(${params(d, (_, k) => 'a' + k)}) { if (!lib_enter(${q(d.name)})) ${none} ${ends}${none} }${ok.length ? ` if (!(${ok.join(' && ')})) { lib_refused(${q(d.name)}); ${none} }` : ''} ${body} }`);
+    bodies.push(`LIB_OUT ${T}${P}${d.name}(${params({ params: d.params.map(p => ['', p[1]]) }, (_, k) => 'a' + k)}) { if (!lib_enter(world, ${q(d.name)})) ${none} ${ends}${none} }${ok.length ? ` if (!(${ok.join(' && ')})) { lib_refused(${q(d.name)}); ${none} }` : ''} ${body} }`);
   }
   const rowHeads = rows.map((t, k) => {
     const T = P + t.name, r = [`bool ${T}_gone(${T} *row);`]; bodies.push(`LIB_OUT bool ${T}_gone(${T} *row) { return lib_gone(${k}, row); }`);
@@ -126,7 +126,7 @@ static P to${i}(${n} v) { if (!v.count) return 0; P p = rt_list_new(${stride}, (
 //
 // Rows are pointers that you can pass on, compare and keep for as long as you like. There is nothing to free: a row that was deleted is recognized.
 // Texts and lists that a call gives you stay until ${P}world_tidy or ${P}world_end. A game tidies up once per frame.
-// Texts are UTF-8. There is one world at a time, and it takes calls from one thread at a time.
+// Texts are UTF-8. There can be many worlds, and all of them together take calls from one thread at a time.
 #ifndef ${guard}
 #define ${guard}
 #include <stdbool.h>
@@ -136,19 +136,21 @@ static P to${i}(${n} v) { if (!v.count) return 0; P p = rt_list_new(${stride}, (
 extern "C" {
 #endif
 
+typedef struct ${P}world ${P}world;
 typedef struct ${P}world_options {
-  void (*print)(const char *line);    // gets every line that the program prints. Without it, they go to the standard output
-  void (*error)(const char *message); // gets every mistake, and then the call gives back zeros. Without it, the message is shown and the whole program ends
-  int64_t seed;                       // where the random numbers start. 0 leaves it to the program
+  void (*print)(const char *line, void *user);    // gets every line that the program prints. Without it, they go to the standard output
+  void (*error)(const char *message, void *user); // gets every mistake, and then the call gives back zeros. Without it, the message is shown and the whole program ends
+  void *user;                                     // whatever these two should get, such as the room that this world belongs to
+  int64_t seed;                                   // where the random numbers start. 0 leaves it to the program
 } ${P}world_options;
-// Starts a new world and ends the one before it. NULL stands for no options. False if the program stopped right away.
-bool ${P}world_start(const ${P}world_options *options);
-// Gives back everything.
-void ${P}world_end(void);
-// False before the start, after the end, and after the program stopped with an error.
-bool ${P}world_running(void);
-// Lets go of all texts and lists that calls gave you.
-void ${P}world_tidy(void);
+// Starts a new world. NULL stands for no options. Gives NULL if the program stopped right away.
+${P}world *${P}world_start(const ${P}world_options *options);
+// Ends a world and gives back everything. All its rows are gone then. Nothing happens if it has ended before, or for NULL.
+void ${P}world_end(${P}world *world);
+// False after the end, after the program stopped with an error, and for NULL.
+bool ${P}world_running(${P}world *world);
+// Lets go of all texts and lists that calls to this world gave you.
+void ${P}world_tidy(${P}world *world);
 ${opaque.length || ahead.length ? '\n' + [...opaque, ...ahead, ...out].join('\n') + '\n' : ''}${rowHeads.length ? '\n' + rowHeads.join('\n\n') + '\n' : ''}
 ${heads.join('\n')}
 
@@ -157,9 +159,9 @@ ${heads.join('\n')}
 #endif
 #endif
 `;
-  bodies.push(`LIB_OUT bool ${P}world_start(const ${P}world_options *o) { return lib_world_start(o ? o->print : 0, o ? o->error : 0, o ? o->seed : 0); }
-LIB_OUT void ${P}world_end(void) { lib_world_end(); }
-LIB_OUT bool ${P}world_running(void) { return lib_state == LIB_RUNS; }
-LIB_OUT void ${P}world_tidy(void) { if (lib_busy) lib_refuse("world_tidy"); else lib_tidy(0); }`);
+  bodies.push(`LIB_OUT ${P}world *${P}world_start(const ${P}world_options *o) { return lib_world_start(o ? o->print : 0, o ? o->error : 0, o ? o->user : 0, o ? o->seed : 0); }
+LIB_OUT void ${P}world_end(${P}world *world) { lib_world_end(world); }
+LIB_OUT bool ${P}world_running(${P}world *world) { return lib_world_running(world); }
+LIB_OUT void ${P}world_tidy(${P}world *world) { lib_world_tidy(world); }`);
   return { name, header, type, names, field, tables: rows.map(t => `{ ${q(t.name)}, ${q(a_(t.name))}, ${t.kind} }, `).join(''), doors: [...helpers, ...bodies].join('\n') };
 }

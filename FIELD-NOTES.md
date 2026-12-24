@@ -634,13 +634,13 @@ An outside comparison named three things that set Verdigris apart: transactions,
 
 ## Several worlds in one C library
 
-### 42. A C library has one world at a time
+### 42. A C library had one world at a time
 
-**Status:** open. This is only a proposal. An outside evaluation asked for it, because `start()` in JavaScript gives as many worlds as you like.
+**Status:** fixed. An outside evaluation asked for it, because `start()` in JavaScript gives as many worlds as you like.
 
-**Today:** `game_world_start` ends the world before it. For a second one next to it, the program has to be built again under another name. That is no help to a server with a room for every match, or to an editor that shows a preview while the game runs.
+**Before:** `game_world_start` ended the world before it. For a second one next to it, the program had to be built again under another name. That was no help to a server with a room for every match, or to an editor that shows a preview while the game runs.
 
-**Proposal, what C sees:** every call names its world, as `world.join("Ada")` does in JavaScript.
+**Now:** every call names its world, as `world.join("Ada")` does in JavaScript.
 
 ```c
 game_world *w = game_world_start(NULL);
@@ -650,18 +650,8 @@ game_Player_gone(ada);        // a row knows its world
 game_world_end(w);
 ```
 
-* **`game_world *` is a number, like a row,** and nobody follows it. So a world that has ended is recognized, and nothing can dangle here either. `game_world_start` gives `NULL` if the program stopped right away.
-* **A row knows its world.** A few bits of the pointer say which. So reading a field needs no world, and a row that ends up in the wrong world is an error with a message, not some other row.
-* **`print` and `error` get the world too,** and a pointer of your own from the options. Otherwise they couldn't tell the rooms apart.
-* **`game_world_tidy(w)`** lets go of the answers of one world.
+This changes every call from C. A call that chooses the current world would have left the others as they were, but a forgotten one would have sent `game_tick` to the wrong room without a word.
 
-I looked at a call that chooses the current world, and leaves all others as they are. That would change nothing for programs with one world. But a forgotten `game_world_use` would send `game_tick` to the wrong room without a word, and that is the kind of mistake this language is there to prevent.
+**How:** tables and counters keep their fixed addresses. When a call names another world than the last one, the state of the old one is put aside and that of the new one put in place, about 35 ns. Programs with one world pay nothing. A world and a row are numbers for C: 26 bits for the turn, 12 for the world, 26 for the place.
 
-**This should be decided soon,** because it changes every call. The guide says that the calls may still change. What is inside can change at any time.
-
-**Proposal, what is inside:** two ways, one after the other.
-
-1. **Swap.** Tables and counters keep their fixed addresses. When a call names another world than the last one, the state of the old one is put aside and that of the new one put in place. That is 800 to 1,100 bytes in four programs I looked at, and about 20 ns for a change. Programs with one world pay nothing. All worlds of a library take their calls from one thread at a time, as now.
-2. **Later, if somebody needs it: worlds on several threads at once.** Then all state has to hang on one pointer. I tried that with the seven speed programs. Five didn't change, ranking web pages took 7% longer, and the game world 8 to 12%. The calls in C stay the same.
-
-A stop still ends only its own world. The JavaScript side doesn't change.
+**Left for later, if somebody needs it:** worlds on several threads at once. Then all state has to hang on one pointer. I tried that with the seven speed programs. Five didn't change, ranking web pages took 7% longer, and the game world 8 to 12%. The calls in C would stay the same.

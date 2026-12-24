@@ -186,6 +186,7 @@ RT(rt_col_grow) P rt_col_grow(P b, i32 w, i32 oldcap, i32 newcap) {
 }
 #elif defined(VG_ASAN)
 static __attribute__((unused)) P rt_col_reserve(i32 w) { (void)w; return 0; }
+static __attribute__((unused)) void rt_col_drop(P b, i32 w) { (void)b; (void)w; } // it is a block like all others
 static P rt_col_grow(P b, i32 w, i32 oldcap, i32 newcap) { P q = rt_get((size_t)newcap * w); if (b) { memcpy(q, b, (size_t)oldcap * w); rt_give(b); } return q; }
 #else
 // A column gets its whole address range up front and is backed with memory as it fills. It never moves and is never copied.
@@ -193,6 +194,7 @@ static P rt_col_reserve(i32 w) {
   P p = mmap(0, ((size_t)1 << 31) * w, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
   if (p == MAP_FAILED) rt_trap_(T_MEM, 0, 0, 0); return p;
 }
+static __attribute__((unused)) void rt_col_drop(P b, i32 w) { munmap(b, ((size_t)1 << 31) * w); }
 static COLD P rt_col_grow(P b, i32 w, i32 oldcap, i32 newcap) {
   size_t a = ((size_t)(u32)oldcap * w + 4095) & ~(size_t)4095, z = ((size_t)(u32)newcap * w + 4095) & ~(size_t)4095;
   if (z > a && mprotect(b + a, z - a, PROT_READ | PROT_WRITE)) rt_trap_(T_MEM, 0, 0, 0);
@@ -213,7 +215,7 @@ RT(rt_next_cap) i32 rt_next_cap(i32 cap) {
 typedef struct { P p; i64 n, cap; } Buf;
 static Buf rt_out, rt_sb, *rt_cur = &rt_out; static i64 rt_mark; static i32 rt_held;
 #ifdef VG_LIB
-static void (*lib_print)(const char *);
+static int lib_listens; // whether somebody gets the lines of this world
 #endif
 static COLD void rt_more(Buf *b, i64 n) {
   i64 c = b->cap ? b->cap : 4096; while (c < b->n + n) c *= 2;
@@ -229,7 +231,7 @@ RT(rt_flush) void rt_flush(void) {
   host_write(rt_out.p, (i32)rt_out.n);
 #else
 #ifdef VG_LIB
-  if (lib_print) return; // the lines wait until the call is over, see lib_said
+  if (lib_listens) return; // the lines wait until the call is over, see lib_said
 #endif
   fwrite(rt_out.p, 1, (size_t)rt_out.n, stdout);
 #endif
@@ -620,3 +622,23 @@ RT(rt_screen_h) f64 rt_screen_h(void) { return rt_fh; }
 RT(rt_touch_x) f64 rt_touch_x(void) { return rt_tx; }
 RT(rt_touch_y) f64 rt_touch_y(void) { return rt_ty; }
 RT(rt_touching) i32 rt_touching(void) { return rt_td; }
+
+#ifdef VG_LIB
+// ---------------------------------------------------------------- everything above that belongs to one world, put aside while another one is here
+typedef struct { i64 live, mark, cut_at; Piece pieces; P bins[64], bump, end; Buf out, sb; i32 held, okv, nroots, croots, fw, fh, td; u64 rng; Root *roots; u32 *fb; f64 tx, ty; } RtKept;
+static void rt_fresh(RtKept *k) { memset(k, 0, sizeof *k); k->rng = RT_FIRST; k->fw = k->fh = 360; k->pieces.prev = k->pieces.next = &rt_pieces; }
+static void rt_keep(RtKept *k) {
+  k->live = rt_live; k->mark = rt_mark; k->cut_at = rt_cut_at; k->pieces = rt_pieces; // the ring of blocks begins at a fixed address too, so both of its ends still fit when it comes back
+#ifndef VG_ASAN
+  memcpy(k->bins, rt_bins, sizeof rt_bins); k->bump = rt_bump; k->end = rt_end;
+#endif
+  k->out = rt_out; k->sb = rt_sb; k->held = rt_held; k->okv = rt_okv; k->nroots = rt_nroots; k->croots = rt_croots; k->fw = rt_fw; k->fh = rt_fh; k->td = rt_td; k->rng = rt_rng; k->roots = rt_roots; k->fb = rt_fb; k->tx = rt_tx; k->ty = rt_ty;
+}
+static void rt_bring(const RtKept *k) {
+  rt_live = k->live; rt_mark = k->mark; rt_cut_at = k->cut_at; rt_pieces = k->pieces; rt_cur = &rt_out;
+#ifndef VG_ASAN
+  memcpy(rt_bins, k->bins, sizeof rt_bins); rt_bump = k->bump; rt_end = k->end;
+#endif
+  rt_out = k->out; rt_sb = k->sb; rt_held = k->held; rt_okv = k->okv; rt_nroots = k->nroots; rt_croots = k->croots; rt_fw = k->fw; rt_fh = k->fh; rt_td = k->td; rt_rng = k->rng; rt_roots = k->roots; rt_fb = k->fb; rt_tx = k->tx; rt_ty = k->ty;
+}
+#endif
