@@ -5,7 +5,7 @@
 <title>Verdigris: a programming language with built-in undo and links that never dangle</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="description" content="Verdigris is a small programming language for games, simulations and what-if questions. Undo a whole block with one word, delete rows without dangling references, and run as native code or WebAssembly. Try it in your browser.">
-<meta property="og:title" content="Verdigris, a programming language"><meta property="og:description" content="Nothing can point at something that is gone, and a whole block can be undone with one word. The compiler runs in your browser.">
+<meta property="og:title" content="Verdigris, a programming language"><meta property="og:description" content="A program can try a change on its real data, read the answer, and take it all back. The compiler runs in your browser.">
 <meta property="og:type" content="website"><meta property="og:url" content="https://reverbdesigns.github.io/verdigris-lang/"><meta property="og:image" content="https://reverbdesigns.github.io/verdigris-lang/card.jpg"><meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600&family=Inconsolata:wght@400;600&family=Marcellus&display=swap">
 <style>
@@ -38,7 +38,7 @@ nav{background:var(--deep);color:#e4f2ee;display:flex;gap:4px;padding-inline:max
 <header class="hero">
   <canvas id="pond" aria-label="A pond of copper and white koi, drawn by a Verdigris program"></canvas>
   <div>
-    <section><h1>Verdigris</h1><p>A programming language in which nothing can point at something that is gone.</p></section>
+    <section><h1>Verdigris</h1><p>A programming language that can try a change on its real data, and take it back.</p></section>
     <footer><span>This pond is a 101-line Verdigris program, compiled on your device just now. Touch the water to feed the koi.</span><button id="pondcode" type="button">Open its code</button></footer>
   </div>
 </header>
@@ -200,6 +200,18 @@ print(price)</pre><pre>125.0</pre><button class="quiet" type="button" data-n="6"
 print(largest([<span class=n>3</span>, <span class=n>9</span>, <span class=n>2</span>]))
 print(largest([<span class=s>&#34;pear&#34;</span>, <span class=s>&#34;zebra&#34;</span>]))</pre><pre>9
 zebra</pre><button class="quiet" type="button" data-n="7">Try it</button></article>
+    <article><h3>Ask what if</h3><p>This really books the hours, reads the answer, and takes everything back. <code>pure</code> promises that nothing stays changed.</p><pre><span class=k>table</span> <span class=t>Team</span> { name: text, hours: int }
+<span class=k>fn</span> book(t: <span class=t>Team</span>, n: int) {
+  t.hours += n
+}
+<span class=k>pure</span> <span class=k>fn</span> over(t: <span class=t>Team</span>, n: int) -&#62; int =
+  <span class=k>attempt</span> {
+    book(t, n)
+    <span class=k>reject</span> max(<span class=n>0</span>, t.hours - <span class=n>40</span>)
+  }
+
+<span class=k>let</span> red = <span class=k>new</span> <span class=t>Team</span>(<span class=s>&#34;Red&#34;</span>, <span class=n>36</span>)
+print(over(red, <span class=n>9</span>), red.hours)</pre><pre>5 36</pre><button class="quiet" type="button" data-n="8">Try it</button></article>
     <article><h3>Parallel, once proven safe</h3><p><code>par for</code> is refused unless the compiler can show that no two workers touch the same data.</p><pre><span class=k>table</span> <span class=t>Cell</span> { heat: float }
 <span class=k>for</span> i <span class=k>in</span> <span class=n>0</span>..<span class=n>100_000</span> {
   <span class=k>new</span> <span class=t>Cell</span>(float(i % <span class=n>8</span>))
@@ -210,7 +222,7 @@ zebra</pre><button class="quiet" type="button" data-n="7">Try it</button></artic
   c.heat *= <span class=n>0.5</span>
   total += c.heat
 }
-print(total)</pre><pre>175000.0</pre><button class="quiet" type="button" data-n="8">Try it</button></article></div>
+print(total)</pre><pre>175000.0</pre><button class="quiet" type="button" data-n="9">Try it</button></article></div>
 </section>
 
 <style>
@@ -229,7 +241,7 @@ print(total)</pre><pre>175000.0</pre><button class="quiet" type="button" data-n=
     <tr><td>A whole number too large for its type</td><td class="stop">Wraps, or stops with <code>--checked</code>, like Rust’s two build modes</td></tr>
     <tr><td>Rows you no longer need but never delete</td><td class="free">Not caught, they stay</td></tr>
   </tbody></table>
-  <p>How this was checked: 167 test programs, each run four ways, one of them as native code under memory detectors, and 118 more that the compiler has to refuse. Then 4,000 random programs, whose 120,772 lines of output all matched a separate model of the rules, and 2,434 random parallel loops, which gave the same answers on one to four threads. That is good evidence and not a proof.</p>
+  <p>How this was checked: 175 test programs, each run four ways, one of them as native code under memory detectors, and 126 more that the compiler has to refuse. Then 4,000 random programs, whose 120,772 lines of output all matched a separate model of the rules, and 1,555 random parallel loops, 448 of them with questions that take everything back. They gave the same answers on one to four processors. That is good evidence and not a proof.</p>
 </section>
 
 <section class="band deep" id="limits">
@@ -248,7 +260,7 @@ print(total)</pre><pre>175000.0</pre><button class="quiet" type="button" data-n=
     <div>
       <h2>Where the ideas come from</h2>
       <p>Most of the parts aren’t new. Databases have cleaned up after a delete for decades. In Loglan ’82, <code>kill</code> empties every reference to an object, and in NetLogo a dead agent becomes <code>nobody</code> in every variable. Verse, from Epic Games, takes back what a failed expression changed. SETL picked data structures from the way a program used them, in 1979. The Flecs game library cleans up links on delete, Hylo builds on plain values, Vale checks old references as a program runs, and Dex keeps parallel loops safe through its types.</p>
-      <p>The closest relative is <a href="https://github.com/waywardgeek/lyric">Lyric</a> by Bill Cox, one of the people behind Google’s Rune. It is older than Verdigris. It declares which objects own which, keeps both ends of a link right, and refuses a variable whose object may be gone. Verdigris repairs that variable instead, and adds undo, parallel loops that are proven safe, and a module for JavaScript. We haven’t found another language that puts all of this together.</p>
+      <p>The closest relative is <a href="https://github.com/waywardgeek/lyric">Lyric</a> by Bill Cox, one of the people behind Google’s Rune. It is older than Verdigris. It declares which objects own which, keeps both ends of a link right, and refuses a variable whose object may be gone. Lyric is the more general language. Verdigris repairs that variable instead, and is more about changing such data: undo, questions that take everything back, and parallel loops that are proven safe. We haven’t found another language that puts all of this together.</p>
       <p>The name is the green layer that forms on copper and protects it. Rust, by contrast, eats the iron.</p>
       <p>Created by <a href="https://github.com/ReverbDesigns">Reverb Designs</a>, with assistance from Claude Opus (Anthropic) and Astra (OpenAI). Free to use under the MIT license.</p>
     </div>
@@ -3468,6 +3480,12 @@ function highlight(s) {
 {
 const EXAMPLES = [
  {
+  "id": "whatif",
+  "name": "What if?",
+  "src": "// Ada is ill on Friday. Who should take her shift?\n// Ask everybody first, and only then decide.\n\ntable Person {\n  name: text key\n  contract: int\n  price: int = 0\n  shifts: back Shift.who\n}\ntable Shift { day: text, hours: int, who: Person }\n\nfn load(p: Person) -> int = sum(s.hours for s in p.shifts)\n\n// 12 for an hour, and 20 for each hour over the contract\nfn cost(p: Person) -> int {\n  let over = max(0, load(p) - p.contract)\n  return (load(p) - over) * 12 + over * 20\n}\nfn week() -> int = sum(cost(p) for p in Person)\n\n// this changes the rota\nfn give(s: Shift, to: Person) { s.who = to }\n\n// and this only asks. It calls the same `give`, works out\n// the answer, and `reject` takes everything back\npure fn week_if(s: Shift, to: Person) -> int = attempt {\n  give(s, to)\n  reject week()\n}\n\nlet ada = new Person(\"Ada\", 24)\nlet ben = new Person(\"Ben\", 16)\nlet cleo = new Person(\"Cleo\", 20)\nlet dan = new Person(\"Dan\", 32)\nfor day in [\"Mon\", \"Tue\"] { new Shift(day, 8, ada); new Shift(day, 8, ben) }\nfor day in [\"Wed\", \"Thu\", \"Sat\"] { new Shift(day, 7, dan) }\nnew Shift(\"Wed\", 6, cleo)\nnew Shift(\"Sat\", 9, cleo)\nlet friday = new Shift(\"Fri\", 8, ada)\n\nprint(\"The week costs {week()}\")\npar for p in Person where p != ada { p.price = week_if(friday, p) }\nfor p in Person where p != ada order by p.price { print(\"  {p.name} takes Friday: {p.price}\") }\nprint(\"Nothing has changed yet: Friday is still {friday.who.name}'s\")\n\nlet best = argmin(p.price for p in Person where p != ada)!\ngive(friday, best)\nprint(\"{best.name} gets it, and the week costs {week()}, as promised\")\n",
+  "no": 0
+ },
+ {
   "id": "cities",
   "name": "Delete a city",
   "src": "// A Road needs both of its cities.\n// A Person may be without a home.\n\ntable City { name: text key }\ntable Road {\n  from: City\n  to: City\n  km: int\n}\ntable Person { name: text, home: City? }\n\nlet oslo = new City(\"Oslo\")\nlet voss = new City(\"Voss\")\nlet bergen = new City(\"Bergen\")\n\nnew Road(oslo, voss, 360)\nnew Road(voss, bergen, 100)\nnew Road(bergen, oslo, 463)\n\nnew Person(\"Ada\", home: oslo)\nnew Person(\"Liv\", home: bergen)\n\nfn show(title: text) {\n  print(title)\n  for r in Road {\n    print(\"  {r.from.name} to {r.to.name}, {r.km} km\")\n  }\n  for p in Person {\n    print(\"  {p.name}: {p.home?.name ?? \"no home\"}\")\n  }\n}\n\nshow(\"Before\")\n\ndelete oslo\ncommit  // the city and every link to it\n\nshow(\"After Oslo is deleted\")\n\n// `oslo` may be empty now, so the\n// compiler makes us look first.\nif let city = oslo { print(city.name) }\nelse { print(\"There is no Oslo any more\") }\n",
@@ -3606,7 +3624,7 @@ $('undo').addEventListener('click', () => { done = []; before = ''; $('ran').tex
 tell();
 
 // The playground.
-const KEEP = 'verdigris-1', src = $('src'); let S = { cur: 'cities', code: {} }, printed = '', waiting = 0;
+const KEEP = 'verdigris-1', src = $('src'); let S = { cur: 'whatif', code: {} }, printed = '', waiting = 0;
 const example = () => EXAMPLES.find(e => e.id === S.cur) || EXAMPLES[0], save = () => { try { localStorage.setItem(KEEP, JSON.stringify(S)); } catch {} };
 const paint = () => { $('hl').innerHTML = highlight(src.value) + '\n'; };
 const mark = line => { $('bad').hidden = !line; if (line) $('bad').style.top = `${16 + (line - 1) * 23}px`; };
@@ -3647,7 +3665,7 @@ src.addEventListener('keydown', e => {
   else if (e.key === 'Escape') src.blur();
 });
 $('cards').addEventListener('click', e => { const b = e.target.closest('[data-n]'); if (b) { const p = b.closest('article').querySelector('pre'); pick('guide', p.textContent); $('try').scrollIntoView({ behavior: calm ? 'auto' : 'smooth' }); } });
-const begin = kept => { try { S = { ...S, ...JSON.parse(localStorage.getItem(KEEP) || '{}') }; } catch {} if (kept?.cur) S = kept; if (!EXAMPLES.some(e => e.id === S.cur)) S.cur = 'cities'; pick(S.cur); };
+const begin = kept => { try { S = { ...S, ...JSON.parse(localStorage.getItem(KEEP) || '{}') }; } catch {} if (kept?.cur) S = kept; if (!EXAMPLES.some(e => e.id === S.cur)) S.cur = 'whatif'; pick(S.cur); };
 begin();
 }
 </script>

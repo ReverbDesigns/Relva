@@ -4,15 +4,87 @@
 
 # Verdigris
 
-**A programming language in which nothing can point at something that is gone.**
+**A programming language that can try a change on its real data, and take it back.**
 
 [![tests](https://github.com/ReverbDesigns/verdigris-lang/actions/workflows/tests.yml/badge.svg)](https://github.com/ReverbDesigns/verdigris-lang/actions/workflows/tests.yml)
 
-Rust stops memory bugs by limiting who may point at what. Verdigris has no pointers into memory at all. Lasting data lives in tables, like a small database inside the program, and a *link* names a row. Delete a row, and one `commit` repairs every link to it in the whole program: in other tables, in lists, and in the variables of functions that are still running.
+Lasting data lives in tables, like a small database inside the program, and a *link* names a row. That makes three things simple that are hard to get right by hand:
 
-There is no garbage collector and no borrow checker. Graphs, parent links and circular data are ordinary code.
+* **Asking what if.** A question makes the change for real, reads the answer, and takes everything back. It runs the same code as the real change, so the two can't disagree.
+* **All of it, or none of it.** One `reject` undoes a whole block: values, links, lists, rows added and deleted, and text it printed.
+* **Using all processors.** A question can go to every row at once. A parallel loop runs only if the compiler can prove that the answer doesn't depend on the timing.
 
-**[Open the playground](https://reverbdesigns.github.io/verdigris-lang/)**. The whole compiler runs in your browser, on a phone too. The pond above is [a 97-line Verdigris program](examples/koi.vg), and in the playground you can feed the fish.
+Under all three lies one promise: nothing can point at something that is gone. Delete a row, and one `commit` repairs every link to it in the whole program. There is no garbage collector and no borrow checker.
+
+**[Open the playground](https://reverbdesigns.github.io/verdigris-lang/)**. The whole compiler runs in your browser, on a phone too. The pond above is [a 101-line Verdigris program](examples/koi.vg), and in the playground you can feed the fish.
+
+## What if?
+
+```rust verdigris
+table Flight { number: int key, late: int = 0, cost: int = 0, next: Flight? = none }
+let last = new Flight(3)
+let second = new Flight(2, next: last)
+let first_out = new Flight(1, next: second)
+
+fn delay(f: Flight, minutes: int) {
+  f.late = minutes
+  if let n = f.next { if minutes > 30 { delay(n, minutes - 30) } }   // each break makes up for 30 minutes
+}
+pure fn minutes_lost(f: Flight, minutes: int) -> int = attempt {
+  delay(f, minutes)
+  reject sum(f.late for f in Flight)
+}
+
+print(minutes_lost(first_out, 80), [f.late for f in Flight])
+par for f in Flight { f.cost = minutes_lost(f, 80) }
+print([f.cost for f in Flight])
+```
+
+```text prints
+150 [0, 0, 0]
+[80, 130, 150]
+```
+
+An `attempt` that ends in `reject` and a value is a question. This one really delays the flight and every flight behind it, adds up the minutes, and takes it all back. `pure` promises that nothing stays changed, and the compiler checks it. `par for` asks about every flight at once: in a native program, each worker has a world of its own to try things in.
+
+The question and the real change call the same function, so they can't come to disagree. [`examples/rota`](examples/rota) is a small page built on that. Lift a card, and everybody in an invented bakery shows what giving them the shift would cost and which rule it would break. Nothing has changed until you let go.
+
+<p align="center">
+  <img src="assets/rota.png" width="720" alt="A weekly rota as a rack of coloured cards. Priya is ill on Friday. A card is held over Mina, and the page shows what the week would cost then. Everybody else has a higher price and a reason in red.">
+</p>
+
+[`bench/whatif`](bench/whatif) asks such questions 50,000 times about a larger airline, in Verdigris and in three kinds of JavaScript, and checks that all of them give the same answers. In short, for one question:
+
+* **`attempt` takes about as long as careful undo by hand in JavaScript.** For a late flight, both take 34 ns in a browser. If bookings move too, both take 360. In Node, Verdigris is slightly ahead. That isn't true of every program: an outside evaluation moved two bookings among 100,000, and `attempt` took about twice as long as undo by hand ([field note 39](FIELD-NOTES.md)).
+* **Copying everything first, the way that can't go wrong in JavaScript, costs about 500,000 ns.**
+* **Four processors answer three times as fast.** 240,000 questions about 4,000 teams took 1.0 to 1.4 seconds on one, and under 0.4 on four, with the same answer.
+* **A slip of one line spoiled the data without a word** in 13 of 59 cases in JavaScript with undo by hand, and in none of 36 in Verdigris.
+
+`node bench/whatif/run.mjs` repeats the speed test in a few seconds.
+
+## All of it, or none of it
+
+`reject` undoes the whole `attempt`, including rows it added and deleted, and text it printed. An `attempt` costs what it changes, however large the tables are.
+
+```rust verdigris
+table Account { owner: text, cents: int }
+let ann = new Account("Ann", 100_00)
+let bob = new Account("Bob", 20_00)
+
+attempt {
+  ann.cents -= 150_00
+  bob.cents += 150_00
+  if ann.cents < 0 { reject }
+} else {
+  print("not enough money")
+}
+print(ann.cents, bob.cents)
+```
+
+```text prints
+not enough money
+10000 2000
+```
 
 ## Delete anything
 
@@ -159,28 +231,6 @@ error: this loop can't run in parallel: it changes `Cell.heat` on rows other tha
 Also refused: using a value that may be missing, forgetting a case in a `match`, breaking a `pure fn` promise, and a `commit` in the middle of a loop over a table.
 
 ## A short tour
-
-**All of it, or none of it.** `reject` undoes the whole `attempt`, including rows it added and deleted, and text it printed. An `attempt` costs what it changes, however large the tables are.
-
-```rust verdigris
-table Account { owner: text, cents: int }
-let ann = new Account("Ann", 100_00)
-let bob = new Account("Bob", 20_00)
-
-attempt {
-  ann.cents -= 150_00
-  bob.cents += 150_00
-  if ann.cents < 0 { reject }
-} else {
-  print("not enough money")
-}
-print(ann.cents, bob.cents)
-```
-
-```text prints
-not enough money
-10000 2000
-```
 
 **Links go both ways.** A `back` field lists every row that links here, always up to date.
 
@@ -338,45 +388,6 @@ leave(text)
   commits
 ```
 
-## What if?
-
-Planning tools and games keep asking what would happen if. An `attempt` can answer: it changes the real data, works the answer out, and takes everything back.
-
-```rust verdigris
-table Flight { number: int key, late: int = 0, next: Flight? = none }
-let last = new Flight(3)
-let second = new Flight(2, next: last)
-let first_out = new Flight(1, next: second)
-
-fn delay(f: Flight, minutes: int) {
-  f.late = minutes
-  if let n = f.next { if minutes > 30 { delay(n, minutes - 30) } }   // each break makes up for 30 minutes
-}
-fn minutes_lost(f: Flight, minutes: int) -> int = attempt {
-  delay(f, minutes)
-  reject sum(f.late for f in Flight)
-}
-print(minutes_lost(first_out, 80), [f.late for f in Flight])
-```
-
-```text prints
-150 [0, 0, 0]
-```
-
-The question and the real change call the same function, so they can't come to disagree. [`examples/rota`](examples/rota) is a small page built on that. Lift a card, and everybody in an invented bakery shows what giving them the shift would cost and which rule it would break. Nothing has changed until you let go.
-
-<p align="center">
-  <img src="assets/rota.png" width="720" alt="A weekly rota as a rack of coloured cards. Priya is ill on Friday. A card is held over Mina, and the page shows what the week would cost then. Everybody else has a higher price and a reason in red.">
-</p>
-
-[`bench/whatif`](bench/whatif) asks such questions 50,000 times about a larger airline, in Verdigris and in three kinds of JavaScript, and checks that all of them give the same answers. In short, for one question:
-
-* **`attempt` takes about as long as careful undo by hand in JavaScript.** For a late flight, both take 34 ns in a browser. If bookings move too, both take 360. In Node, Verdigris is slightly ahead. That isn't true of every program: an outside evaluation moved two bookings among 100,000, and `attempt` took about twice as long as undo by hand ([field note 39](FIELD-NOTES.md)).
-* **Copying everything first, the way that can't go wrong in JavaScript, costs about 500,000 ns.**
-* **A slip of one line spoiled the data without a word** in 13 of 59 cases in JavaScript with undo by hand, and in none of 36 in Verdigris.
-
-`node bench/whatif/run.mjs` repeats the speed test in a few seconds.
-
 ## How far to trust it
 
 This is version 0.06, a prototype. Please don't build anything important on it yet. If you have an older version, please update. All of them had [bugs](CHANGELOG.md) that could give wrong answers without any error.
@@ -384,9 +395,9 @@ This is version 0.06, a prototype. Please don't build anything important on it y
 What has been checked:
 
 <!-- checks -->
-* 167 test programs run four ways each, one of them as native code under memory detectors, and 118 more must be refused.
+* 175 test programs run four ways each, one of them as native code under memory detectors, and 126 more must be refused.
 * 4,000 random programs printed 120,772 lines, and all of them matched a separate model of the rules.
-* 2,434 random parallel loops gave the same answers on 1, 2, 3 and 4 threads, and row by row.
+* 1,555 random parallel loops, 448 of them with trials in an `attempt`, gave the same answers on 1, 2, 3 and 4 processors, and row by row.
 * 1,500 random programs called from JavaScript gave 360,000 values back unchanged, and kept every row right.
 * 100 random programs called from C gave the same 28,793 answers and errors as from JavaScript, also under memory detectors.
 * `sin`, `exp`, `pow` and their relatives gave the same bits as native code and as WebAssembly, for 4,259,233 values.
@@ -400,15 +411,15 @@ What it can't do yet:
 * It has no packages, and functions can't be stored in variables. It has no network of its own either, but JavaScript can bring one.
 * File access is basic: whole text files, with no way to ask why one could not be opened.
 * Deleting one row at a time from a very large table is slow, because each `commit` looks at every link that could point at it. Deleting many together is cheap.
-* Native programs have been tried only on 64-bit Linux.
+* Native programs have been tried only on 64-bit Linux. In a browser and in a C library, the rows of a `par for` take turns.
 
 If you find a program that compiles and then crashes, that is a bug worth reporting.
 
 ## Where the ideas come from
 
-Most of the parts aren't new. Databases have cleaned up after a delete for decades. In [Loglan '82](https://github.com/loglan/loglan), `kill` empties every reference to an object, and in [NetLogo](https://docs.netlogo.org/dictionary.html#die) a dead agent becomes `nobody` in every variable. In [Verse](https://dev.epicgames.com/documentation/fortnite/speculative-execution), the language of Epic Games for Fortnite, an expression that fails takes back what it changed, and Haskell has [transactions over memory](https://hackage.haskell.org/package/stm). [SETL](https://doi.org/10.1145/567752.567771) picked data structures from the way a program used them, in 1979.
+Most of the parts aren't new. Databases have cleaned up after a delete for decades. In [Loglan '82](https://github.com/loglan/loglan), `kill` empties every reference to an object, and in [NetLogo](https://docs.netlogo.org/dictionary.html#die) a dead agent becomes `nobody` in every variable. In [Verse](https://dev.epicgames.com/documentation/fortnite/speculative-execution), the language of Epic Games for Fortnite, an expression that fails takes back what it changed. Haskell has [transactions over memory](https://hackage.haskell.org/package/stm). [SETL](https://doi.org/10.1145/567752.567771) picked data structures from the way a program used them, in 1979.
 
-The closest relative is [Lyric](https://github.com/waywardgeek/lyric) by Bill Cox, one of the people behind Google's [Rune](https://github.com/google/rune). It is older than Verdigris, and its compiler is written in Lyric. It declares which objects own which, keeps both ends of a link right, and refuses a variable whose object may be gone. Verdigris repairs that variable instead, and adds undo, parallel loops that are proven safe, and a module for JavaScript.
+The closest relative is [Lyric](https://github.com/waywardgeek/lyric) by Bill Cox, one of the people behind Google's [Rune](https://github.com/google/rune). It is older than Verdigris, and its compiler is written in Lyric. It declares which objects own which, keeps both ends of a link right, and refuses a variable whose object may be gone. Lyric is the more general language, with interfaces that span several classes, for example. Verdigris repairs that variable instead, and is more about changing such data: undo, questions that take everything back, and parallel loops that are proven safe.
 
 The [Flecs](https://github.com/SanderMertens/flecs) game library cleans up links on delete. [Hylo](https://github.com/hylo-lang/hylo) builds on plain values, [Vale](https://vale.dev) checks old references as a program runs, and [Dex](https://github.com/google-research/dex-lang) keeps parallel loops safe through its types.
 

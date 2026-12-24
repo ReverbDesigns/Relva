@@ -1,0 +1,48 @@
+// Ada is ill on Friday. Who should take her shift?
+// Ask everybody first, and only then decide.
+
+table Person {
+  name: text key
+  contract: int
+  price: int = 0
+  shifts: back Shift.who
+}
+table Shift { day: text, hours: int, who: Person }
+
+fn load(p: Person) -> int = sum(s.hours for s in p.shifts)
+
+// 12 for an hour, and 20 for each hour over the contract
+fn cost(p: Person) -> int {
+  let over = max(0, load(p) - p.contract)
+  return (load(p) - over) * 12 + over * 20
+}
+fn week() -> int = sum(cost(p) for p in Person)
+
+// this changes the rota
+fn give(s: Shift, to: Person) { s.who = to }
+
+// and this only asks. It calls the same `give`, works out
+// the answer, and `reject` takes everything back
+pure fn week_if(s: Shift, to: Person) -> int = attempt {
+  give(s, to)
+  reject week()
+}
+
+let ada = new Person("Ada", 24)
+let ben = new Person("Ben", 16)
+let cleo = new Person("Cleo", 20)
+let dan = new Person("Dan", 32)
+for day in ["Mon", "Tue"] { new Shift(day, 8, ada); new Shift(day, 8, ben) }
+for day in ["Wed", "Thu", "Sat"] { new Shift(day, 7, dan) }
+new Shift("Wed", 6, cleo)
+new Shift("Sat", 9, cleo)
+let friday = new Shift("Fri", 8, ada)
+
+print("The week costs {week()}")
+par for p in Person where p != ada { p.price = week_if(friday, p) }
+for p in Person where p != ada order by p.price { print("  {p.name} takes Friday: {p.price}") }
+print("Nothing has changed yet: Friday is still {friday.who.name}'s")
+
+let best = argmin(p.price for p in Person where p != ada)!
+give(friday, best)
+print("{best.name} gets it, and the week costs {week()}, as promised")

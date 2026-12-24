@@ -5,8 +5,8 @@
   "bin": {
     "vg": "bin/vg.js"
   },
-  "description": "A programming language in which nothing can point at something that is gone",
-  "keywords": ["programming-language", "compiler", "webassembly", "rollback", "undo", "transactions", "memory-safety", "referential-integrity", "simulation", "game-development"],
+  "description": "A programming language that can try a change on its real data, and take it back",
+  "keywords": ["programming-language", "compiler", "webassembly", "what-if", "rollback", "undo", "transactions", "speculative-execution", "parallel", "memory-safety", "referential-integrity", "simulation", "game-development"],
   "files": ["bin/", "src/", "runtime/", "docs/guide.md", "CHANGELOG.md"],
   "scripts": {
     "test": "node tests/run.mjs && node tests/disk.mjs && node tests/cost.mjs && node tests/docs.mjs && node tests/maths.mjs && node tests/js.mjs && node tests/lib.mjs && node tests/moved.mjs && node tests/parallel.mjs && node tests/install.mjs",

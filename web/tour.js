@@ -66,6 +66,18 @@ print(price)` },
 }
 print(largest([3, 9, 2]))
 print(largest(["pear", "zebra"]))` },
+  { t: 'Ask what if', d: 'This really books the hours, reads the answer, and takes everything back. `pure` promises that nothing stays changed.', c: `table Team { name: text, hours: int }
+fn book(t: Team, n: int) {
+  t.hours += n
+}
+pure fn over(t: Team, n: int) -> int =
+  attempt {
+    book(t, n)
+    reject max(0, t.hours - 40)
+  }
+
+let red = new Team("Red", 36)
+print(over(red, 9), red.hours)` },
   { t: 'Parallel, once proven safe', d: '`par for` is refused unless the compiler can show that no two workers touch the same data.', c: `table Cell { heat: float }
 for i in 0..100_000 {
   new Cell(float(i % 8))

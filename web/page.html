@@ -5,7 +5,7 @@
 <title>Verdigris: a programming language with built-in undo and links that never dangle</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="description" content="Verdigris is a small programming language for games, simulations and what-if questions. Undo a whole block with one word, delete rows without dangling references, and run as native code or WebAssembly. Try it in your browser.">
-<meta property="og:title" content="Verdigris, a programming language"><meta property="og:description" content="Nothing can point at something that is gone, and a whole block can be undone with one word. The compiler runs in your browser.">
+<meta property="og:title" content="Verdigris, a programming language"><meta property="og:description" content="A program can try a change on its real data, read the answer, and take it all back. The compiler runs in your browser.">
 <meta property="og:type" content="website"><meta property="og:url" content="https://reverbdesigns.github.io/verdigris-lang/"><meta property="og:image" content="https://reverbdesigns.github.io/verdigris-lang/card.jpg"><meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600&family=Inconsolata:wght@400;600&family=Marcellus&display=swap">
 <style>
@@ -38,7 +38,7 @@ nav{background:var(--deep);color:#e4f2ee;display:flex;gap:4px;padding-inline:max
 <header class="hero">
   <canvas id="pond" aria-label="A pond of copper and white koi, drawn by a Verdigris program"></canvas>
   <div>
-    <section><h1>Verdigris</h1><p>A programming language in which nothing can point at something that is gone.</p></section>
+    <section><h1>Verdigris</h1><p>A programming language that can try a change on its real data, and take it back.</p></section>
     <footer><span>This pond is a <!--LINES-->-line Verdigris program, compiled on your device just now. Touch the water to feed the koi.</span><button id="pondcode" type="button">Open its code</button></footer>
   </div>
 </header>
@@ -159,7 +159,7 @@ nav{background:var(--deep);color:#e4f2ee;display:flex;gap:4px;padding-inline:max
     <div>
       <h2>Where the ideas come from</h2>
       <p>Most of the parts aren’t new. Databases have cleaned up after a delete for decades. In Loglan ’82, <code>kill</code> empties every reference to an object, and in NetLogo a dead agent becomes <code>nobody</code> in every variable. Verse, from Epic Games, takes back what a failed expression changed. SETL picked data structures from the way a program used them, in 1979. The Flecs game library cleans up links on delete, Hylo builds on plain values, Vale checks old references as a program runs, and Dex keeps parallel loops safe through its types.</p>
-      <p>The closest relative is <a href="https://github.com/waywardgeek/lyric">Lyric</a> by Bill Cox, one of the people behind Google’s Rune. It is older than Verdigris. It declares which objects own which, keeps both ends of a link right, and refuses a variable whose object may be gone. Verdigris repairs that variable instead, and adds undo, parallel loops that are proven safe, and a module for JavaScript. We haven’t found another language that puts all of this together.</p>
+      <p>The closest relative is <a href="https://github.com/waywardgeek/lyric">Lyric</a> by Bill Cox, one of the people behind Google’s Rune. It is older than Verdigris. It declares which objects own which, keeps both ends of a link right, and refuses a variable whose object may be gone. Lyric is the more general language. Verdigris repairs that variable instead, and is more about changing such data: undo, questions that take everything back, and parallel loops that are proven safe. We haven’t found another language that puts all of this together.</p>
       <p>The name is the green layer that forms on copper and protects it. Rust, by contrast, eats the iron.</p>
       <p>Created by <a href="https://github.com/ReverbDesigns">Reverb Designs</a>, with assistance from Claude Opus (Anthropic) and Astra (OpenAI). Free to use under the MIT license.</p>
     </div>
@@ -251,7 +251,7 @@ $('undo').addEventListener('click', () => { done = []; before = ''; $('ran').tex
 tell();
 
 // The playground.
-const KEEP = 'verdigris-1', src = $('src'); let S = { cur: 'cities', code: {} }, printed = '', waiting = 0;
+const KEEP = 'verdigris-1', src = $('src'); let S = { cur: 'whatif', code: {} }, printed = '', waiting = 0;
 const example = () => EXAMPLES.find(e => e.id === S.cur) || EXAMPLES[0], save = () => { try { localStorage.setItem(KEEP, JSON.stringify(S)); } catch {} };
 const paint = () => { $('hl').innerHTML = highlight(src.value) + '\n'; };
 const mark = line => { $('bad').hidden = !line; if (line) $('bad').style.top = `${16 + (line - 1) * 23}px`; };
@@ -292,7 +292,7 @@ src.addEventListener('keydown', e => {
   else if (e.key === 'Escape') src.blur();
 });
 $('cards').addEventListener('click', e => { const b = e.target.closest('[data-n]'); if (b) { const p = b.closest('article').querySelector('pre'); pick('guide', p.textContent); $('try').scrollIntoView({ behavior: calm ? 'auto' : 'smooth' }); } });
-const begin = kept => { try { S = { ...S, ...JSON.parse(localStorage.getItem(KEEP) || '{}') }; } catch {} if (kept?.cur) S = kept; if (!EXAMPLES.some(e => e.id === S.cur)) S.cur = 'cities'; pick(S.cur); };
+const begin = kept => { try { S = { ...S, ...JSON.parse(localStorage.getItem(KEEP) || '{}') }; } catch {} if (kept?.cur) S = kept; if (!EXAMPLES.some(e => e.id === S.cur)) S.cur = 'whatif'; pick(S.cur); };
 begin();
 }
 </script>
