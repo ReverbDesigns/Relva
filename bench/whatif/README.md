@@ -58,3 +58,17 @@ In JavaScript, 7 of the 13 are in the rules themselves, so every new rule brings
 * Leaving out lines is not how people really make mistakes. It is only a way to try all of one kind without choosing.
 * Types would catch some of the JavaScript slips, but not the 13: each of those is correct TypeScript as well.
 * It is one small problem, not proof that a large program gets easier.
+
+## Many questions on several cores
+
+[`teams.vg`](teams.vg) asks 240,000 questions about 4,000 teams and 200,000 jobs. Each one books a job, hands some of the team's other jobs to other teams, reads off what that would cost, and takes it all back. `par for` in place of `for` is the only difference.
+
+| Cores | Time, three runs each |
+|---|---|
+| 1 | 1,029 to 1,395 ms |
+| 2 | 689 to 766 ms |
+| 3 | 463 to 513 ms |
+| 4 | 357 to 381 ms |
+| WebAssembly, always one | 1,417 ms, one run |
+
+`OMP_NUM_THREADS=1 vg run bench/whatif/teams.vg` sets the number of cores. The answer is the same every time.

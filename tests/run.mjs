@@ -11,15 +11,15 @@ let pass = 0, fail = 0, n = 0; const bad = (c, how, msg) => { fail++; console.lo
 async function one(c, i) {
   if (c.err.length) { const r = compile(c.src, c.opt); if (r.ok) return bad(c, 'reject', 'was accepted, should say: ' + c.err[0]); const m = r.errors.map(e => formatError(c.src, e)).join('\n'), miss = c.err.find(e => !m.includes(e)), extra = c.not.find(e => m.includes(e)); return miss ? bad(c, 'reject', `wanted "${miss}", got:\n${m}`) : extra ? bad(c, 'reject', `did not want "${extra}", got:\n${m}`) : void pass++; }
   if (c.eff.length) { const r = compile(c.src, c.opt), e = r.ok ? describeEffects(r.ck).map(effectText).join('\n') : 'did not compile', miss = c.eff.find(l => !e.split('\n').includes(l)); if (miss) return bad(c, 'effects', `wanted "${miss}", got:\n${e}`); }
-  let ok = true; const judge = (how, out, stop) => { if (out.trimEnd() !== c.out) { ok = false; bad(c, how, `--- wanted\n${c.out}\n--- got\n${out.trimEnd()}${stop ? '\n(' + stop + ')' : ''}`); } else if (!!stop !== !!c.stop || (c.stop && !stop.includes(c.stop))) { ok = false; bad(c, how, `wanted stop "${c.stop}", got "${stop}"`); } };
+  let ok = true; const judge = (how, out, stop) => { if (out.trimEnd() !== c.out) { ok = false; bad(c, how, `--- wanted\n${c.out}\n--- got\n${out.trimEnd()}${stop ? '\n(' + stop + ')' : ''}`); } else if ((stop.match(/^stopped( at|:)/gm) || []).length > 1) { ok = false; bad(c, how, `it says twice that it stopped: ${stop}`); } else if (!!stop !== !!c.stop || (c.stop && !stop.includes(c.stop))) { ok = false; bad(c, how, `wanted stop "${c.stop}", got "${stop}"`); } };
   for (const checked of [false, true]) {
     const r = compile(c.src, { ...c.opt, checked, leaks: true }); if (!r.ok) return bad(c, 'compile', r.errors.map(e => formatError(c.src, e)).join('\n')); let o = '', st = '', leak = 0;
     try { const p = instantiate(checked ? rtCheck : rt, r.bytes, r.data, { args: c.args, write: s => { o += s; }, clock: () => 0 }); try { p.main(); leak = p.fini(); } catch (e) { if (!(e instanceof Stop)) throw e; st = `line ${e.line}${e.file ? ' of ' + r.files[e.file].name : ''}: ${e.message}`; } } catch (e) { ok = false; bad(c, 'wasm', e.stack.split('\n').slice(0, 4).join('\n')); break; }
     judge('wasm' + (checked ? ' checked' : ''), o, st); if (leak) { ok = false; bad(c, 'wasm', `leaks ${leak} blocks`); }
   }
-  for (const par of quick ? [true] : [false, true]) {
-    const r = compile(c.src, { ...c.opt, target: 'c', leaks: par, checked: par, runtime: rtc }), f = path.join(tmp, `t${i}${par ? 'p' : ''}`); fs.writeFileSync(f + '.c', r.c);
-    const g = await sh('gcc', [...gccOptions(par), '-o', f, f + '.c', '-lm']); if (g.code) { ok = false; bad(c, 'gcc', g.err.slice(0, 1500)); continue; }
+  for (const [par, now] of quick ? [[true, true]] : [[false, true], [false, false], [true, true]]) {
+    const r = compile(c.src, { ...c.opt, target: 'c', leaks: par, checked: par, runtime: rtc }), f = path.join(tmp, `t${i}${par ? 'p' : ''}${now ? 'n' : ''}`), split = r.c.includes('split.h"'); if (!now && !split) continue; fs.writeFileSync(f + '.c', r.c); // a loop whose workers are copies of the process runs twice: with three workers from its first row on, and when the clock says so
+    const g = await sh('gcc', [...gccOptions(par), ...(split && now ? ['-DVG_SPLIT_NOW=3'] : []), '-o', f, f + '.c', '-lm']); if (g.code) { ok = false; bad(c, 'gcc', g.err.slice(0, 1500)); continue; }
     const x = await sh(f, c.args, { cwd: fs.mkdtempSync(path.join(tmp, 'd')) }); if (x.code !== 0 && x.code !== 101) { ok = false; bad(c, par ? 'detectors' : 'native', `exit ${x.code}\n${x.out.slice(0, 500)}\n${x.err.slice(0, 1800)}`); continue; } judge(par ? 'detectors' : 'native', x.out, x.code === 101 ? x.err.trim() : '');
   }
   if (ok) pass++;

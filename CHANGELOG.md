@@ -2,6 +2,7 @@
 
 ## After 0.6
 
+* **A `par for` can ask what if.** `par for t in Team { t.bid = quote(t, 8) }` was refused, because `quote` changes the data and takes it back. Now every worker of a native program has a world of its own for that. On four cores, 240,000 questions about 4,000 teams took a third of the time, with the same answer. The loop may also build text and lists now.
 * **The compiler knows what a function only tries.** A question such as `quote`, which really books a job and takes it back, can be a `pure fn` now. `vg effects` lists what it tries on a line of its own. Before, both spoke as if the job stayed.
 
 ## 0.6

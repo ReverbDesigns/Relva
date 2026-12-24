@@ -68,9 +68,11 @@ static COLD _Noreturn void rt_trap_(i32 code, i32 line, i64 a, i64 b);
 #else
 // The top byte of a line number says which file it is in. The main file is number 0 and goes without a name.
 static const char *const *rt_files; static int rt_argc; static char **rt_argv;
+static int rt_kid; static i32 *rt_kid_stop; // is this a worker of a loop that tries things? Then an error ends it without a word, and the first process finds out what to say. See split.h
+static COLD void rt_kid_end(void) { if (!rt_kid) return; __atomic_store_n(rt_kid_stop, 1, __ATOMIC_RELAXED); _exit(1); }
 static COLD const char *rt_at(i32 line) { static char b[600]; if (line >> 24) snprintf(b, sizeof b, "line %d of %s", line & 0xFFFFFF, rt_files[line >> 24]); else snprintf(b, sizeof b, "line %d", line); return b; }
 static COLD _Noreturn void rt_trap_(i32 code, i32 line, i64 a, i64 b) {
-  rt_flush(); fflush(stdout);
+  rt_kid_end(); rt_flush(); fflush(stdout);
   switch (code) {
     case T_INDEX: fprintf(stderr, "stopped at %s: index %lld is outside a list of length %lld\n", rt_at(line), (long long)a, (long long)b); break;
     case T_NONE: fprintf(stderr, "stopped at %s: `!` was used on `none`\n", rt_at(line)); break;
@@ -94,7 +96,7 @@ static COLD void rt_fault(int sig, siginfo_t *si, void *u) {
   sp = (P)((ucontext_t *)u)->uc_mcontext.sp;
 #endif
   i64 d = (P)si->si_addr - sp; if (sp && (d < -262144 || d > 262144)) { signal(sig, SIG_DFL); raise(sig); return; } // not the stack: a mistake in the compiler, so crash openly
-  if (__atomic_exchange_n(&rt_dying, 1, __ATOMIC_SEQ_CST)) for (;;) pause(); // another thread is already saying it
+  rt_kid_end(); if (__atomic_exchange_n(&rt_dying, 1, __ATOMIC_SEQ_CST)) for (;;) pause(); // another thread is already saying it
   rt_flush(); fflush(stdout); fprintf(stderr, "stopped: too much recursion: a function kept calling itself\n"); fflush(stderr); _exit(101);
 }
 // Not COLD: main always calls this, and gcc would then treat the whole program as rarely run and stop optimizing it.
@@ -511,7 +513,7 @@ RT(rt_fail) void rt_fail(P msg, i32 line) {
 #elif defined(VG_LIB)
   rt_trap_(T_FAIL, line, (i64)(intptr_t)(msg ? msg + 8 : ""), TLEN(msg));
 #else
-  rt_flush(); fflush(stdout); fprintf(stderr, "stopped at %s: %.*s\n", rt_at(line), TLEN(msg), msg ? msg + 8 : ""); fflush(stderr); _exit(101);
+  rt_kid_end(); rt_flush(); fflush(stdout); fprintf(stderr, "stopped at %s: %.*s\n", rt_at(line), TLEN(msg), msg ? msg + 8 : ""); fflush(stderr); _exit(101);
 #endif
 }
 

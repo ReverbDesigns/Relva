@@ -1870,26 +1870,26 @@ class Checker {
   // Can the rows of this table loop be processed in any order, or all at once?
   independent(h, inst) {
     const e = this.effOf([h.b, h.g.where], inst), v = h.g.v, bad = (why, pos, hint) => ({ why, pos: pos ?? h.pos, hint });
-    if (e.tries) { const c = e.calls.find(c => c.fn.eff.tries); return bad(c ? `it calls \`${c.fn.name}\`, which has an \`attempt\` in it` : 'it has an `attempt` in it', c?.pos, 'one `attempt` at a time can change the data and take it back: use a plain `for`'); }
-    if (e.commits) return bad('it commits'); if (e.news.size) return bad(`it adds rows to \`${[...e.news][0].name}\``, undefined, 'collect what you need, then add the rows after the loop');
-    const dc = e.calls.find(c => c.fn.eff.dels.size); if (dc) return bad(`it calls \`${dc.fn.name}\`, which deletes rows`, dc.pos, 'put the `delete` directly in the loop');
-    if (e.saves || e.loads) return bad(`it ${e.saves ? 'writes' : 'reads'} files`, undefined, 'do that before or after the loop'); if (e.prints) return bad('it prints or draws, and the order would be random'); if (e.rand) return bad('it uses the shared random-number generator');
-    if (e.heap) return bad('it builds text or lists', undefined, 'keep `par` loops to numbers, bools and links');
-    for (const [f, s] of e.writes) {
+    const l = e.last, apart = e.tries || e.heap; // `apart`: each worker gets a copy of the whole world, so it may try things and build text and lists. What counts is what lasts
+    if (e.commits) return bad('it commits'); if (l.news.size) return bad(`it adds rows to \`${[...l.news][0].name}\``, undefined, 'collect what you need, then add the rows after the loop');
+    const dc = e.calls.find(c => !e.quiet.has(c) && c.fn.eff.last.dels.size); if (dc) return bad(`it calls \`${dc.fn.name}\`, which deletes rows`, dc.pos, 'put the `delete` directly in the loop');
+    if (e.saves || e.loads) return bad(`it ${e.saves ? 'writes' : 'reads'} files`, undefined, 'do that before or after the loop'); if (l.prints) return bad('it prints or draws, and the order would be random'); if (e.rand) return bad('it uses the shared random-number generator');
+    if (apart && l.dels.size) return bad(`it deletes rows, and it also ${e.tries ? 'tries things in an `attempt`' : 'builds text or lists'}`, undefined, 'ask in one loop and note the answer in a field, then delete in another loop');
+    for (const [f, s] of l.writes) {
       if ([...s].some(r => r !== v)) return bad(`it changes \`${f.owner.name}.${f.name}\` on rows other than \`${v.name}\``, undefined, `two workers could write the same row: change only \`${v.name}\`, or use a plain \`for\``);
-      if (f.chain) return bad(`it re-links \`${f.owner.name}.${f.name}\`, which has back-links`); if (!f.t || this.ty.hasHeap(f.t)) return bad(`it changes text or lists in \`${f.owner.name}.${f.name}\``);
+      if (f.chain) return bad(`it re-links \`${f.owner.name}.${f.name}\`, which has back-links`); if (!f.t || this.ty.hasHeap(f.t)) return bad(`it changes text or lists in \`${f.owner.name}.${f.name}\``, undefined, 'a worker can hand back numbers, bools and links');
       const r = e.readVia.find(q => q.f === f && q.r !== v); if (r) return bad(`it changes \`${f.owner.name}.${f.name}\` while also reading it from other rows`, r.pos, 'the answer would depend on timing: write to a second field, then copy it over in another loop');
     }
-    for (const [t, s] of e.dels) {
+    for (const [t, s] of l.dels) {
       if ([...s].some(r => r !== v)) return bad(`it deletes rows other than \`${v.name}\``);
       const r = e.readVia.find(q => q.f === t && q.r !== v); if (r) return bad(`it deletes rows of \`${t.name}\` while also asking whether other rows are doomed`, r.pos, 'the answer would depend on timing: ask in one loop, and delete in another');
     }
-    return { ok: true, eff: e };
+    return { ok: true, eff: e, apart };
   }
   loopRules(h, inst) {
     if (h.g.kind === 'back') { const e = this.effOf(h.b, inst); if (e.writes.has(h.g.f.link)) this.err(`this loop walks \`${h.g.f.owner.name}.${h.g.f.name}\` and changes \`${h.g.f.link.owner.name}.${h.g.f.link.name}\` at the same time`, h.pos, `copy the rows first: \`for x in [x for x in ...${h.g.f.name}] { ... }\``); }
     if (h.g.kind !== 'table') return;
-    const r = this.independent(h, inst); h.indep = !!r.ok && (h.par || (!r.eff.dels.size && !r.eff.mem));
+    const r = this.independent(h, inst); h.apart = h.par && !!r.apart; h.indep = !!r.ok && !r.apart && (h.par || (!r.eff.dels.size && !r.eff.mem));
     if (!h.par) return;
     if (!r.ok) this.err(`this loop can't run in parallel: ${r.why}`, r.pos, r.hint);
     // outer variables may only be folded into with += min= style updates
@@ -1905,6 +1905,7 @@ class Checker {
       for (const k in x) if (!LINKS.has(k)) scan(x[k]);
     };
     scan([h.b, h.g.where]); for (const v of red.keys()) if (reads.has(v)) this.err(`workers can't read \`${v.name}\` while they are adding to it`, h.pos);
+    for (const v of r.eff.sets) if (!inner.has(v) && !red.has(v)) this.err(`workers can't share \`${v.name}\``, h.pos, 'keep the answer in a field of the row, and collect it after the loop');
     h.red = [...red.keys()];
   }
 }
@@ -2027,7 +2028,7 @@ class Lower {
     while (this.todo.length) this.todo.shift()();
     if (this.usesCommit) { this.genCommit(); while (this.todo.length) this.todo.shift()(); }
     if (this.leaks) { this.genFini(); while (this.todo.length) this.todo.shift()(); }
-    return { funcs: [...this.funcs.values()], globals: [...this.globals.values()], cols: this.cols, stores: this.stores, texts: [...this.texts.keys()], main: this.main, frame: this.frame, tables: this.tables, js };
+    return { funcs: [...this.funcs.values()], globals: [...this.globals.values()], cols: this.cols, stores: this.stores, splits: !!this.splits, texts: [...this.texts.keys()], main: this.main, frame: this.frame, tables: this.tables, js };
   }
   line(pos) { if (pos === undefined) return 0; const i = fileAt(this.files, pos), f = this.files[i]; return i << 24 | lineCol(f.text, pos - f.base).line; } // the top byte says which file
   global(id, t, init = 0) { if (!this.globals.has(id)) this.globals.set(id, { id, t, init }); return G(t, id); }
@@ -2466,6 +2467,15 @@ class Lower {
   }
 
   // ---- loops
+  // A `par for` that tries things, or builds text and lists. As a native program, each worker is a copy of the whole process: see runtime/split.h. Two things come back out of it, and
+  // `split` names them: some cells of each worker's own rows, and what each row adds to a sum. The sums are added up row by row, so the answer is the same everywhere
+  apart(s, g, n, eff, run, body) {
+    const own = [...eff.last.writes.keys()].flatMap(f => this.tmap.get(f.owner).f.get(f)), sums = s.red.map(v => [v, this.vmap.get(v), this.loc(this.vmap.get(v).l[0].t)]), r = this.loc('r');
+    if (this.trail) for (const c of own) this.callv(this.saveAll(c), []); // these cells may come back from a worker without a word to the undo log
+    const x = this.into(() => { for (const [v, m, part] of sums) { this.set(part, C(part.t, isFloat(v.t) ? 0 : part.t === 'i64' ? 0n : 0)); this.vmap.set(v, { ...m, l: [part] }); } this.vmap.set(g.v, { l: [r], own: false }); this.weakFlag(g.v); run(body); });
+    const y = this.into(() => { for (const [v, m, part] of sums) { this.set(m.l[0], this.num('+', v.t, m.l[0], part, s.pos)); this.vmap.set(v, m); } });
+    this.splits = true; this.emit({ s: 'for', id: r.id, t: 'r', lo: C('r', 0), hi: n, body: [...x.r, { s: 'blk', lb: ++this.lb, body: y.r, turn: true }], split: { own, sums: sums.map(q => q[2]) } });
+  }
   sFor(s) {
     const fr = this.frames.length; this.push();
     const eff = this.ck.effOf([s.b, s.g.where], this.inst);
@@ -2490,6 +2500,7 @@ class Lower {
     }
     if (g.kind === 'table') {
       const T = this.tmap.get(g.table); this.usesTable(T); const n = this.loc('i32'); this.set(n, T.n); const par = s?.par, red = [], pd = new Map(), save = this.parDel;
+      if (s?.apart) return this.apart(s, g, n, eff, run, body);
       if (par) { for (const v of s.red) { const m = this.vmap.get(v); red.push({ id: m.l[0].id, op: '+' }); } for (const t of eff.dels.keys()) { const l = this.loc('i32'); this.set(l, I(0)); red.push({ id: l.id, op: '+' }); pd.set(this.tmap.get(t), l); } this.parDel = pd; }
       const trail = this.trail; if (trail && s && (par || (s.indep && !g.where && this.busy(s.b)))) { for (const f of eff.writes.keys()) for (const c of this.tmap.get(f.owner).f.get(f)) this.callv(this.saveAll(c), []); for (const t of eff.dels.keys()) this.callv(this.saveAll(this.tmap.get(t).dead), []); this.trail = false; }
       const each = r => { this.vmap.set(g.v, { l: [r], own: false }); this.weakFlag(g.v); run(body); }, sums = par ? s.red.filter(v => isFloat(v.t)).map(v => [v, this.vmap.get(v)]) : [];
@@ -3062,7 +3073,7 @@ const stT = S => S.cols.length > 1 ? 'T$' + S.name : WT[S.cols[0].w];
 // `lib` is what emit_lib.js wrote: then there is no `main`, only doors for a program in C.
 function emitC(prog, { runtime = 'rt.c', files = ['main.vg'], lib = null } = {}) {
   const out = [], sigs = new Map(), w = s => out.push(s), again = lib ? circular(prog.funcs) : null, cn = lib ? n => n.replace(/\./g, '$') : n => n;
-  if (lib) w(`#define _GNU_SOURCE\n#define VG_LIB\n${lib.header}`); w(`#include "${runtime}"`);
+  if (lib) w(`#define _GNU_SOURCE\n#define VG_LIB\n${lib.header}`); w(`#include "${runtime}"`); if (prog.splits && !lib) w(`#include "${runtime.replace(/rt\.c$/, 'split.h')}"`);
   w(`#ifdef VG_ASAN
 #define HOIST(T, n)
 #define COL(n) n
@@ -3138,6 +3149,7 @@ static inline i64 vg_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__builtin
         case 'brif': return p(`if (${x(s.c)}) goto B${s.lb};`);
         case 'for': {
           const v = `ix${s.id}`, step = s.step || 1;
+          if (s.split && !lib) return apart(s, v);
           if (s.par && !lib) { const red = new Set([...s.red.map(r => r.id), ...(s.turns || [])]), pr = [...setsIn(s.body, new Set([s.id]))].filter(i => !red.has(i)); p(`#pragma omp parallel for ${s.turns ? 'schedule(static, 1) ordered' : 'schedule(static)'} if (${x(s.hi)} > ${s.turns ? 2 : 8192})${pr.length ? ` private(${pr.map(i => 'l' + i).join(',')})` : ''}${s.red.map(r => ` reduction(+:l${r.id})`).join('')}`); }
           else if (s.indep) p('#pragma GCC ivdep');
           if (s.last) { p(`if (${x(s.lo)} <= ${x(s.hi)}) { i64 ${v} = ${x(s.lo)}; do {`); const i = ind; ind += '  '; p(`l${s.id} = ${v};`); stmts(s.body); ind = i; return p(`} while (${v}++ < ${x(s.hi)}); }`); } // the largest number has no number after it, so this asks first and counts then
@@ -3156,6 +3168,17 @@ static inline i64 vg_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__builtin
         case 'unreachable': return p('__builtin_trap();');
       }
       throw new Error('C: ' + s.s);
+    };
+    // a loop whose workers are copies of the process: runtime/split.h says how
+    const apart = (s, v) => {
+      const sp = `sp${s.id}`, { own, sums } = s.split, part = (l, k) => `*(${CT[l.t]} *)rt_split_part(&${sp}, ${k}, ${v})`, i = ind, inner = ss => { ind += '  '; stmts(ss); ind = ind.slice(2); };
+      p(`{ Split ${sp}; rt_split_begin(&${sp}, ${x(s.hi)}, ${sums.length * 8 + own.reduce((a, c) => a + SZ[c.w], 0)}); while (rt_split_next(&${sp})) {`); ind += '  ';
+      p(`for (i64 ${v} = ${sp}.lo; ${v} < ${sp}.hi; ${v}++) {`); alias.set(s.id, v); ind += '  ';
+      p(`if (${sp}.got) {${sums.map((l, k) => ` l${l.id} = ${part(l, k)};`).join('')} } else {`); inner(s.body.slice(0, -1)); p('}');
+      if (sums.length) { p(`if (${sp}.kid) {${sums.map((l, k) => ` ${part(l, k)} = l${l.id};`).join('')} } else {`); inner(s.body.slice(-1)); p('}'); }
+      alias.delete(s.id); ind = ind.slice(2); p('}');
+      for (const c of own) p(`rt_split_cells(&${sp}, ${sums.length}, (P)${c.store.cols.length > 1 ? `&${c.store.name}->c${c.id}` : c.store.name}, sizeof(${stT(c.store)}), ${SZ[c.w]});`);
+      p(`rt_split_end(&${sp});`); ind = i; p('} }');
     };
     // i32 list loops use the wide index for addressing but the plain local for values
     const lx = x; void lx; stmts(f.body);

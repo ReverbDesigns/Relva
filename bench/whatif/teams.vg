@@ -1,0 +1,31 @@
+// What would each extra job cost, for every team? 4,000 teams, 200,000 jobs, and 60 questions for each team.
+// Every question really books the job, really hands some of the team's other jobs to other teams, reads the answer off, and takes it all back.
+//
+//   OMP_NUM_THREADS=1 vg run bench/whatif/teams.vg     on one core
+//   vg run bench/whatif/teams.vg                       on all of them, with the same answer
+table Team { no: int key, hours: int, cost: int = 0, jobs: back Job.team }
+table Job { team: Team, hours: int, skill: int }
+
+fn load(t: Team) -> int = sum(j.hours for j in t.jobs)
+
+fn quote(t: Team, hours: int) -> int = attempt {
+  new Job(t, hours, 3)
+  for j in [j for j in t.jobs where j.skill == 1] {
+    let to = Team[(t.no * 31 + j.hours) % 4000]!
+    j.team = to
+    t.hours += to.hours - load(to)
+  }
+  reject max(0, load(t) - t.hours) * 75
+}
+
+for i in 0..4000 { new Team(i, 20 + i * 7 % 41) }
+for i in 0..200_000 { new Job(Team[i * 31 % 4000]!, i * 13 % 9, i % 5) }
+
+let start = clock()
+var all = 0
+par for t in Team {
+  for hours in 1..=60 { t.cost += quote(t, hours) }
+  all += t.cost
+}
+let ms = (clock() - start) * 1000.0
+print("240,000 questions in {int(ms)} ms, {int(ms * 1000000.0 / 240000.0)} ns each. All of them together: {all}")

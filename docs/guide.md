@@ -136,6 +136,31 @@ print(ready(paint), ready_if(dig, 3), ready(paint))
 * **The compiler knows what is only tried.** A question can be a `pure fn`, which promises to change nothing. `vg effects` then says `tries    Task.days (and takes it back)`.
 * **The answer can be anything you can keep in a variable.** A row can be the answer only if the block adds no rows to its table. Otherwise it might be one that is about to vanish, and the compiler refuses it.
 
+Many questions at once, one for each row, on all processors:
+
+```rust verdigris
+table Team { name: text, hours: int, extra: int = 0, jobs: back Job.team }
+table Job { team: Team, hours: int }
+fn load(t: Team) -> int = sum(j.hours for j in t.jobs)
+fn quote(t: Team, hours: int) -> int = attempt { new Job(t, hours); reject max(0, load(t) - t.hours) }
+
+for i in 0..1000 { let t = new Team("team {i}", 30 + i % 12); new Job(t, 28) }
+var all = 0
+par for t in Team {
+  t.extra = quote(t, 8)
+  all += t.extra
+}
+print(all, len(Job))
+```
+
+```text prints
+1761 1000
+```
+
+* **Every worker has a world of its own**, so a trial may change anything in it: other rows, links, new rows and deletions. What stays is what a `par for` may always change: numbers, bools and links in its own row, and sums.
+* **The answer is the same on any number of processors**, and if a trial stops the program, it stops at the same row with the same message.
+* **It pays off when the questions take a few milliseconds in all.** A native program measures its first rows, and starts more workers only if that saves time. As WebAssembly, on Windows and in a C library, the rows take turns.
+
 ## The language
 
 | | |
@@ -156,7 +181,7 @@ print(ready(paint), ready_if(dig, 3), ready(paint))
 | `fn f(a: int) -> int { }`, `fn f(a: int) -> int = a + 1` | functions; leave the types out and it works for any type that fits |
 | `fn f(mut a: int)`, called as `f(mut x)` | the function may change your variable, and both sides say so |
 | `pure fn` | promises to change nothing, and the compiler checks it. What it only tries and takes back is fine |
-| `par for x in T { }` | runs on all processors, if the compiler can prove that is safe; the answer is the same on any number of them |
+| `par for x in T { }` | runs on all processors, if the compiler can prove that is safe; the answer is the same on any number of them. It may [ask what if](#what-if) for every row |
 | `attempt { ... reject ... } else { ... }` | all of the block happens, or none of it |
 | `let x = attempt { ... reject value }` | none of the block happens, and `x` is the answer to "what if?" |
 | `"{name} is {x:.2}"` | text with values in it |

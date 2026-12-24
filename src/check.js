@@ -1030,26 +1030,26 @@ export class Checker {
   // Can the rows of this table loop be processed in any order, or all at once?
   independent(h, inst) {
     const e = this.effOf([h.b, h.g.where], inst), v = h.g.v, bad = (why, pos, hint) => ({ why, pos: pos ?? h.pos, hint });
-    if (e.tries) { const c = e.calls.find(c => c.fn.eff.tries); return bad(c ? `it calls \`${c.fn.name}\`, which has an \`attempt\` in it` : 'it has an `attempt` in it', c?.pos, 'one `attempt` at a time can change the data and take it back: use a plain `for`'); }
-    if (e.commits) return bad('it commits'); if (e.news.size) return bad(`it adds rows to \`${[...e.news][0].name}\``, undefined, 'collect what you need, then add the rows after the loop');
-    const dc = e.calls.find(c => c.fn.eff.dels.size); if (dc) return bad(`it calls \`${dc.fn.name}\`, which deletes rows`, dc.pos, 'put the `delete` directly in the loop');
-    if (e.saves || e.loads) return bad(`it ${e.saves ? 'writes' : 'reads'} files`, undefined, 'do that before or after the loop'); if (e.prints) return bad('it prints or draws, and the order would be random'); if (e.rand) return bad('it uses the shared random-number generator');
-    if (e.heap) return bad('it builds text or lists', undefined, 'keep `par` loops to numbers, bools and links');
-    for (const [f, s] of e.writes) {
+    const l = e.last, apart = e.tries || e.heap; // `apart`: each worker gets a copy of the whole world, so it may try things and build text and lists. What counts is what lasts
+    if (e.commits) return bad('it commits'); if (l.news.size) return bad(`it adds rows to \`${[...l.news][0].name}\``, undefined, 'collect what you need, then add the rows after the loop');
+    const dc = e.calls.find(c => !e.quiet.has(c) && c.fn.eff.last.dels.size); if (dc) return bad(`it calls \`${dc.fn.name}\`, which deletes rows`, dc.pos, 'put the `delete` directly in the loop');
+    if (e.saves || e.loads) return bad(`it ${e.saves ? 'writes' : 'reads'} files`, undefined, 'do that before or after the loop'); if (l.prints) return bad('it prints or draws, and the order would be random'); if (e.rand) return bad('it uses the shared random-number generator');
+    if (apart && l.dels.size) return bad(`it deletes rows, and it also ${e.tries ? 'tries things in an `attempt`' : 'builds text or lists'}`, undefined, 'ask in one loop and note the answer in a field, then delete in another loop');
+    for (const [f, s] of l.writes) {
       if ([...s].some(r => r !== v)) return bad(`it changes \`${f.owner.name}.${f.name}\` on rows other than \`${v.name}\``, undefined, `two workers could write the same row: change only \`${v.name}\`, or use a plain \`for\``);
-      if (f.chain) return bad(`it re-links \`${f.owner.name}.${f.name}\`, which has back-links`); if (!f.t || this.ty.hasHeap(f.t)) return bad(`it changes text or lists in \`${f.owner.name}.${f.name}\``);
+      if (f.chain) return bad(`it re-links \`${f.owner.name}.${f.name}\`, which has back-links`); if (!f.t || this.ty.hasHeap(f.t)) return bad(`it changes text or lists in \`${f.owner.name}.${f.name}\``, undefined, 'a worker can hand back numbers, bools and links');
       const r = e.readVia.find(q => q.f === f && q.r !== v); if (r) return bad(`it changes \`${f.owner.name}.${f.name}\` while also reading it from other rows`, r.pos, 'the answer would depend on timing: write to a second field, then copy it over in another loop');
     }
-    for (const [t, s] of e.dels) {
+    for (const [t, s] of l.dels) {
       if ([...s].some(r => r !== v)) return bad(`it deletes rows other than \`${v.name}\``);
       const r = e.readVia.find(q => q.f === t && q.r !== v); if (r) return bad(`it deletes rows of \`${t.name}\` while also asking whether other rows are doomed`, r.pos, 'the answer would depend on timing: ask in one loop, and delete in another');
     }
-    return { ok: true, eff: e };
+    return { ok: true, eff: e, apart };
   }
   loopRules(h, inst) {
     if (h.g.kind === 'back') { const e = this.effOf(h.b, inst); if (e.writes.has(h.g.f.link)) this.err(`this loop walks \`${h.g.f.owner.name}.${h.g.f.name}\` and changes \`${h.g.f.link.owner.name}.${h.g.f.link.name}\` at the same time`, h.pos, `copy the rows first: \`for x in [x for x in ...${h.g.f.name}] { ... }\``); }
     if (h.g.kind !== 'table') return;
-    const r = this.independent(h, inst); h.indep = !!r.ok && (h.par || (!r.eff.dels.size && !r.eff.mem));
+    const r = this.independent(h, inst); h.apart = h.par && !!r.apart; h.indep = !!r.ok && !r.apart && (h.par || (!r.eff.dels.size && !r.eff.mem));
     if (!h.par) return;
     if (!r.ok) this.err(`this loop can't run in parallel: ${r.why}`, r.pos, r.hint);
     // outer variables may only be folded into with += min= style updates
@@ -1065,6 +1065,7 @@ export class Checker {
       for (const k in x) if (!LINKS.has(k)) scan(x[k]);
     };
     scan([h.b, h.g.where]); for (const v of red.keys()) if (reads.has(v)) this.err(`workers can't read \`${v.name}\` while they are adding to it`, h.pos);
+    for (const v of r.eff.sets) if (!inner.has(v) && !red.has(v)) this.err(`workers can't share \`${v.name}\``, h.pos, 'keep the answer in a field of the row, and collect it after the loop');
     h.red = [...red.keys()];
   }
 }

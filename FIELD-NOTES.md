@@ -568,7 +568,7 @@ Now the guess is made anew whenever the index is: a look at up to 64 rows shows 
 
 ### 38. An `attempt` in a `par for` is refused for a reason that isn't true
 
-**Status:** the message is fixed. Trials that run at the same time are open.
+**Status:** fixed. First the message, and then the loop itself: it runs now.
 
 **Tried:** `par for t in Team { total += quote(t) }`, where `quote` is an `attempt` that gives back a whole number.
 
@@ -576,7 +576,11 @@ Now the guess is made anew whenever the index is: a look at up to 64 rows shows 
 
 **Expected:** the true reason. All trials change the same data, so only one can run at a time. The message now says that, and names the function that has the `attempt` in it.
 
-**Open:** asking a thousand questions at once is what a planner would want, and what several processors are for. Each worker would need its own copy of the blocks that its trial changes.
+**What was missing:** asking a thousand questions at once is what a planner would want, and what several processors are for.
+
+**How it works now:** in a native program each worker is a copy of the whole process, so every trial has a world of its own, and the ordinary compiled code runs in it. Only the numbers, bools and links in each worker's own rows and the parts of each sum come back. `runtime/split.h` does it, in about 100 lines. In [`bench/whatif/teams.vg`](bench/whatif/teams.vg), 240,000 questions took 1.0 to 1.4 seconds on one core and 0.36 to 0.38 on four. A loop that is too short for that costs about 5 ns more for each row.
+
+**Still open:** as WebAssembly, on Windows and in a C library, the rows take turns.
 
 ### 39. A few changes in large tables cost about twice as much as undo by hand
 

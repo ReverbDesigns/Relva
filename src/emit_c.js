@@ -12,7 +12,7 @@ const stT = S => S.cols.length > 1 ? 'T$' + S.name : WT[S.cols[0].w];
 // `lib` is what emit_lib.js wrote: then there is no `main`, only doors for a program in C.
 export function emitC(prog, { runtime = 'rt.c', files = ['main.vg'], lib = null } = {}) {
   const out = [], sigs = new Map(), w = s => out.push(s), again = lib ? circular(prog.funcs) : null, cn = lib ? n => n.replace(/\./g, '$') : n => n;
-  if (lib) w(`#define _GNU_SOURCE\n#define VG_LIB\n${lib.header}`); w(`#include "${runtime}"`);
+  if (lib) w(`#define _GNU_SOURCE\n#define VG_LIB\n${lib.header}`); w(`#include "${runtime}"`); if (prog.splits && !lib) w(`#include "${runtime.replace(/rt\.c$/, 'split.h')}"`);
   w(`#ifdef VG_ASAN
 #define HOIST(T, n)
 #define COL(n) n
@@ -88,6 +88,7 @@ static inline i64 vg_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__builtin
         case 'brif': return p(`if (${x(s.c)}) goto B${s.lb};`);
         case 'for': {
           const v = `ix${s.id}`, step = s.step || 1;
+          if (s.split && !lib) return apart(s, v);
           if (s.par && !lib) { const red = new Set([...s.red.map(r => r.id), ...(s.turns || [])]), pr = [...setsIn(s.body, new Set([s.id]))].filter(i => !red.has(i)); p(`#pragma omp parallel for ${s.turns ? 'schedule(static, 1) ordered' : 'schedule(static)'} if (${x(s.hi)} > ${s.turns ? 2 : 8192})${pr.length ? ` private(${pr.map(i => 'l' + i).join(',')})` : ''}${s.red.map(r => ` reduction(+:l${r.id})`).join('')}`); }
           else if (s.indep) p('#pragma GCC ivdep');
           if (s.last) { p(`if (${x(s.lo)} <= ${x(s.hi)}) { i64 ${v} = ${x(s.lo)}; do {`); const i = ind; ind += '  '; p(`l${s.id} = ${v};`); stmts(s.body); ind = i; return p(`} while (${v}++ < ${x(s.hi)}); }`); } // the largest number has no number after it, so this asks first and counts then
@@ -106,6 +107,17 @@ static inline i64 vg_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__builtin
         case 'unreachable': return p('__builtin_trap();');
       }
       throw new Error('C: ' + s.s);
+    };
+    // a loop whose workers are copies of the process: runtime/split.h says how
+    const apart = (s, v) => {
+      const sp = `sp${s.id}`, { own, sums } = s.split, part = (l, k) => `*(${CT[l.t]} *)rt_split_part(&${sp}, ${k}, ${v})`, i = ind, inner = ss => { ind += '  '; stmts(ss); ind = ind.slice(2); };
+      p(`{ Split ${sp}; rt_split_begin(&${sp}, ${x(s.hi)}, ${sums.length * 8 + own.reduce((a, c) => a + SZ[c.w], 0)}); while (rt_split_next(&${sp})) {`); ind += '  ';
+      p(`for (i64 ${v} = ${sp}.lo; ${v} < ${sp}.hi; ${v}++) {`); alias.set(s.id, v); ind += '  ';
+      p(`if (${sp}.got) {${sums.map((l, k) => ` l${l.id} = ${part(l, k)};`).join('')} } else {`); inner(s.body.slice(0, -1)); p('}');
+      if (sums.length) { p(`if (${sp}.kid) {${sums.map((l, k) => ` ${part(l, k)} = l${l.id};`).join('')} } else {`); inner(s.body.slice(-1)); p('}'); }
+      alias.delete(s.id); ind = ind.slice(2); p('}');
+      for (const c of own) p(`rt_split_cells(&${sp}, ${sums.length}, (P)${c.store.cols.length > 1 ? `&${c.store.name}->c${c.id}` : c.store.name}, sizeof(${stT(c.store)}), ${SZ[c.w]});`);
+      p(`rt_split_end(&${sp});`); ind = i; p('} }');
     };
     // i32 list loops use the wide index for addressing but the plain local for values
     const lx = x; void lx; stmts(f.body);

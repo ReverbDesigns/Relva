@@ -35,7 +35,7 @@ export class Lower {
     while (this.todo.length) this.todo.shift()();
     if (this.usesCommit) { this.genCommit(); while (this.todo.length) this.todo.shift()(); }
     if (this.leaks) { this.genFini(); while (this.todo.length) this.todo.shift()(); }
-    return { funcs: [...this.funcs.values()], globals: [...this.globals.values()], cols: this.cols, stores: this.stores, texts: [...this.texts.keys()], main: this.main, frame: this.frame, tables: this.tables, js };
+    return { funcs: [...this.funcs.values()], globals: [...this.globals.values()], cols: this.cols, stores: this.stores, splits: !!this.splits, texts: [...this.texts.keys()], main: this.main, frame: this.frame, tables: this.tables, js };
   }
   line(pos) { if (pos === undefined) return 0; const i = fileAt(this.files, pos), f = this.files[i]; return i << 24 | lineCol(f.text, pos - f.base).line; } // the top byte says which file
   global(id, t, init = 0) { if (!this.globals.has(id)) this.globals.set(id, { id, t, init }); return G(t, id); }
@@ -474,6 +474,15 @@ export class Lower {
   }
 
   // ---- loops
+  // A `par for` that tries things, or builds text and lists. As a native program, each worker is a copy of the whole process: see runtime/split.h. Two things come back out of it, and
+  // `split` names them: some cells of each worker's own rows, and what each row adds to a sum. The sums are added up row by row, so the answer is the same everywhere
+  apart(s, g, n, eff, run, body) {
+    const own = [...eff.last.writes.keys()].flatMap(f => this.tmap.get(f.owner).f.get(f)), sums = s.red.map(v => [v, this.vmap.get(v), this.loc(this.vmap.get(v).l[0].t)]), r = this.loc('r');
+    if (this.trail) for (const c of own) this.callv(this.saveAll(c), []); // these cells may come back from a worker without a word to the undo log
+    const x = this.into(() => { for (const [v, m, part] of sums) { this.set(part, C(part.t, isFloat(v.t) ? 0 : part.t === 'i64' ? 0n : 0)); this.vmap.set(v, { ...m, l: [part] }); } this.vmap.set(g.v, { l: [r], own: false }); this.weakFlag(g.v); run(body); });
+    const y = this.into(() => { for (const [v, m, part] of sums) { this.set(m.l[0], this.num('+', v.t, m.l[0], part, s.pos)); this.vmap.set(v, m); } });
+    this.splits = true; this.emit({ s: 'for', id: r.id, t: 'r', lo: C('r', 0), hi: n, body: [...x.r, { s: 'blk', lb: ++this.lb, body: y.r, turn: true }], split: { own, sums: sums.map(q => q[2]) } });
+  }
   sFor(s) {
     const fr = this.frames.length; this.push();
     const eff = this.ck.effOf([s.b, s.g.where], this.inst);
@@ -498,6 +507,7 @@ export class Lower {
     }
     if (g.kind === 'table') {
       const T = this.tmap.get(g.table); this.usesTable(T); const n = this.loc('i32'); this.set(n, T.n); const par = s?.par, red = [], pd = new Map(), save = this.parDel;
+      if (s?.apart) return this.apart(s, g, n, eff, run, body);
       if (par) { for (const v of s.red) { const m = this.vmap.get(v); red.push({ id: m.l[0].id, op: '+' }); } for (const t of eff.dels.keys()) { const l = this.loc('i32'); this.set(l, I(0)); red.push({ id: l.id, op: '+' }); pd.set(this.tmap.get(t), l); } this.parDel = pd; }
       const trail = this.trail; if (trail && s && (par || (s.indep && !g.where && this.busy(s.b)))) { for (const f of eff.writes.keys()) for (const c of this.tmap.get(f.owner).f.get(f)) this.callv(this.saveAll(c), []); for (const t of eff.dels.keys()) this.callv(this.saveAll(this.tmap.get(t).dead), []); this.trail = false; }
       const each = r => { this.vmap.set(g.v, { l: [r], own: false }); this.weakFlag(g.v); run(body); }, sums = par ? s.red.filter(v => isFloat(v.t)).map(v => [v, this.vmap.get(v)]) : [];

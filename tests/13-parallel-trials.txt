@@ -1,0 +1,111 @@
+=== a what-if question for every row, in parallel
+table Team { name: text, no: int key, hours: int, bid: int = 0, share: float = 0.0, best: Job? = none, jobs: back Job.team }
+table Job { team: Team, hours: int, tag: text = "" }
+fn load(t: Team) -> int = sum(j.hours for j in t.jobs where not doomed(j))
+fn book(t: Team, hours: int) { new Job(t, hours, "n{hours}") }
+fn quote(t: Team, hours: int) -> int = attempt {
+  book(t, hours)
+  for j in t.jobs { if j.hours % 5 == 0 { delete j } }
+  let next = first(u for u in Team where u.hours > t.hours)
+  if let n = next { for j in [j for j in t.jobs] { if j.hours % 3 == 0 { j.team = n } } }
+  print("trying {t.name}")
+  let log = ["{j.tag}/{j.hours}" for j in t.jobs]
+  reject max(0, load(t) - t.hours) * 75 + len(log.join(",")) + (if let n = next { load(n) } else { 0 })
+}
+for i in 0..400 { new Team("t{i}", i, i * 7 % 41) }
+for i in 0..3000 { new Job(Team[i * 31 % 400]!, i * 13 % 17, "j{i}") }
+var total = 0
+var sum = 0.0
+par for t in Team {
+  if t.hours % 11 == 3 { continue }
+  t.bid = quote(t, 8)
+  t.best = first(j for j in t.jobs where j.hours > 9)
+  t.share = attempt { t.hours += 1; reject float(quote(t, 9)) / 7.0 }
+  total += t.bid
+  sum += t.share * 0.1
+}
+var h = 0
+for t in Team { h = (h * 31 + t.bid + (t.best?.hours ?? 77) + int(t.share * 1000.0)) % 1000000007 }
+print(total, sum, h, len(Job), sum(load(t) for t in Team), sum(t.hours for t in Team))
+//> 640168 6328.757142857141 812829611 3000 23994 7970
+=== trials in trials, in a loop, in a trial, and an error in one of them
+table P { x: int, y: int = 0, z: i32 = 0, on: bool = false, f: f32 = 0.0, best: P? = none, at: V = V(0, 0), kids: back K.up }
+table K { up: P, n: int }
+struct V { a: int, b: int }
+for i in 0..50 { new P(i) }
+for i in 0..200 { new K(first(p for p in P where p.x == i * 7 % 50)!, i) }
+fn total(p: P) -> int = sum(k.n for k in p.kids)
+fn deep(p: P, d: int) -> int {
+  if d == 0 { return total(p) }
+  return attempt {
+    new K(p, d * 100); p.x += 1
+    var best = 0
+    for k in p.kids { best = max(best, attempt { delete k; commit_like(p); reject deep(p, d - 1) + k.n }) }
+    reject best + p.x
+  }
+}
+fn commit_like(p: P) { p.on = not p.on; print("x", p.x) }
+fn turn_all() -> int {
+  var a = 0; var b = i32(0); var c = f32(0.0)
+  par for p in P where total(p) % 3 != 1 { p.y = deep(p, 2); p.z = i32(p.y % 1000); p.on = attempt { reject p.y % 2 == 0 }; p.f = f32(p.y) / 3.0; p.at = V(p.y, p.x); p.best = first(k.up for k in p.kids where k.n > 3); a += p.y; b += p.z; c += p.f }
+  return a + int(b) + int(c)
+}
+print(turn_all())
+let was = [p.y for p in P]
+attempt { for p in P { p.x += 3 }; print(turn_all()); assert(any(p.at.b > 50 for p in P)); reject }
+print(was == [p.y for p in P], max(p.at.b for p in P), sum(p.z for p in P))
+let look = attempt { for p in P where p.x % 2 == 0 { p.y = 5 }; let r = turn_all(); attempt { let q = turn_all(); if q > 0 { reject } }; reject r }
+print(look, was == [p.y for p in P])
+attempt { for p in P { p.x += 2 }; turn_all() }
+print(sum(p.y for p in P), sum(int(p.f) for p in P), count(p for p in P where p.on), sum(p.best?.x ?? -1 for p in P))
+print("before the stop")
+var n = 0
+par for p in P { n += attempt { new K(p, 1); if p.x == 40 { let xs = [1]; p.y = xs[p.x] }; if p.x == 44 { fail("later") }; reject p.kids.len } }
+print(n)
+//> 55431
+//> true 48 4899
+//> 55431 true
+//> 38031 12665 0 849
+//> before the stop
+//x index 40 is outside a list of length 1
+=== a par for may build text and lists
+table P { name: text, no: int, n: int = 0, m: int = 0 }
+for i in 0..300 { new P("p{i * i}", i) }
+var letters = 0
+par for p in P where p.no % 7 != 2 { let s = "{p.name}/{p.no}"; let xs = [len(q.name) for q in P where q.no < p.no % 10]; p.n = len(s) + xs.len; p.m = xs.sum(); letters += p.n }
+print(letters, sum(p.n * p.no + p.m for p in P))
+//> 3505 552420
+=== a par for without rows, with one row, and in a function that a trial calls
+table P { n: int, m: int = 0 }
+fn grow(p: P) -> int = attempt { new P(p.n + 1); new P(p.n + 2); reject sum(q.n for q in P) }
+fn all_of() -> int { var s = 0; par for p in P { p.m = grow(p); s += p.m }; return s }
+print(all_of())
+new P(5)
+print(all_of())
+new P(7); new P(1)
+fn ahead(p: P) -> int = attempt { p.n += 100; new P(3); reject all_of() }
+var s = 0
+par for p in P { s += ahead(p) }
+print(s, [p.m for p in P], len(P))
+//> 0
+//> 18
+//> 2124 [18, 0, 0] 3
+=== a loop that changes its own rows for good only where a trial succeeds
+table P { n: int, m: int = 0 }
+for i in 0..200 { new P(i * 37 % 101) }
+par for p in P { attempt { p.m = p.n * 2; p.n += 1; if p.m % 3 == 0 { reject } } else { p.m = -1 } }
+print(sum(p.n for p in P), sum(p.m for p in P), count(p for p in P where p.m < 0))
+//> 10142 13273 67
+=== a worker that fails says nothing, and the first process says it once
+table P { n: int }
+for i in 0..60 { new P(i) }
+fn ahead(p: P) -> int = attempt { p.n += 1; if p.n == 31 { fail("no team left for {p.n}") }; reject p.n }
+var s = 0
+par for p in P { s += ahead(p) }
+//x no team left for 31
+=== a trial that calls itself for ever, in a worker
+table P { n: int }
+for i in 0..20 { new P(i) }
+fn dig(p: P) -> int = attempt { p.n += 1; reject 1 + dig(p) }
+par for p in P { p.n = if p.n == 9 { dig(p) } else { 0 } }
+//x too much recursion
