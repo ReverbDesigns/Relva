@@ -9,6 +9,7 @@ Versions count in hundredths now, because 0.6 sounded closer to finished than it
 * **`for i in 5..1` is refused.** It used to do nothing, without a word. The message shows how to count down. A range that is empty only because of a variable, such as `1..n`, still does nothing.
 * **A key can't lose its link any more.** With `k: Other? key`, deleting two rows of `Other` left two rows with the key `none`, and lookups found only one of them. Such a key is refused now if the program ever deletes rows of that table. `Other key`, without the `?`, is fine: there the row goes along.
 * **A function can end with an `attempt`** whose block always rejects and whose `else` always returns. The compiler used to say that the function can reach its end.
+* **A loop over a very wide range is as fast as any other** in a browser. From `-5e18` to `5e18` are more numbers than an `int` can count, and such a loop in the main program never got its fast code.
 
 ## 0.09
 

@@ -701,3 +701,13 @@ This changes every call from C. A call that chooses the current world would have
 **Happened:** "`f` promises `int` but can reach the end without returning one", although the block always rejects and `else` always returns.
 
 **Now:** the program goes on after an `attempt` only if one of its two blocks reaches its end. A line that can never run after it is an error, as it is after an `if`.
+
+### 48. A very wide loop never got its fast code
+
+**Status:** fixed. The same review found it. The test is in `tests/cost.mjs`.
+
+**Tried:** `for i in -5_000_000_000_000_000_000..5_000_000_000_000_000_000 { ... }` with a `break`, in the main program, as WebAssembly.
+
+**Happened:** the answer was right, but 600 million rounds took 1,500 ms instead of 900. Such a loop runs in pieces that grow, so that the browser can swap in fast code between two of them. The number of rounds left was more than an `int` can hold, looked negative, and so the first piece was the whole loop.
+
+**Now:** that number is compared without a sign.
