@@ -5,7 +5,7 @@
 <title>Relva: a programming language with built-in undo and links that never dangle</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="description" content="Relva is a small programming language for games, simulations and what-if questions. Undo a whole block with one word, delete rows without dangling references, and run as native code or WebAssembly. Try it in your browser.">
-<meta property="og:title" content="Relva, a programming language"><meta property="og:description" content="A program can try a change on its real data, read the answer, and take it all back. The compiler runs in your browser.">
+<meta property="og:title" content="Relva: code that can change its mind"><meta property="og:description" content="A programming language with undo built in. The whole compiler runs in your browser.">
 <meta property="og:type" content="website"><meta property="og:url" content="https://reverbdesigns.github.io/verdigris-lang/"><meta property="og:image" content="https://reverbdesigns.github.io/verdigris-lang/card.jpg"><meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600&family=Inconsolata:wght@400;600&family=Marcellus&display=swap">
 <style>
@@ -31,14 +31,14 @@ button{font:500 16px/1.2 Figtree,system-ui,sans-serif;min-height:44px;padding:10
 .hero canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:pan-y;cursor:pointer}
 .hero::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(#052f2ad9,#052f2a73 30%,#052f2a00 50%,#052f2a00 60%,#052f2acc 84%,#052f2ae6)}
 .hero div{position:absolute;inset:0;z-index:1;pointer-events:none;padding:max(5vw,20px);display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;gap:16px}
-.hero h1{font-size:clamp(46px,9vw,76px)}.hero p{margin-top:10px;font-size:clamp(18px,2.4vw,22px);line-height:1.38;max-width:30ch}
+.hero h1{font-size:clamp(46px,9vw,76px)}.hero p{margin-top:10px;font-size:clamp(17px,2vw,20px);line-height:1.38;max-width:34ch}.hero .say{font-size:clamp(26px,4vw,36px);line-height:1.2;max-width:none;text-wrap:balance}
 .hero footer{display:flex;flex-wrap:wrap;gap:14px 22px;align-items:center;font-size:15px;line-height:1.4}.hero footer span{flex:1 1 230px;max-width:44ch}.hero button{pointer-events:auto}
 nav{background:var(--deep);color:#e4f2ee;display:flex;gap:4px;padding-inline:max(5vw - 12px,6px)}nav a{flex:none;padding:13px 12px;text-decoration:none;font-size:15px}
 </style>
 <header class="hero">
   <canvas id="pond" aria-label="A pond of copper and white koi, drawn by a Relva program"></canvas>
   <div>
-    <section><h1>Relva</h1><p>A programming language that can try a change on its real data, and take it back.</p></section>
+    <section><h1>Relva</h1><p class="say">Code that can change its mind.</p><p>A programming language with undo built in.</p></section>
     <footer><span>This pond is a 101-line Relva program, compiled on your device just now. Touch the water to feed the koi.</span><button id="pondcode" type="button">Open its code</button></footer>
   </div>
 </header>
@@ -3436,7 +3436,7 @@ function check(src, { name = 'main.rv', load = null, js = false } = {}) {
   function open(f, u) {
     const bad = (m, h) => { throw new RelvaError(m, u.pathPos, h); };
     if (/^[\\/]|\\|^\w+:|\0/.test(u.path)) bad('write this path with `/`, starting from the folder this file is in', 'for example `"shapes.rv"` or `"../lib/shapes.rv"`');
-    if (!u.path.endsWith('.rv')) bad('a file you use has to end in `.rv`', `try \`"${u.path.split('/').pop()}.rv"\``);
+    if (!u.path.endsWith('.rv')) bad('a file you use has to end in `.rv`', `try \`"${u.path.split('/').pop().replace(/\.\w+$/, '')}.rv"\``);
     const parts = f.path.split('/').slice(0, -1); for (const p of u.path.split('/')) if (p === '..' && parts.length && parts[parts.length - 1] !== '..') parts.pop(); else if (p && p !== '.') parts.push(p);
     let path = parts.join('/'); if (load?.real) path = load.real(path); const have = files.find(x => x.path === path); if (have) return have;
     if (!load) bad('this program is on its own here, so it can\'t use other files', 'run it on your computer with `relva run`');

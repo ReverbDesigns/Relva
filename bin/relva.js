@@ -26,6 +26,7 @@ if (flag('--js') && cmd !== 'build') { console.error('`--js` goes with `build`: 
 if (flag('--lib') && cmd !== 'build') { console.error('`--lib` goes with `build`: relva build ' + file + ' --lib'); process.exit(2); }
 if (flag('--lib') && flag('--js')) { console.error('one at a time, please: `--js` for JavaScript or `--lib` for C and C++'); process.exit(2); }
 if (!fs.existsSync(file)) { console.error(`there is no file ${file}`); process.exit(2); }
+if (cmd === 'build' && !file.endsWith('.rv')) { console.error(`error: a program has to end in \`.rv\`, so that what is made from it gets another name\n   = try: rename it to \`${path.basename(file).replace(/\.\w+$/, '')}.rv\``); process.exit(2); }
 const src = fs.readFileSync(file, 'utf8'), from = { name: file, load: fileLoader(file) }, bail = es => { for (const e of es) console.error(formatError(src, e, file) + '\n'); process.exit(1); };
 const windows = process.platform === 'win32';
 // Everything native is made in a folder of its own, under short names, and then put in its place. The assembler and the linker for Windows know only the letters of the language that Windows is set to,

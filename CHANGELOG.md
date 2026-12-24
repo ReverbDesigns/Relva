@@ -2,6 +2,11 @@
 
 Versions count in hundredths now, because 0.6 sounded closer to finished than it is. What was called 0.1 to 0.6 is 0.01 to 0.06 here. Older commits and branches keep the old names. npm allows no zero in front of a number, so there 0.06 is written 0.0.6.
 
+## After 0.07
+
+* **The language is called Relva now.** Up to 0.07 it was called Verdigris. The command `vg` is now `relva`, and files ended in `.vg` where they end in `.rv` now. Nothing else about the language is different.
+* **Making a program can't destroy its source.** `relva build game.txt` wrote the finished program over `game.txt`, because it only knew to take away its own ending. It refuses such a name now.
+
 ## 0.07
 
 * **A `par for` can ask what if.** `par for t in Team { t.bid = quote(t, 8) }` was refused, because `quote` changes the data and takes it back. Now every worker of a native program has a world of its own for that. On four cores, 240,000 questions about 4,000 teams took a third of the time, with the same answer. The loop may also build text and lists now.

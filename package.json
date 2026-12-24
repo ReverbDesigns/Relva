@@ -5,7 +5,7 @@
   "bin": {
     "relva": "bin/relva.js"
   },
-  "description": "A programming language that can try a change on its real data, and take it back",
+  "description": "A programming language with undo built in: change the real data, read the answer, and take it all back",
   "keywords": ["programming-language", "compiler", "webassembly", "what-if", "rollback", "undo", "transactions", "speculative-execution", "parallel", "memory-safety", "referential-integrity", "simulation", "game-development"],
   "files": ["bin/", "src/", "runtime/", "docs/guide.md", "CHANGELOG.md"],
   "scripts": {
