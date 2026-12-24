@@ -101,6 +101,26 @@ print(len(Knot), len(Link), lost(5))
 //> 9999 19 1 3997
 //> 4990 4990
 //> 10 10 9
+=== a long chain in the worst order, where every row needs the one after it
+table Root { id: int }
+enum Up { Top(r: Root), Under(n: Step) }
+table Step { id: int key, up: Up }
+table Mark { on: Step }
+let root = new Root(0)
+for i in 0..3000 { new Mark(new Step(i, Top(root))) }
+let other = new Root(1)
+for i in 0..2999 { Step[i]!.up = Under(Step[i + 1]!) }
+fn lost(i: int) -> int = attempt { delete Step[i]!; reject cascade() }
+print(lost(2999), lost(1500), lost(0), count(s for s in Step where doomed(s)), count(m for m in Mark where doomed(m)))
+print(attempt { delete Step[2000]!; let a = cascade(); Step[2500]!.up = Top(other); delete root; reject [a, cascade(), count(m for m in Mark where not doomed(m))] })
+delete Step[1000]!
+print(cascade(), cascade(), lost(2999), count(s for s in Step where doomed(s)), count(m for m in Mark where doomed(m)))
+commit
+print(len(Step), len(Mark), lost(2999))
+//> 5999 3001 1 0 0
+//> [4001, 998, 500]
+//> 2001 0 3997 1001 1001
+//> 1999 1999 3997
 === tries in tries, and a cascade that is kept
 table T { id: int key, of: T2 }
 table T2 { id: int key }
@@ -186,6 +206,11 @@ table Road { a: City, n: int }
 par for c in City { delete c; c.id = cascade() }
 //! this loop can't run in parallel: `cascade()` marks rows that other workers may be working on
 //! call it once, after the loop
+=== a par for can't change the links that a cascade in it follows
+table City { id: int key }
+table Road { id: int, a: City, n: int }
+par for r in Road { r.a = City[r.id % 3]!; r.n = attempt { delete r.a; reject cascade() } }
+//! this loop can't run in parallel: it changes `Road.a` while also reading it from other rows
 === a function that marks rows of others, called in a par for
 table City { id: int, n: int }
 table Road { a: City }

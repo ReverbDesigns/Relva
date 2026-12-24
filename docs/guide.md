@@ -510,7 +510,7 @@ Not caught: rows you no longer need but never delete. They stay, as in a databas
 
 ## What it costs
 
-* **A `commit` looks at every link that could point at a deleted row**, in every table that can hold one. Deleting one row costs almost as much as deleting many, so delete many and commit once, such as once per frame, per request or per batch.
+* **A `commit` looks at every link that could point at a deleted row**, in every table that can hold one. Deleting one row costs almost as much as deleting many, so delete many and commit once, such as once per frame, per request or per batch. `cascade()` follows the same links, so asking it once for each row of a large table takes long.
 * **Rows that go along are found in a few passes over the tables.** When that isn't enough, as with a long chain of rows that need each other, the program lists once who needs whom and follows the list. So the time depends on the number of rows, and hardly on how deep a chain is or in which order it is stored.
 * **An `attempt` costs what it changes.** Just before the first change to a cell, the program saves the 64 bytes around it, and `reject` puts them back. A list that changes is saved whole, except a list in a variable that the block only adds to. A loop that changes a whole table saves the whole column.
 * **Tables stay dense and in order.** Closing the gaps moves the rows after the first deleted one.
