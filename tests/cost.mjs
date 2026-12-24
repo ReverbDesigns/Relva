@@ -106,6 +106,20 @@ let t = clock()
 for i in 0..300_000 { most += look(rows[i % 100], i).len }
 print((clock() - t) * 1000.0)
 assert(most == 685_712 and all(r.n == 0 and r.t == "a" and r.xs == [1, 2, 3] for r in Row))`],
+  ['300,000 changes to back lists, in attempts of their own and then inside one more, without piling up memory', 1500, 4, `
+table T { no: int key, js: back J.t }
+table J { t: T, n: int }
+fn roll(mut s: int, n: int) -> int { s = (s * 1103515245 + 12345) & 0x7fffffff; return (s >> 8) % n }
+for i in 0..100 { new T(i) }
+for i in 0..5000 { new J(T[i % 100]!, i) }
+let all = [j for j in J]
+fn go(all: [J], m: int) { var s = 3; for i in 0..m { let j = all[roll(mut s, 5000)]; let to = T[roll(mut s, 100)]!; attempt { j.t = to; if i % 3 == 0 { reject } } } }
+let t = clock()
+go(all, 300_000)
+let was = [[j.n for j in t.js] for t in T]
+attempt { go(all, 300_000); reject }
+print((clock() - t) * 1000.0)
+assert(was == [[j.n for j in t.js] for t in T] and sum(j.n for t in T for j in t.js) == 12_497_500)`],
   // Node and browsers only swap in fast code when a function is called again, and the main program is called once
   ['a busy loop in the main program, next to the same loop in a function that is called often', 200, 0, `
 table P { x: float, v: float }

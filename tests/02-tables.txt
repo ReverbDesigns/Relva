@@ -632,3 +632,26 @@ table Other { n: int }
 table T { k: Other? key }
 fn drop(o: Other) { delete o }
 //! `k` is a key, but it would lose its link when a row of `Other` goes
+
+=== a list of back-links that changes while something walks it
+table T { n: int, js: back J.t }
+table J { t: T?, n: int }
+let a = new T(1)
+let b = new T(2)
+for i in 0..6 { new J(a, i) }
+fn mv(j: J, to: T) -> int { j.t = to; return j.n }
+print([mv(j, b) for j in a.js])
+print(len(a.js), [j.n for j in b.js])
+print(sum(mv(j, a) for j in b.js where j.n % 2 == 0))
+print([j.n for j in a.js], [j.n for j in b.js])
+fn add(t: T, n: int) -> int { new J(t, n * 10); return n }
+for j in a.js { if j.n < 10 { add(a, j.n) } }
+print([j.n for j in a.js])
+for j in a.js { attempt { new J(a, 7); if j.n != 2 { reject } } }
+print([j.n for j in a.js])
+//> [0, 1, 2, 3, 4, 5]
+//> 0 [0, 1, 2, 3, 4, 5]
+//> 6
+//> [0, 2, 4] [1, 3, 5]
+//> [0, 2, 4, 0, 20, 40, 0, 0]
+//> [0, 2, 4, 0, 20, 40, 0, 0, 7]

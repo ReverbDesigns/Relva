@@ -8,7 +8,7 @@ export { formatError, lineCol, describeEffects, effectText };
 
 // which fields the compiler decided to keep side by side in memory
 export function describeLayout(prog) {
-  const out = new Map(); for (const S of prog.stores) { const cols = S.cols.filter(c => !c.name.includes('$$')).map(c => c.name.split('$').slice(1).join('.')); if (!out.has(S.table.name)) out.set(S.table.name, []); if (cols.length) out.get(S.table.name).push(cols); }
+  const out = new Map(); for (const S of prog.stores) { if (S.table.pool) continue; const cols = S.cols.filter(c => !c.name.includes('$$')).map(c => c.name.split('$').slice(1).join('.')); if (!out.has(S.table.name)) out.set(S.table.name, []); if (cols.length) out.get(S.table.name).push(cols); }
   return [...out].map(([table, groups]) => ({ table, groups }));
 }
 // `load` finds the text of a file that a program uses: it gets the path, seen from the main file, and returns null if there is none
