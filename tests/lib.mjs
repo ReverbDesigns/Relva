@@ -226,6 +226,8 @@ int main(void) { it_world_options o = { quiet, oops, 0, 0 }; int n = 0; while (n
 4095
 0
 0 1`, { ways: ['C'] });
+await test('1,500 worlds of a program with 20 columns', { it: `pub table Row { ${Array.from({ length: 20 }, (_, i) => `a${i}: int`).join(', ')} }\npub fn add(n: int) -> Row = new Row(${Array.from({ length: 20 }, (_, i) => `n + ${i}`).join(', ')})` }, `static it_world *w[1500]; static it_Row *r[1500];
+int main(void) { it_world_options o = { line, oops, 0, 0 }; long s = 0; for (int k = 0; k < 1500; k++) { if (!(w[k] = it_world_start(&o)) || !(r[k] = it_add(w[k], k))) { printf("only %d\\n", k); return 1; } } for (int k = 0; k < 1500; k++) s += it_Row_a0(r[k]) + it_Row_a19(r[k]); printf("%ld\\n", s); for (int k = 0; k < 1500; k++) it_world_end(w[k]); return 0; }`, `${1499 * 1500 + 19 * 1500}`, { ways: ['C'] });
 await test('a program that stops right at the start gives no world and leaves nothing behind', { dud: `pub table Row { n: int }
 pub fn add(n: int) -> Row = new Row(n)
 for i in 0..100 { new Row(i) }

@@ -192,7 +192,11 @@ static P rt_col_grow(P b, i32 w, i32 oldcap, i32 newcap) { P q = rt_get((size_t)
 // A column gets its whole address range up front and is backed with memory as it fills. It never moves and is never copied.
 // Column number k begins a few pages and a line further into its range than the one before. If all of them began at the same place, the fields of one row would compete for the same places
 // in the fast memory of the processor. Those from AMD then took up to eleven times as long for a loop over six columns.
+#ifdef VG_LIB
+#define RT_ROWS ((size_t)1 << 28) // a library may hold thousands of worlds, and all of them share the addresses that a program can have
+#else
 #define RT_ROWS ((size_t)1 << 31)
+#endif
 #define RT_ASIDE(k) ((size_t)((k) & 63) * (5 * 4096 + 64))
 #define RT_RANGE(w) (RT_ROWS * (size_t)(w) + ((size_t)1 << 21))
 static P rt_col_reserve(i32 w, i32 k) {
@@ -201,6 +205,7 @@ static P rt_col_reserve(i32 w, i32 k) {
 }
 static __attribute__((unused)) void rt_col_drop(P b, i32 w, i32 k) { munmap(b - RT_ASIDE(k), RT_RANGE(w)); }
 static COLD P rt_col_grow(P b, i32 w, i32 oldcap, i32 newcap) {
+  if ((u32)newcap > RT_ROWS) rt_trap_(T_MEM, 0, 0, 0);
   size_t p = (size_t)b & ~(size_t)4095, a = oldcap ? ((size_t)b + (size_t)(u32)oldcap * w + 4095) & ~(size_t)4095 : p, z = ((size_t)b + (size_t)(u32)newcap * w + 4095) & ~(size_t)4095;
   if (z > a && mprotect((P)a, z - a, PROT_READ | PROT_WRITE)) rt_trap_(T_MEM, 0, 0, 0);
   if (z - p >= (4u << 20)) madvise((P)p, z - p, MADV_HUGEPAGE);
