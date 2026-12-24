@@ -5,6 +5,7 @@ Versions count in hundredths now, because 0.6 sounded closer to finished than it
 ## After 0.09
 
 * **`where let`.** `for u in Unit where let t = u.target { ... }` takes only the units that have a target, and names it. It works in lists, sums and `delete ... for` as well, together with other conditions, as in `where let t = u.target and t.hp > 0`.
+* **Counting down is as fast as counting up.** `for i in 0..n order by i desc` collected and sorted all the numbers first. Now it just counts, unless its `where` reads something that the loop could change.
 
 ## 0.09
 

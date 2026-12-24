@@ -226,6 +226,7 @@ The preview can't disagree with the deletion, because both use the same code. A 
 | `cascade()`, `doomed()` | mark every row that the next `commit` would take along; list how many rows of each table are marked, and how many links to them would be emptied |
 | `if let`, `let ... else`, `while let`, `??`, `?.`, `!` | dealing with what may be missing |
 | `for x in T where ... order by ... desc` | loops over tables, lists, ranges and back links. `where let y = x.next` takes only those that have one, and names it |
+| `for i in 0..10 order by i desc` | from 9 down to 0; `0..=10` starts at 10, and `where i % 2 == 0` takes every second number |
 | `[x.a for x in T where ...]` | the same, as a list |
 | `sum count min max any all first argmin argmax` | the same, as one answer; `argmin(x.a for x in T)` is the row with the smallest `a` |
 | `first(T)`, `len(T)` | the first row of a table, or `none`, and how many rows it has |

@@ -164,3 +164,73 @@ fn find(i: int) -> int? { if i == 2 { assert(false, "no two") }; return if i % 2
 for i in 0..5 where let x = find(i) { print(x) }
 //> 1
 //x no two
+=== counting down takes no list
+let far = 1_000_000_000_000
+for i in 0..far order by i desc { if i < far - 3 { break }; print(i) }
+for i in 0..=far where i % 7 == 3 order by i desc { if i < far - 14 { break }; print("sevenths", i, i % 7) }
+for i in 0..far order by i { if i == 2 { break }; print(i) }
+//> 999999999999
+//> 999999999998
+//> 999999999997
+//> sevenths 999999999995 3
+//> sevenths 999999999988 3
+//> 0
+//> 1
+=== counting down at both ends of the numbers
+let top = 9_223_372_036_854_775_807; let low = -9_223_372_036_854_775_807 - 1
+for i in top - 2..=top order by i desc { print(i) }
+for i in top - 2..top order by i desc { print(i) }
+for i in low..low + 2 order by i desc { print(i) }
+for i in low..=low order by i desc { print("only", i) }
+var n = 0
+for i in low..=top order by i desc { n += 1; if n == 2 { print("second", i); break } }
+for i in 1..=5 order by i desc { if i == 4 { continue }; print(i); if i == 2 { break } }
+let none_left = 3
+for i in none_left..none_left order by i desc { print("never") }
+for i in 4..none_left order by i desc { print("never") }
+//> 9223372036854775807
+//> 9223372036854775806
+//> 9223372036854775805
+//> 9223372036854775806
+//> 9223372036854775805
+//> -9223372036854775807
+//> -9223372036854775808
+//> only -9223372036854775808
+//> second 9223372036854775806
+//> 5
+//> 3
+//> 2
+=== counting down asks every number before the first round
+var ok = [true; 6]
+for i in 0..6 where ok[i] order by i desc { print(i); if i > 0 { ok[i - 1] = false } }
+var limit = 3
+for i in 0..6 where i < limit order by i desc { print("below", i); limit = 1 }
+for i in 0..4 where 6 / (i + 1) > 1 order by i desc { print("sixth", i) }
+//> 5
+//> 4
+//> 3
+//> 2
+//> 1
+//> 0
+//> below 2
+//> below 1
+//> below 0
+//> sixth 2
+//> sixth 1
+//> sixth 0
+=== a question that stops the program does so before the first round
+let xs = [3, 2, 1]
+for i in 0..4 where xs[i] > 0 order by i desc { print("round", i) }
+//x index 3 is outside a list of length 3
+=== positions while counting down
+var xs = [5, 6, 7, 8]
+for i in 0..len(xs) order by i desc { print(i, xs[i]); if xs[i] % 2 == 0 { xs.remove(i) } }
+for i in 1..xs.len order by i desc { xs[i] += xs[i - 1] }
+print(xs)
+for i in 0..=len(xs) order by i desc { print(xs[i]) }
+//> 3 8
+//> 2 7
+//> 1 6
+//> 0 5
+//> [5, 12]
+//x index 2 is outside a list of length 2

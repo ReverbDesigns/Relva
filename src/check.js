@@ -373,15 +373,24 @@ export class Checker {
       acc.push(src); return this.gens(gs, f, i + 1, acc, stmt);
     });
   }
+  // Would this question about the loop variable `i` get the same answer whenever it is asked, and can it never stop the program?
+  calm(e, i) {
+    if (!e || e.k === 'Int' || e.k === 'Bool') return true; if (e.k === 'Un') return e.op === 'not' && this.calm(e.e, i);
+    if (e.k === 'Name') { const v = this.seek(e.n); return e.n === i || (v ? !v.mut && !v.lost && !this.ty.hasLink(v.t) : this.consts.has(e.n)); }
+    return e.k === 'Bin' && this.calm(e.a, i) && (['and', 'or', '==', '!=', '<', '<=', '>', '>='].includes(e.op) ? this.calm(e.b, i) : ['%', '/'].includes(e.op) && e.b.k === 'Int' && e.b.v > 0n);
+  }
   sFor(s) {
     let g = s.gen;
     if (g.order.length) {
       if (s.par) this.err('a `par for` has no order', g.order[0].e.pos);
       if (g.vars.length > 1) this.err('`order by` works with a single loop variable', g.pos);
-      const named = Array.isArray(g.where) ? [...new Set([g.vars[0], ...g.where.filter(c => c.name).map(c => c.name)])] : null;
-      g = { vars: named ? ['_'] : g.vars, src: { k: 'Comp', body: named ? { k: 'Kept', names: named, pos: g.pos } : { k: 'Name', n: g.vars[0], pos: g.pos }, gens: [g], pos: g.pos }, where: null, order: [], pos: g.pos, named };
+      const [o] = g.order; if (g.order.length === 1 && g.src.k === 'Range' && o.e.k === 'Name' && o.e.n === g.vars[0] && this.calm(g.where, o.e.n)) g = { ...g, order: [], down: o.desc }; // no need to collect and sort the numbers: count
+      else {
+        const named = Array.isArray(g.where) ? [...new Set([g.vars[0], ...g.where.filter(c => c.name).map(c => c.name)])] : null;
+        g = { vars: named ? ['_'] : g.vars, src: { k: 'Comp', body: named ? { k: 'Kept', names: named, pos: g.pos } : { k: 'Name', n: g.vars[0], pos: g.pos }, gens: [g], pos: g.pos }, where: null, order: [], pos: g.pos, named };
+      }
     }
-    const src = this.source(g);
+    const src = this.source(g); src.down = !!g.down;
     return this.loop({ walks: src.walks }, [g.where, s.body], () => this.scoped(() => {
       if (g.vars.length > 1) { src.iv = this.declare(g.vars[0], INT, g.pos); src.v = this.declare(g.vars[1], src.vt, g.pos); } else src.v = this.declare(g.vars[0], src.vt, g.pos);
       src.v.loopVar = true;

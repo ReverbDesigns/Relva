@@ -1225,15 +1225,24 @@ class Checker {
       acc.push(src); return this.gens(gs, f, i + 1, acc, stmt);
     });
   }
+  // Would this question about the loop variable `i` get the same answer whenever it is asked, and can it never stop the program?
+  calm(e, i) {
+    if (!e || e.k === 'Int' || e.k === 'Bool') return true; if (e.k === 'Un') return e.op === 'not' && this.calm(e.e, i);
+    if (e.k === 'Name') { const v = this.seek(e.n); return e.n === i || (v ? !v.mut && !v.lost && !this.ty.hasLink(v.t) : this.consts.has(e.n)); }
+    return e.k === 'Bin' && this.calm(e.a, i) && (['and', 'or', '==', '!=', '<', '<=', '>', '>='].includes(e.op) ? this.calm(e.b, i) : ['%', '/'].includes(e.op) && e.b.k === 'Int' && e.b.v > 0n);
+  }
   sFor(s) {
     let g = s.gen;
     if (g.order.length) {
       if (s.par) this.err('a `par for` has no order', g.order[0].e.pos);
       if (g.vars.length > 1) this.err('`order by` works with a single loop variable', g.pos);
-      const named = Array.isArray(g.where) ? [...new Set([g.vars[0], ...g.where.filter(c => c.name).map(c => c.name)])] : null;
-      g = { vars: named ? ['_'] : g.vars, src: { k: 'Comp', body: named ? { k: 'Kept', names: named, pos: g.pos } : { k: 'Name', n: g.vars[0], pos: g.pos }, gens: [g], pos: g.pos }, where: null, order: [], pos: g.pos, named };
+      const [o] = g.order; if (g.order.length === 1 && g.src.k === 'Range' && o.e.k === 'Name' && o.e.n === g.vars[0] && this.calm(g.where, o.e.n)) g = { ...g, order: [], down: o.desc }; // no need to collect and sort the numbers: count
+      else {
+        const named = Array.isArray(g.where) ? [...new Set([g.vars[0], ...g.where.filter(c => c.name).map(c => c.name)])] : null;
+        g = { vars: named ? ['_'] : g.vars, src: { k: 'Comp', body: named ? { k: 'Kept', names: named, pos: g.pos } : { k: 'Name', n: g.vars[0], pos: g.pos }, gens: [g], pos: g.pos }, where: null, order: [], pos: g.pos, named };
+      }
     }
-    const src = this.source(g);
+    const src = this.source(g); src.down = !!g.down;
     return this.loop({ walks: src.walks }, [g.where, s.body], () => this.scoped(() => {
       if (g.vars.length > 1) { src.iv = this.declare(g.vars[0], INT, g.pos); src.v = this.declare(g.vars[1], src.vt, g.pos); } else src.v = this.declare(g.vars[0], src.vt, g.pos);
       src.v.loopVar = true;
@@ -2535,7 +2544,8 @@ class Lower {
     if (g.kind === 'range') {
       const [a, b] = this.withMuts([g.lo, g.hi], () => this.evs([g.lo, g.hi]).map(v => this.tmp(v.l[0]))), last = g.incl && !(b.k === 'c' && b.v < 2n ** 63n - 1n), hi = g.incl && !last ? J(b.v + 1n) : b; // `last`: the loop runs up to and with `hi`, because the largest number has no number after it
       const lo = a.k === 'l' ? this.tmp({ ...a }) : a, h2 = hi.k === 'l' ? this.tmp({ ...hi }) : hi, pv = this.proven; this.proven = this.provenIn(g, eff);
-      const go = () => { const v = this.loc('i64'), x = this.into(() => { this.vmap.set(g.v, { l: [v], own: false }); run(body); }); this.emit({ s: 'for', id: v.id, t: 'i64', lo, hi: h2, last, body: x.r }); }, hs = s && !this.checked ? this.hoistable(g, [s.b, g.where], eff) : null;
+      const both = g.down && this.tmp(B('add', 'i64', lo, last ? h2 : B('sub', 'i64', h2, J(1)))); // the first number and the last one. Counting down, what the loop counts and what the program sees always add up to this
+      const go = () => { const v = this.loc('i64'), x = this.into(() => { this.vmap.set(g.v, { l: [both ? this.tmp(B('sub', 'i64', both, v)) : v], own: false }); run(body); }); this.emit({ s: 'for', id: v.id, t: 'i64', lo, hi: h2, last, body: x.r }); }, hs = s && !this.checked ? this.hoistable(g, [s.b, g.where], eff) : null;
       if (hs) { // check the whole range once, then run a version of the loop without checks
         let ok = null; for (const [xs, [mn, mx]] of hs) { const n = this.lens?.get(xs) || this.tmp(LEN(this.vmap.get(xs).l[0])), c = B('and', 'i32', cmp('ge', lo, J(-mn)), cmp(last ? 'lt' : 'le', h2, B('sub', 'i64', this.ext(n), J(mx)))); ok = ok ? this.tmp(B('and', 'i32', ok, c)) : this.tmp(c); }
         this.iff(ok, () => { const r = this.ranges; this.ranges = new Map([...(r || []), [g.v, hs]]); go(); this.ranges = r; }, go);
