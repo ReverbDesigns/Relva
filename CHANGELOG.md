@@ -1,5 +1,9 @@
 # What changed
 
+## After 0.6
+
+* **The compiler knows what a function only tries.** A question such as `quote`, which really books a job and takes it back, can be a `pure fn` now. `vg effects` lists what it tries on a line of its own. Before, both spoke as if the job stayed.
+
 ## 0.6
 
 * **C and C++ can call a program.** `vg build game.vg --lib` writes a library and a header for everything marked `pub`. A row in C is a pointer that is never followed: every `commit` keeps it right, or it says that the row is gone, however old it is. A mistake or a stop comes back as a message and never ends the program around it, unless you leave it unheard. [The guide](docs/guide.md#from-c-and-c) shows how. Linux only so far, and the calls may still change.

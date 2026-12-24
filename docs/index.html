@@ -1754,20 +1754,21 @@ class Checker {
   }
 
   // ---- effects: which columns does each function read and write, and through which rows?
+  // `reads`, `writes`, `news` and `dels` hold everything that happens on the way. `last` holds what is still so afterwards: what a trial changes and takes back isn't in there.
   effects() {
     const list = [...this.insts.values()].filter(i => i.body);
-    for (const i of list) { i.eff = { reads: new Set(), writes: new Map(), news: new Set(), dels: new Map(), commits: i.commits, prints: false, rand: false, heap: false, loads: false, saves: false, draws: false, asks: false, tries: false }; i.own = this.collect(i.body, i); if (this.ty.hasHeap(i.ret)) i.own.heap = true; }
+    for (const i of list) { i.eff = { reads: new Set(), writes: new Map(), news: new Set(), dels: new Map(), commits: i.commits, prints: false, rand: false, heap: false, loads: false, saves: false, draws: false, asks: false, tries: false, last: nothing() }; i.own = this.collect(i.body, i); if (this.ty.hasHeap(i.ret)) i.own.heap = true; }
     for (let ch = true; ch;) {
       ch = false;
       for (const i of list) {
         const e = i.eff, before = size(e); apply(e, i.own, i);
-        for (const c of i.own.calls) apply(e, this.through(c, i), i);
+        for (const c of i.own.calls) apply(e, this.through(c, i, i.own.quiet.has(c)), i);
         if (size(e) !== before) ch = true;
       }
     }
-    function size(e) { let n = e.reads.size + e.news.size + e.prints + e.rand + e.heap + e.loads + e.saves + e.draws + e.asks + e.tries; for (const s of e.writes.values()) n += s.size + 1; for (const s of e.dels.values()) n += s.size + 1; return n; }
+    function size(e) { let n = e.reads.size + e.news.size + e.prints + e.rand + e.heap + e.loads + e.saves + e.draws + e.asks + e.tries; for (const s of e.writes.values()) n += s.size + 1; for (const s of e.dels.values()) n += s.size + 1; if (e.last) { n += e.last.news.size + e.last.prints; for (const k of ['writes', 'dels']) for (const s of e.last[k].values()) n += s.size + 1; } return n; }
     function apply(e, x) {
-      x.reads.forEach(f => e.reads.add(f)); x.news.forEach(t => e.news.add(t)); e.prints ||= x.prints; e.rand ||= x.rand; e.heap ||= x.heap; e.loads ||= x.loads; e.saves ||= x.saves; e.draws ||= x.draws; e.asks ||= x.asks; e.tries ||= x.tries;
+      x.reads.forEach(f => e.reads.add(f)); x.news.forEach(t => e.news.add(t)); e.prints ||= x.prints; e.rand ||= x.rand; e.heap ||= x.heap; e.loads ||= x.loads; e.saves ||= x.saves; e.draws ||= x.draws; e.asks ||= x.asks; e.tries ||= x.tries; if (x.last) into(e.last, x.last);
       for (const k of ['writes', 'dels']) for (const [f, s] of x[k]) { if (!e[k].has(f)) e[k].set(f, new Set()); s.forEach(r => e[k].get(f).add(r)); }
     }
     // which tables can ever lose rows?
@@ -1787,17 +1788,17 @@ class Checker {
     for (let ch = true; ch;) { ch = false; for (const t of this.tables) if (!along.has(t) && own(t).some(f => this.dies(f.t, gone))) { along.add(t); gone.add(t); ch = true; } }
     return { along: [...along], empties: this.tables.flatMap(own).filter(f => this.loosens(f.t, gone)) };
   }
-  // effects of one call seen from the caller: parameter rows become the caller's rows
-  through(c, inst) {
+  // effects of one call seen from the caller: parameter rows become the caller's rows. A `quiet` call sits in a trial, so nothing of it lasts
+  through(c, inst, quiet) {
     const e = c.fn.eff, map = s => { const r = new Set(); for (const k of s) r.add(typeof k === 'number' ? this.rowRoot(c.args[k]?.e) : k); return r; }, m = x => new Map([...x].map(([f, s]) => [f, map(s)]));
-    return { reads: e.reads, news: e.news, prints: e.prints, rand: e.rand, heap: e.heap, loads: e.loads, saves: e.saves, draws: e.draws, asks: e.asks, tries: e.tries, writes: m(e.writes), dels: m(e.dels) };
+    return { reads: e.reads, news: e.news, prints: e.prints, rand: e.rand, heap: e.heap, loads: e.loads, saves: e.saves, draws: e.draws, asks: e.asks, tries: e.tries, writes: m(e.writes), dels: m(e.dels), last: quiet ? nothing() : { writes: m(e.last.writes), news: e.last.news, dels: m(e.last.dels), prints: e.last.prints } };
   }
   // a row reached directly through a parameter or loop variable, or '*' for "some other row"
   rowRoot(h) { return h?.h === 'Var' && !h.v.mut ? (h.v.param !== undefined ? h.v.param : h.v) : '*'; }
   collect(body, inst) {
-    const x = { reads: new Set(), writes: new Map(), news: new Set(), dels: new Map(), prints: false, rand: false, heap: false, loads: false, saves: false, draws: false, asks: false, tries: false, calls: [], readVia: [], sets: [], resizes: [] };
-    const wr = (m, f, r) => { if (!m.has(f)) m.set(f, new Set()); m.get(f).add(r); };
-    const wrPlace = h => { const r = this.root(h); if (r.h === 'Col') return wr(x.writes, r.f, this.rowRoot(r.row)); x.sets.push(r.v); let p = h, ix = false; while (p !== r) { ix ||= p.h === 'Idx'; p = p.e; } if (ix) x.mem = true; else x.resizes.push(r.v); };
+    const x = { reads: new Set(), writes: new Map(), news: new Set(), dels: new Map(), prints: false, rand: false, heap: false, loads: false, saves: false, draws: false, asks: false, tries: false, last: nothing(), quiet: new Set(), calls: [], readVia: [], sets: [], resizes: [] }; let trial = 0;
+    const put = (m, f, r) => { if (!m.has(f)) m.set(f, new Set()); m.get(f).add(r); }, wr = (k, f, r) => { put(x[k], f, r); if (!trial) put(x.last[k], f, r); };
+    const wrPlace = h => { const r = this.root(h); if (r.h === 'Col') return wr('writes', r.f, this.rowRoot(r.row)); x.sets.push(r.v); let p = h, ix = false; while (p !== r) { ix ||= p.h === 'Idx'; p = p.e; } if (ix) x.mem = true; else x.resizes.push(r.v); };
     const go = (h, lhs) => {
       if (Array.isArray(h)) { h.forEach(y => go(y)); return; }
       if (!h || typeof h !== 'object') return;
@@ -1806,30 +1807,31 @@ class Checker {
       if (h.h === 'Back' || h.h === 'BackLen' || (h.gen && h.kind === 'back')) { x.reads.add(h.f.link); x.readVia.push({ f: h.f.link, r: '*', pos: h.pos }); }
       if (h.h === 'Doomed') x.readVia.push({ f: h.e.t.table, r: this.rowRoot(h.e), pos: h.pos }); // the mark of a row belongs to its table, not to a field
       if (h.h === 'Find') h.table.keys.forEach(k => x.reads.add(k));
-      if (h.h === 'New') { x.news.add(h.table); }
-      if (h.h === 'Print') x.prints = true;
+      if (h.h === 'New') { x.news.add(h.table); if (!trial) x.last.news.add(h.table); }
+      if (h.h === 'Print') { x.prints = true; if (!trial) x.last.prints = true; }
       if (h.h === 'B' && ['rand', 'rand_int', 'seed', 'seed_now', 'input', 'args'].includes(h.f)) x.rand = true;
       if (h.h === 'B' && h.f === 'read_file') x.loads = true; if (h.h === 'B' && (h.f === 'write_file' || h.f === 'append_file')) x.saves = true;
-      if (h.h === 'B' && /^draw_/.test(h.f)) x.prints = x.draws = true; if (h.h === 'B' && h.f === 'input') x.asks = true;
+      if (h.h === 'B' && /^draw_/.test(h.f)) x.prints = x.draws = x.last.prints = true; if (h.h === 'B' && h.f === 'input') x.asks = true;
       if (['Interp', 'Cat', 'ListCat', 'List', 'Comp', 'Fill'].includes(h.h) || (h.h === 'B' && (h.place || /^text_|^slice$|^join$|^input$|^args$|^read_file$/.test(h.f)))) x.heap = true;
       if ((h.s === 'Let' || h.s === 'LetElse' || h.cond || h.p === 'bind') && h.v && h.v.t && this.ty.hasHeap(h.v.t)) x.heap = true;
       if (h.h && h.t?.key && !['Var', 'Col', 'Fld', 'Idx', 'Text', 'None'].includes(h.h) && !['tableref', 'back', 'never', 'unit', 'none'].includes(h.t.k) && this.ty.hasHeap(h.t)) x.heap = true;
-      if (h.h === 'Call') { x.calls.push(h); if (h.args.some(a => a.mut && this.ty.hasHeap(a.e.t))) x.mem = true; for (const a of h.args) if (a.mut) wrPlace(a.e); }
+      if (h.h === 'Call') { x.calls.push(h); if (trial) x.quiet.add(h); if (h.args.some(a => a.mut && this.ty.hasHeap(a.e.t))) x.mem = true; for (const a of h.args) if (a.mut) wrPlace(a.e); }
       if (h.h === 'B' && h.place) { wrPlace(h.place); }
       if (h.s === 'Assign') { wrPlace(h.place); go(h.e); if (h.op) go(h.place); else { let p = h.place; while (p.h === 'Fld' || p.h === 'Idx') { if (p.h === 'Idx') go(p.i); p = p.e; } if (p.h === 'Col') { go(p.row); } } return; }
       if (h.s === 'Commit') x.commit = true; if (h.s === 'Attempt' || h.h === 'Ahead') x.heap = x.tries = true;
-      if (h.s === 'Delete') wr(x.dels, h.e.t.table, this.rowRoot(h.e));
-      if (h.s === 'Clear') wr(x.dels, h.table, '*');
-      for (const k in h) if (!LINKS.has(k)) go(h[k]);
+      if (h.s === 'Delete') wr('dels', h.e.t.table, this.rowRoot(h.e));
+      if (h.s === 'Clear') wr('dels', h.table, '*');
+      const back = h.h === 'Ahead' ? 'b' : h.s === 'Attempt' && h.a.dead ? 'a' : null; // this part always ends in `reject`
+      for (const k in h) if (!LINKS.has(k)) { if (k === back) trial++; go(h[k]); if (k === back) trial--; }
       if (h.p === 'const') go(h.v);
     };
     go(body); return x;
   }
   effOf(node, inst) {
     // full effects of a piece of a function, calls included
-    const x = this.collect(node, inst), e = { reads: new Set(x.reads), writes: new Map(x.writes), news: new Set(x.news), dels: new Map(x.dels), prints: x.prints, rand: x.rand, heap: x.heap, loads: x.loads, saves: x.saves, draws: x.draws, asks: x.asks, tries: x.tries, commits: !!x.commit, sets: x.sets, resizes: x.resizes, mem: !!x.mem, readVia: [...x.readVia], calls: x.calls };
+    const x = this.collect(node, inst), e = { reads: new Set(x.reads), writes: new Map(x.writes), news: new Set(x.news), dels: new Map(x.dels), prints: x.prints, rand: x.rand, heap: x.heap, loads: x.loads, saves: x.saves, draws: x.draws, asks: x.asks, tries: x.tries, commits: !!x.commit, sets: x.sets, resizes: x.resizes, mem: !!x.mem, readVia: [...x.readVia], calls: x.calls, quiet: x.quiet, last: into(nothing(), x.last) };
     for (const c of x.calls) {
-      const y = this.through(c, inst); y.reads.forEach(f => { e.reads.add(f); }); y.news.forEach(t => e.news.add(t)); e.prints ||= y.prints; e.rand ||= y.rand; e.heap ||= y.heap; e.loads ||= y.loads; e.saves ||= y.saves; e.draws ||= y.draws; e.asks ||= y.asks; e.tries ||= y.tries; e.commits ||= c.fn.commits;
+      const y = this.through(c, inst, x.quiet.has(c)); into(e.last, y.last); y.reads.forEach(f => { e.reads.add(f); }); y.news.forEach(t => e.news.add(t)); e.prints ||= y.prints; e.rand ||= y.rand; e.heap ||= y.heap; e.loads ||= y.loads; e.saves ||= y.saves; e.draws ||= y.draws; e.asks ||= y.asks; e.tries ||= y.tries; e.commits ||= c.fn.commits;
       for (const k of ['writes', 'dels']) for (const [f, s] of y[k]) { e[k].set(f, new Set([...(e[k].get(f) || []), ...s])); }
       for (const r of this.readsVia(c.fn)) e.readVia.push({ f: r.f, r: typeof r.r === 'number' ? this.rowRoot(c.args[r.r]?.e) : r.r, pos: c.pos });
     }
@@ -1844,8 +1846,8 @@ class Checker {
   contracts() {
     for (const i of this.insts.values()) this.guard(() => {
       if (i.decl.pure) {
-        const e = i.eff, w = [...e.writes.keys()][0], d = [...e.dels.keys()][0], n = [...e.news][0];
-        const why = w ? `changes \`${w.owner.name}.${w.name}\`` : d ? `deletes from \`${d.name}\`` : n ? `adds to \`${n.name}\`` : e.saves ? 'writes files' : e.loads ? 'reads files' : e.prints ? 'prints' : e.rand ? 'uses random numbers or input' : e.commits ? 'commits' : null;
+        const e = i.eff, w = [...e.last.writes.keys()][0], d = [...e.last.dels.keys()][0], n = [...e.last.news][0];
+        const why = w ? `changes \`${w.owner.name}.${w.name}\`` : d ? `deletes from \`${d.name}\`` : n ? `adds to \`${n.name}\`` : e.saves ? 'writes files' : e.loads ? 'reads files' : e.last.prints ? 'prints' : e.rand ? 'uses random numbers or input' : e.commits ? 'commits' : null;
         if (why) this.err(`\`${i.name}\` is marked \`pure\`, but it ${why}`, i.decl.pos);
       }
       const visit = h => {
@@ -1907,18 +1909,25 @@ class Checker {
   }
 }
 
-// for every function: what it touches, and what its deletions take along
+// what stays changed after a piece of code: at first nothing, and then what its parts add to it
+const nothing = () => ({ writes: new Map(), news: new Set(), dels: new Map(), prints: false });
+function into(all, x) {
+  x.news.forEach(t => all.news.add(t)); all.prints ||= x.prints;
+  for (const k of ['writes', 'dels']) for (const [f, s] of x[k]) { if (!all[k].has(f)) all[k].set(f, new Set()); s.forEach(r => all[k].get(f).add(r)); } return all;
+}
+// for every function: what it touches, what its deletions take along, and what it only tries
 function describeEffects(ck) {
   const of = t => t.label.slice(t.name.length), nm = f => `${f.owner.name}.${f.name}${of(f.owner)}`, tn = t => t.label, out = [];
   for (const i of ck.insts.values()) {
-    if (!i.eff) continue; const e = i.eff, w = [...e.writes.keys()].map(nm).sort(), r = [...e.reads].filter(f => !e.writes.has(f)).map(nm).sort();
-    const go = ck.takesAlong(e.dels.keys()); out.push({ name: i.decl.top ? 'program' : i.name, sig: i.params.map(p => tstr(p.t)).join(', '), reads: r, writes: w, adds: [...e.news].map(tn).sort(), deletes: [...e.dels.keys()].map(tn).sort(), along: go.along.map(tn).sort(), empties: go.empties.map(nm).sort(), commits: e.commits, loads: e.loads, saves: e.saves, prints: e.prints, random: e.rand, pure: !w.length && !e.news.size && !e.dels.size && !e.commits && !e.prints && !e.rand && !e.loads && !e.saves });
+    if (!i.eff) continue; const e = i.eff, l = e.last, w = [...l.writes.keys()].map(nm).sort(), r = [...e.reads].filter(f => !l.writes.has(f)).map(nm).sort();
+    const go = ck.takesAlong(l.dels.keys()), only = (all, some) => [...all].filter(x => !some.has(x)), tries = [...only(e.writes.keys(), l.writes).map(nm).sort(), ...only(e.news, l.news).map(t => 'new ' + tn(t)).sort(), ...only(e.dels.keys(), l.dels).map(t => 'delete ' + tn(t)).sort()];
+    out.push({ name: i.decl.top ? 'program' : i.name, sig: i.params.map(p => tstr(p.t)).join(', '), reads: r, writes: w, adds: [...l.news].map(tn).sort(), deletes: [...l.dels.keys()].map(tn).sort(), along: go.along.map(tn).sort(), empties: go.empties.map(nm).sort(), tries, commits: e.commits, loads: e.loads, saves: e.saves, prints: l.prints, random: e.rand, pure: !w.length && !l.news.size && !l.dels.size && !e.commits && !l.prints && !e.rand && !e.loads && !e.saves });
   }
   return out;
 }
 function effectText(e) {
   const list = (what, xs) => xs.length ? `\n  ${what.padEnd(9)}${xs.join(', ')}` : '';
-  return `${e.name}(${e.sig})${e.pure ? '  pure' : ''}${list('reads', e.reads)}${list('changes', e.writes)}${list('adds', e.adds)}${list('deletes', e.deletes)}${list('with it', e.along)}${list('empties', e.empties)}${e.commits ? '\n  commits' : ''}${e.loads ? '\n  reads files' : ''}${e.saves ? '\n  writes files' : ''}`;
+  return `${e.name}(${e.sig})${e.pure ? '  pure' : ''}${list('reads', e.reads)}${list('changes', e.writes)}${list('adds', e.adds)}${list('deletes', e.deletes)}${list('with it', e.along)}${list('empties', e.empties)}${list('tries', e.tries)}${e.tries.length ? ' (and takes it back)' : ''}${e.commits ? '\n  commits' : ''}${e.loads ? '\n  reads files' : ''}${e.saves ? '\n  writes files' : ''}`;
 }
 
 return { AGGS, BUILTINS, Checker, LINKS, describeEffects, effectText };
@@ -3583,7 +3592,7 @@ const say = s => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>');
 const complain = (title, es) => { $('err').hidden = false; $('err').innerHTML = `<p><b>${title}</b></p>` + es.slice(0, 4).map(e => `<section><p>${e.line ? `Line ${e.line}: ` : ''}${say(e.msg)}</p>${e.line ? `<pre>${esc(src.value.split('\n')[e.line - 1]?.trim() || '')}</pre>` : ''}${e.hint ? `<p>Try this: ${say(e.hint)}</p>` : ''}</section>`).join(''); mark(es[0]?.line); };
 const facts = c => {
   const join = a => a.map(x => `<mark>${esc(x)}</mark>`).join('');
-  $('facts').innerHTML = `<p>For every function, what it can touch, and what its deletions take along. You never write this down, and a promise such as <code>pure fn</code> is checked against it.</p><dl>` + describeEffects(c.ck).map(e => `<div><dt>${esc(e.name === 'program' ? 'the main program' : `${e.name}(${e.sig})`)}</dt><dd>${e.pure ? 'Touches nothing. The same input always gives the same answer.' : [e.reads.length && `Reads ${join(e.reads)}`, e.writes.length && `Changes ${join(e.writes)}`, e.adds.length && `Adds rows to ${join(e.adds)}`, e.deletes.length && `Deletes from ${join(e.deletes)}`, e.along.length && `Takes along rows of ${join(e.along)}`, e.empties.length && `Empties links in ${join(e.empties)}`, e.commits && 'Commits.', e.loads && 'Reads files.', e.saves && 'Writes files.', e.prints && 'Prints or draws.', e.random && 'Uses random numbers.'].filter(Boolean).join('<br>') || 'Only its own variables.'}</dd></div>`).join('') + `</dl>`
+  $('facts').innerHTML = `<p>For every function, what it can touch, and what its deletions take along. You never write this down, and a promise such as <code>pure fn</code> is checked against it.</p><dl>` + describeEffects(c.ck).map(e => `<div><dt>${esc(e.name === 'program' ? 'the main program' : `${e.name}(${e.sig})`)}</dt><dd>${e.pure && !e.reads.length && !e.tries.length ? 'Touches nothing. The same input always gives the same answer.' : [e.pure && 'Changes nothing.', e.reads.length && `Reads ${join(e.reads)}`, e.tries.length && `Tries ${join(e.tries)} and takes it back`, e.writes.length && `Changes ${join(e.writes)}`, e.adds.length && `Adds rows to ${join(e.adds)}`, e.deletes.length && `Deletes from ${join(e.deletes)}`, e.along.length && `Takes along rows of ${join(e.along)}`, e.empties.length && `Empties links in ${join(e.empties)}`, e.commits && 'Commits.', e.loads && 'Reads files.', e.saves && 'Writes files.', e.prints && 'Prints or draws.', e.random && 'Uses random numbers.'].filter(Boolean).join('<br>') || 'Only its own variables.'}</dd></div>`).join('') + `</dl>`
     + (c.prog.stores.length ? `<p>How it laid the tables out in memory. Fields in one box sit side by side, because the program reads them together.</p><dl>` + describeLayout(c.prog).map(t => `<div><dt>${esc(t.table)}</dt><dd>${join(t.groups.map(g => g.join('  ')))}</dd></div>`).join('') + '</dl>' : '') + `<p>Compiled to ${c.bytes.length.toLocaleString('en-US')} bytes of WebAssembly.</p>`;
 };
 const player = Runner($('cv'), {

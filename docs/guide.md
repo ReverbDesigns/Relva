@@ -133,6 +133,7 @@ print(ready(paint), ready_if(dig, 3), ready(paint))
 
 * **Every way through the block has to end in a `reject` with a value**, and all of them need the same type. The compiler checks both. So such a block needs no `else`, and it may draw.
 * **It can stand wherever a value can**: after `let`, in a condition, in a list, as the last line of a function. Inside another `attempt` as well, so a function can try a move, and then every reply to it.
+* **The compiler knows what is only tried.** A question can be a `pure fn`, which promises to change nothing. `vg effects` then says `tries    Task.days (and takes it back)`.
 * **The answer can be anything you can keep in a variable.** A row can be the answer only if the block adds no rows to its table. Otherwise it might be one that is about to vanish, and the compiler refuses it.
 
 ## The language
@@ -154,7 +155,7 @@ print(ready(paint), ready_if(dig, 3), ready(paint))
 | `first(T)`, `len(T)` | the first row of a table, or `none`, and how many rows it has |
 | `fn f(a: int) -> int { }`, `fn f(a: int) -> int = a + 1` | functions; leave the types out and it works for any type that fits |
 | `fn f(mut a: int)`, called as `f(mut x)` | the function may change your variable, and both sides say so |
-| `pure fn` | promises to touch nothing, and the compiler checks it |
+| `pure fn` | promises to change nothing, and the compiler checks it. What it only tries and takes back is fine |
 | `par for x in T { }` | runs on all processors, if the compiler can prove that is safe; the answer is the same on any number of them |
 | `attempt { ... reject ... } else { ... }` | all of the block happens, or none of it |
 | `let x = attempt { ... reject value }` | none of the block happens, and `x` is the answer to "what if?" |

@@ -182,3 +182,34 @@ let x = attempt { n = 0; print("before"); if n == 0 { fail("stopped") }; reject 
 print(x)
 //> before
 //x stopped
+=== a pure function may try things, and vg effects says what it takes back
+table Team { name: text, hours: int, bid: int = 0, jobs: back Job.team }
+table Job { team: Team, hours: int }
+fn load(t: Team) -> int = sum(j.hours for j in t.jobs)
+fn book(t: Team, hours: int) { new Job(t, hours) }
+pure fn quote(t: Team, hours: int) -> int = attempt { book(t, hours); t.hours -= 1; print("trying"); reject max(0, load(t) - t.hours) * 75 }
+pure fn twice(t: Team) -> int { var n = 0; attempt { book(t, 1); delete t; n = load(t); reject }; return n + quote(t, 8) + quote(t, 9) }
+fn ask(t: Team) { t.bid = quote(t, 3); for j in t.jobs { attempt { delete j; t.bid = 7; reject } } }
+fn maybe(t: Team) { attempt { t.hours = 3; if load(t) > 3 { reject } } }
+let t = new Team("a", 4); book(t, 2); ask(t); maybe(t)
+print(t.bid, t.hours, len(Job), twice(t))
+//> 150 3 1 1275
+//~ quote(Team, int)  pure
+//~   tries    Team.hours, new Job (and takes it back)
+//~ twice(Team)  pure
+//~   tries    Team.hours, new Job, delete Team (and takes it back)
+//~   changes  Team.bid
+//~   changes  Team.hours
+=== pure: a trial that may succeed is a change
+table Team { hours: int }
+pure fn cut(t: Team) { attempt { t.hours -= 1; if t.hours < 0 { reject } } }
+//! `cut` is marked `pure`, but it changes `Team.hours`
+=== pure: what happens when a trial fails is a change
+table Team { hours: int }
+table Log { n: int }
+pure fn cut(t: Team) { attempt { t.hours -= 1; reject } else { new Log(1) } }
+//! `cut` is marked `pure`, but it adds to `Log`
+=== pure: a trial that draws leaves something on the screen
+table Team { hours: int }
+pure fn show(t: Team) -> int = attempt { t.hours -= 1; draw_dot(1.0, 1.0, 0); reject t.hours }
+//! `show` is marked `pure`, but it prints

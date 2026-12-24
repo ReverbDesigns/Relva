@@ -614,6 +614,20 @@ Now the guess is made anew whenever the index is: a look at up to 64 rows shows 
 
 **Way around it:** `var before: [text] = []`, and an `if` that fills it.
 
+## From a comparison with Lyric
+
+An outside comparison named three things that set Verdigris apart: transactions, trying things out, and work on several processors. It asked for them to be efficient, to combine, and to be checked before the program runs.
+
+### 43. `pure` and `vg effects` don't know that a trial leaves nothing behind
+
+**Status:** fixed.
+
+**Tried:** `pure fn quote(t: Team, hours: int) -> int = attempt { book(t, hours); reject ... }`.
+
+**Happened:** "`quote` is marked `pure`, but it adds to `Job`". `vg effects` listed the job as added, too.
+
+**Expected:** nothing is left of it, and the compiler can know that. An `attempt` with an answer always ends in `reject`. One that may succeed still counts as a change.
+
 ## Several worlds in one C library
 
 ### 42. A C library has one world at a time
