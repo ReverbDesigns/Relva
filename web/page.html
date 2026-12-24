@@ -2,15 +2,15 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Verdigris: a programming language with built-in undo and links that never dangle</title>
+<title>Relva: a programming language with built-in undo and links that never dangle</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="description" content="Verdigris is a small programming language for games, simulations and what-if questions. Undo a whole block with one word, delete rows without dangling references, and run as native code or WebAssembly. Try it in your browser.">
-<meta property="og:title" content="Verdigris, a programming language"><meta property="og:description" content="A program can try a change on its real data, read the answer, and take it all back. The compiler runs in your browser.">
+<meta name="description" content="Relva is a small programming language for games, simulations and what-if questions. Undo a whole block with one word, delete rows without dangling references, and run as native code or WebAssembly. Try it in your browser.">
+<meta property="og:title" content="Relva, a programming language"><meta property="og:description" content="A program can try a change on its real data, read the answer, and take it all back. The compiler runs in your browser.">
 <meta property="og:type" content="website"><meta property="og:url" content="https://reverbdesigns.github.io/verdigris-lang/"><meta property="og:image" content="https://reverbdesigns.github.io/verdigris-lang/card.jpg"><meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600&family=Inconsolata:wght@400;600&family=Marcellus&display=swap">
 <style>
 /* Copper and the green layer that protects it: pond green leads, white supports, copper marks what matters. */
-:root{color-scheme:light dark;--bg:light-dark(#fff,#0b211e);--ink:light-dark(#0c2f2b,#e4f2ee);--soft:light-dark(#46655f,#a9c6c0);--line:light-dark(#cfe3dd,#24463f);--cop:light-dark(#b04f26,#f0935f);--deep:light-dark(#0c2f2b,#061714);--field:light-dark(#a9dacd,#144b43);--vg:light-dark(#c4602b,#e07a45);--rs:light-dark(#008a76,#12a28c);--rx:light-dark(#6f63b8,#8580d6);--mono:Inconsolata,ui-monospace,Menlo,Consolas,monospace}
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0b211e);--ink:light-dark(#0c2f2b,#e4f2ee);--soft:light-dark(#46655f,#a9c6c0);--line:light-dark(#cfe3dd,#24463f);--cop:light-dark(#b04f26,#f0935f);--deep:light-dark(#0c2f2b,#061714);--field:light-dark(#a9dacd,#144b43);--relva:light-dark(#c4602b,#e07a45);--rs:light-dark(#008a76,#12a28c);--rx:light-dark(#6f63b8,#8580d6);--mono:Inconsolata,ui-monospace,Menlo,Consolas,monospace}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}html{scroll-padding-top:16px;-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 Figtree,system-ui,sans-serif;overflow-x:clip}
@@ -36,10 +36,10 @@ button{font:500 16px/1.2 Figtree,system-ui,sans-serif;min-height:44px;padding:10
 nav{background:var(--deep);color:#e4f2ee;display:flex;gap:4px;padding-inline:max(5vw - 12px,6px)}nav a{flex:none;padding:13px 12px;text-decoration:none;font-size:15px}
 </style>
 <header class="hero">
-  <canvas id="pond" aria-label="A pond of copper and white koi, drawn by a Verdigris program"></canvas>
+  <canvas id="pond" aria-label="A pond of copper and white koi, drawn by a Relva program"></canvas>
   <div>
-    <section><h1>Verdigris</h1><p>A programming language that can try a change on its real data, and take it back.</p></section>
-    <footer><span>This pond is a <!--LINES-->-line Verdigris program, compiled on your device just now. Touch the water to feed the koi.</span><button id="pondcode" type="button">Open its code</button></footer>
+    <section><h1>Relva</h1><p>A programming language that can try a change on its real data, and take it back.</p></section>
+    <footer><span>This pond is a <!--LINES-->-line Relva program, compiled on your device just now. Touch the water to feed the koi.</span><button id="pondcode" type="button">Open its code</button></footer>
   </div>
 </header>
 <nav class="scroll" aria-label="Sections"><a href="#idea">The idea</a><a href="#try">Try it</a><a href="#speed">Against Rust</a><a href="#tour">On one page</a><a href="#safety">What it catches</a><a href="#limits">Limits</a><a href="https://github.com/ReverbDesigns/verdigris-lang">Source code</a></nav>
@@ -58,7 +58,7 @@ nav{background:var(--deep);color:#e4f2ee;display:flex;gap:4px;padding-inline:max
     <div>
       <h2>Delete anything, and every link to it is repaired</h2>
       <p>Most memory bugs come from a pointer that outlives the thing it points at. C lets you follow it. Rust rules it out by limiting who may hold a reference, and that is why graphs, parent links and game worlds are hard work in Rust.</p>
-      <p>Verdigris has no memory addresses. Lasting data lives in tables, and a link names a row. The compiler knows every table, so it knows every link in the program, and a single <code>commit</code> repairs them all together.</p>
+      <p>Relva has no memory addresses. Lasting data lives in tables, and a link names a row. The compiler knows every table, so it knows every link in the program, and a single <code>commit</code> repairs them all together.</p>
       <p>There is one rule. A dead link empties the smallest optional or list entry that holds it. If there is none, the row goes too.</p>
     </div>
     <div>
@@ -89,7 +89,7 @@ nav{background:var(--deep);color:#e4f2ee;display:flex;gap:4px;padding-inline:max
   <p>The whole compiler runs inside this page. Change anything and press Run.</p>
   <div class="chips scroll" id="chips" role="group" aria-label="Examples"></div>
   <div class="bench">
-    <div class="ed" id="ed"><div><i id="bad" hidden></i><textarea id="src" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-label="Verdigris code"></textarea><pre id="hl" aria-hidden="true"></pre></div></div>
+    <div class="ed" id="ed"><div><i id="bad" hidden></i><textarea id="src" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-label="Relva code"></textarea><pre id="hl" aria-hidden="true"></pre></div></div>
     <div>
       <div class="tools"><button id="run" type="button">Run</button><button id="reset" class="quiet" type="button">Start over</button><button id="copy" class="quiet" type="button">Copy</button><span id="note" role="status"></span></div>
       <div class="shown"><div id="err" hidden></div><canvas id="cv" hidden aria-label="Drawing made by the program"></canvas><pre id="out" tabindex="0" aria-label="What the program printed" hidden></pre></div>
@@ -107,8 +107,8 @@ nav{background:var(--deep);color:#e4f2ee;display:flex;gap:4px;padding-inline:max
 </style>
 <section class="band" id="speed">
   <h2>Against Rust: three wins, two draws, two losses</h2>
-  <p>That is against Rust written the usual safe way. Against Rust tuned by hand, partly with <code>unsafe</code>, Verdigris keeps up on moving particles and in a game world, falls behind a little on linked data, and loses the word count badly.</p>
-  <div class="key"><span style="--c:var(--vg)">Verdigris</span><span style="--c:var(--rs)">Rust, the usual safe way</span><span style="--c:var(--rx)">Rust, tuned by hand</span></div>
+  <p>That is against Rust written the usual safe way. Against Rust tuned by hand, partly with <code>unsafe</code>, Relva keeps up on moving particles and in a game world, falls behind a little on linked data, and loses the word count badly.</p>
+  <div class="key"><span style="--c:var(--relva)">Relva</span><span style="--c:var(--rs)">Rust, the usual safe way</span><span style="--c:var(--rx)">Rust, tuned by hand</span></div>
   <div class="bars" id="bars"><!--BARS--></div>
   <div class="big"><!--BIG--></div>
   <p class="fine">Milliseconds, shorter is faster, and each test has its own scale. Best of 41 runs taken in turns on a shared two-core Intel Xeon server, so small differences mean little: rustc 1.97 and gcc 13, both with full optimisation for that processor, standard library only. Where there is no third bar, no hand-tuned version was written. The Rust programs were written for this project too, not by outside experts, so read this as a first result and not a verdict.</p>
@@ -149,7 +149,7 @@ nav{background:var(--deep);color:#e4f2ee;display:flex;gap:4px;padding-inline:max
       <h2>What it is not yet</h2>
       <ul>
         <li>It is a prototype, version 0.07. Nothing in it has been proven mathematically, while Rust’s rules have been studied for years.</li>
-        <li>There are no packages or libraries yet, and no network of its own. A web page or Node can call a Verdigris program, and bring what it lacks. On a computer a program can span several files and read and write real ones. Here it runs one file at a time, and files it writes vanish when it ends.</li>
+        <li>There are no packages or libraries yet, and no network of its own. A web page or Node can call a Relva program, and bring what it lacks. On a computer a program can span several files and read and write real ones. Here it runs one file at a time, and files it writes vanish when it ends.</li>
         <li>Functions cannot be stored in variables or passed around.</li>
         <li>A <code>commit</code> looks at every link that could point at a deleted row. Deleting many rows at once is cheap. Deleting one row at a time from a very large table is not.</li>
         <li>A table holds at most two billion rows.</li>
@@ -159,8 +159,8 @@ nav{background:var(--deep);color:#e4f2ee;display:flex;gap:4px;padding-inline:max
     <div>
       <h2>Where the ideas come from</h2>
       <p>Most of the parts aren’t new. Databases have cleaned up after a delete for decades. In Loglan ’82, <code>kill</code> empties every reference to an object, and in NetLogo a dead agent becomes <code>nobody</code> in every variable. Verse, from Epic Games, takes back what a failed expression changed. SETL picked data structures from the way a program used them, in 1979. The Flecs game library cleans up links on delete, Hylo builds on plain values, Vale checks old references as a program runs, and Dex keeps parallel loops safe through its types.</p>
-      <p>The closest relative is <a href="https://github.com/waywardgeek/lyric">Lyric</a> by Bill Cox, one of the people behind Google’s Rune. It is older than Verdigris. It declares which objects own which, keeps both ends of a link right, and refuses a variable whose object may be gone. Lyric is the more general language. Verdigris repairs that variable instead, and is more about changing such data: undo, questions that take everything back, and parallel loops that are proven safe. We haven’t found another language that puts all of this together.</p>
-      <p>The name is the green layer that forms on copper and protects it. Rust, by contrast, eats the iron.</p>
+      <p>The closest relative is <a href="https://github.com/waywardgeek/lyric">Lyric</a> by Bill Cox, one of the people behind Google’s Rune. It is older than Relva. It declares which objects own which, keeps both ends of a link right, and refuses a variable whose object may be gone. Lyric is the more general language. Relva repairs that variable instead, and is more about changing such data: undo, questions that take everything back, and parallel loops that are proven safe. We haven’t found another language that puts all of this together.</p>
+      <p>Up to version 0.07 the language was called Verdigris.</p>
       <p>Created by <a href="https://github.com/ReverbDesigns">Reverb Designs</a>, with assistance from Claude Opus (Anthropic) and Astra (OpenAI). Free to use under the MIT license.</p>
     </div>
   </div>
@@ -173,7 +173,7 @@ nav{background:var(--deep);color:#e4f2ee;display:flex;gap:4px;padding-inline:max
 <script>
 {
 const EXAMPLES = /*EXAMPLES*/[];
-const { compile, describeEffects, describeLayout, lineCol } = Verdigris, $ = id => document.getElementById(id);
+const { compile, describeEffects, describeLayout, lineCol } = Relva, $ = id => document.getElementById(id);
 const RUNTIME = Uint8Array.from(atob($('runtime').textContent.trim()), c => c.charCodeAt(0));
 const WORKER = URL.createObjectURL(new Blob([$('worker').textContent], { type: 'text/javascript' }));
 const calm = matchMedia('(prefers-reduced-motion:reduce)').matches, draws = src => /\bdraw_\w|\bfn\s+frame\b/.test(src);
@@ -222,7 +222,7 @@ const at = (n, x, y, body) => `<g role="button" tabindex="0" data-do="${n}" aria
 $('net').innerHTML = Object.entries(PERSON).map(([p, [c, x, y]]) => `<line class="tie" data-tie="${p}" x1="${x}" y1="${y}" x2="${CITY[c][0]}" y2="${CITY[c][1]}"/>`).join('')
   + ROAD.map(([a, b, km]) => { const [x1, y1] = CITY[a], [x2, y2] = CITY[b], x = (x1 + x2) / 2, y = (y1 + y2) / 2; return at(`Road ${km}`, x, y, `<line x1="${x1 - x}" y1="${y1 - y}" x2="${x2 - x}" y2="${y2 - y}" stroke="transparent" stroke-width="26"/><line x1="${x1 - x}" y1="${y1 - y}" x2="${x2 - x}" y2="${y2 - y}" stroke="var(--ink)" stroke-width="5" stroke-linecap="round"/><rect x="-28" y="-13" width="56" height="26" rx="13" fill="var(--bg)"/><text class="km" y="4.5">${km} km</text>`); }).join('')
   + Object.entries(CITY).map(([c, [x, y]]) => at(`City ${c}`, x, y, `<rect x="${-c.length * 4.6 - 15}" y="-19" width="${c.length * 9.2 + 30}" height="38" rx="19" fill="var(--ink)"/><text y="5" style="fill:var(--bg)">${c}</text>`)).join('')
-  + Object.entries(PERSON).map(([p, [, x, y]]) => at(`Person ${p}`, x, y, `<circle r="21" fill="var(--vg)"/><text y="5" style="fill:#1d0d04">${p}</text>`)).join('');
+  + Object.entries(PERSON).map(([p, [, x, y]]) => at(`Person ${p}`, x, y, `<circle r="21" fill="var(--relva)"/><text y="5" style="fill:#1d0d04">${p}</text>`)).join('');
 const undone = ([kind, n]) => kind === 'Road' ? `delete r for r in Road where r.km == ${n}` : `delete ${kind}["${n}"]!`;
 const story = () => `table City { name: text key }
 table Road { from: City, to: City, km: int }
@@ -251,7 +251,7 @@ $('undo').addEventListener('click', () => { done = []; before = ''; $('ran').tex
 tell();
 
 // The playground.
-const KEEP = 'verdigris-1', src = $('src'); let S = { cur: 'whatif', code: {} }, printed = '', waiting = 0;
+const KEEP = 'relva-1', src = $('src'); let S = { cur: 'whatif', code: {} }, printed = '', waiting = 0;
 const example = () => EXAMPLES.find(e => e.id === S.cur) || EXAMPLES[0], save = () => { try { localStorage.setItem(KEEP, JSON.stringify(S)); } catch {} };
 const paint = () => { $('hl').innerHTML = highlight(src.value) + '\n'; };
 const mark = line => { $('bad').hidden = !line; if (line) $('bad').style.top = `${16 + (line - 1) * 23}px`; };
@@ -273,7 +273,7 @@ const show = () => { $('out').hidden = !printed; $('out').textContent = printed;
 const idle = () => { $('run').textContent = 'Run'; };
 const go = () => {
   player.stop(); clearTimeout(waiting); printed = ''; $('err').hidden = true; mark(0); show(); const text = src.value, t = performance.now(); let c;
-  try { c = compile(text); } catch (e) { $('cv').hidden = true; $('more').hidden = true; idle(); $('note').textContent = ''; return complain('The compiler itself broke. That is a bug in Verdigris, not in your program.', [{ msg: e.message }]); }
+  try { c = compile(text); } catch (e) { $('cv').hidden = true; $('more').hidden = true; idle(); $('note').textContent = ''; return complain('The compiler itself broke. That is a bug in Relva, not in your program.', [{ msg: e.message }]); }
   speed = `Compiled in ${time(performance.now() - t)}`; $('more').hidden = !c.ok;
   if (!c.ok) { $('cv').hidden = true; idle(); $('note').textContent = ''; return complain('The compiler refused this', c.errors.map(e => ({ msg: e.message, hint: e.hint, line: where(e.pos) }))); }
   facts(c); const picture = draws(text); $('cv').hidden = !picture; $('run').textContent = 'Stop'; $('note').textContent = 'Running.'; player.start(c, picture);
@@ -292,7 +292,7 @@ src.addEventListener('keydown', e => {
   else if (e.key === 'Escape') src.blur();
 });
 $('cards').addEventListener('click', e => { const b = e.target.closest('[data-n]'); if (b) { const p = b.closest('article').querySelector('pre'); pick('guide', p.textContent); $('try').scrollIntoView({ behavior: calm ? 'auto' : 'smooth' }); } });
-const begin = kept => { try { S = { ...S, ...JSON.parse(localStorage.getItem(KEEP) || '{}') }; } catch {} if (kept?.cur) S = kept; if (!EXAMPLES.some(e => e.id === S.cur)) S.cur = 'whatif'; pick(S.cur); };
+const begin = kept => { try { S = { ...S, ...JSON.parse(localStorage.getItem(KEEP) || localStorage.getItem('verdigris-1') || '{}') }; } catch {} if (kept?.cur) S = kept; if (!EXAMPLES.some(e => e.id === S.cur)) S.cur = 'whatif'; pick(S.cur); };
 begin();
 }
 </script>

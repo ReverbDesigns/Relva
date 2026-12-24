@@ -1,4 +1,4 @@
-// Verdigris: the C side of `vg build file.vg --lib`. Writes the header that C and C++ see, and the doors behind it: one for every function
+// Relva: the C side of `relva build file.rv --lib`. Writes the header that C and C++ see, and the doors behind it: one for every function
 // that may be called and one for every field that can be read. runtime/lib.c is the half that is the same for every program.
 // What can cross is decided once, for JavaScript and C alike, in check.js and lower.js (`border`).
 const C = { int: 'int64_t', i32: 'int32_t', byte: 'uint8_t', float: 'double', f32: 'float', bool: 'bool', text: 'const char *' }, MT = { int: 'i64', i32: 'i32', byte: 'i32', float: 'f64', f32: 'f32', bool: 'i32', text: 'P', row: 'u32', list: 'P' };
@@ -9,13 +9,13 @@ decltype default delete do double dynamic_cast else enum errno explicit export e
 reinterpret_cast requires restrict return short signed sizeof static static_assert static_cast stderr stdin stdout struct switch template this thread_local throw true try typedef typeid typename typeof typeof_unqual union unix unsigned using virtual void volatile wchar_t while xor xor_eq
 EOF NULL NAN INFINITY`.split(/\s+/));
 const field = n => TAKEN.has(n) || /^_[A-Z_]/.test(n) ? n + '_' : n, q = s => JSON.stringify(s), a_ = s => `${/^[aeiou]/i.test(s) ? 'an' : 'a'} ${s}`, cname = f => f.replace(/\./g, '$');
-export const libName = s => { const n = s.replace(/[^A-Za-z0-9_]/g, '_'); return /^[A-Za-z]/.test(n) ? n : 'vg_' + n; };
+export const libName = s => { const n = s.replace(/[^A-Za-z0-9_]/g, '_'); return /^[A-Za-z]/.test(n) ? n : 'relva_' + n; };
 
 // for `compile`: `compile(src, { lib: asLib('game') })`
 export const asLib = name => (js, file) => emitLib(js, { name, file });
 // `js` is what lower.js says about the border, `name` what every name begins with. Gives { header, tables, doors }, or why it can't be done
 export function emitLib({ types, rows, doors }, { name, file }) {
-  if (/^(rt|lib|vg|js|b|list|st|va|T|R|pthread|f\d+)$/.test(name)) return { error: `a library can't be called \`${name}\`, because names that begin with \`${name}_\` are in use inside of it`, hint: 'choose another name with `-o`, for example `-o libgame.a`' };
+  if (/^(rt|lib|relva|js|b|list|st|va|T|R|pthread|f\d+)$/.test(name)) return { error: `a library can't be called \`${name}\`, because names that begin with \`${name}_\` are in use inside of it`, hint: 'choose another name with `-o`, for example `-o libgame.a`' };
   const used = new Map(), P = name + '_', clash = [], claim = (n, what) => { if (used.has(n)) clash.push([n, what, used.get(n)]); used.set(n, what); return n; };
   for (const w of ['world_start', 'world_end', 'world_running', 'world_tidy', 'world_options']) used.set(P + w, 'a name that every library has');
   for (const d of doors) claim(P + d.name, `the function \`${d.name}\``);
@@ -29,7 +29,7 @@ export function emitLib({ types, rows, doors }, { name, file }) {
   types.forEach((t, i) => { if (t[0] === 'struct' || t[0] === 'enum') names.set(i, free(t[1])); }); types.forEach((t, i) => { if (t[0] === 'enum') { t[2].forEach(([v], k) => names.set(`${i}.${k}`, free(`${t[1]}_${v}`))); if (!plain(t)) names.set(`${i}.kind`, free(`${t[1]}_kind`)); } });
   types.forEach((t, i) => { if (t[0] === 'list' || t[0] === 'opt' && pointer(i) === null) names.set(i, free(tag(i))); });
   const type = i => { const t = types[i]; return t[0] === 'row' ? `${P}${rows[t[1]].name} *` : pointer(i) !== null ? type(pointer(i)) : C[t[0]] ?? names.get(i); }, decl = (i, n) => type(i) + (type(i).endsWith('*') ? '' : ' ') + n;
-  const vg = i => { const t = types[i]; return t[0] === 'row' ? rows[t[1]].name : t[0] === 'opt' ? vg(t[1]) + '?' : t[0] === 'list' ? `[${vg(t[1])}]` : t[1] && typeof t[1] === 'string' ? t[1] : t[0]; };
+  const relva = i => { const t = types[i]; return t[0] === 'row' ? rows[t[1]].name : t[0] === 'opt' ? relva(t[1]) + '?' : t[0] === 'list' ? `[${relva(t[1])}]` : t[1] && typeof t[1] === 'string' ? t[1] : t[0]; };
   const width = i => { const t = types[i]; return t[0] === 'opt' ? t[2].length : t[0] === 'struct' ? t[2].reduce((a, f) => a + f[3], 0) : t[0] === 'enum' ? t[3].length : 1; };
   const machine = i => { // the machine type of every scalar in the value
     const t = types[i]; if (t[0] === 'opt') return types[t[1]][0] === 'row' ? ['u32'] : ['i32', ...machine(t[1])]; if (t[0] === 'struct') return t[2].flatMap(f => machine(f[1])); if (t[0] !== 'enum') return [MT[t[0]]];
@@ -110,7 +110,7 @@ static P to${i}(${n} v) { if (!v.count) return 0; P p = rt_list_new(${stride}, (
   for (const d of doors) {
     const none = d.ret === null ? 'return;' : `return ${nothing(d.ret)};`, ok = d.params.map(([n, u], k) => { const c = fits(u, 'a' + k); return c && `(${c} || lib_at(${q(`\`${field(n)}\``)}))`; }).filter(Boolean), T = d.ret === null ? 'void ' : type(d.ret).replace(/([^*])$/, '$1 ');
     const call = `${cname(d.door)}(${d.params.flatMap(([, u], k) => give(u, 'a' + k)).join(', ')})`, moved = d.commits ? ' lib_moved();' : '';
-    heads.push(`// ${d.name}(${d.params.map(([n, u]) => `${n}: ${vg(u)}`).join(', ')})${d.ret === null ? '' : ` -> ${vg(d.ret)}`}\n${T}${P}${d.name}(${params(d, field)});`);
+    heads.push(`// ${d.name}(${d.params.map(([n, u]) => `${n}: ${relva(u)}`).join(', ')})${d.ret === null ? '' : ` -> ${relva(d.ret)}`}\n${T}${P}${d.name}(${params(d, field)});`);
     const body = d.ret === null ? `${call};${moved} lib_left(${q(d.name)});` : `${answer(d.ret, call, d.done, tuple(d.ret)).replace(/; /, `;${moved} `)} return lib_left(${q(d.name)}) ? r : ${nothing(d.ret)};`;
     bodies.push(`LIB_OUT ${T}${P}${d.name}(${params(d, (_, k) => 'a' + k)}) { if (!lib_enter(${q(d.name)})) ${none} ${ends}${none} }${ok.length ? ` if (!(${ok.join(' && ')})) { lib_refused(${q(d.name)}); ${none} }` : ''} ${body} }`);
   }
@@ -122,7 +122,7 @@ static P to${i}(${n} v) { if (!v.count) return 0; P p = rt_list_new(${stride}, (
     }
     return `// a row of the table ${t.name}\n${r.join('\n')}`;
   });
-  const guard = `VERDIGRIS_${name.toUpperCase()}_H`, header = `// Made by Verdigris from ${file}. Don't change this file: change ${file} and build it again.
+  const guard = `RELVA_${name.toUpperCase()}_H`, header = `// Made by Relva from ${file}. Don't change this file: change ${file} and build it again.
 //
 // Rows are pointers that you can pass on, compare and keep for as long as you like. There is nothing to free: a row that was deleted is recognized.
 // Texts and lists that a call gives you stay until ${P}world_tidy or ${P}world_end. A game tidies up once per frame.

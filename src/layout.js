@@ -1,4 +1,4 @@
-// Verdigris: automatic data layout.
+// Relva: automatic data layout.
 // No program can observe where a field lives, so the compiler is free to decide. Fields that are reached together through
 // links (random access) are stored side by side, so one cache miss brings them all. Fields that loops scan on their own
 // stay in separate columns, so scans touch nothing they don't need and can use vector instructions.

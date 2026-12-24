@@ -1,4 +1,4 @@
-// Verdigris: runs a compiled program next to the shared runtime, in a browser or in Node.
+// Relva: runs a compiled program next to the shared runtime, in a browser or in Node.
 export class Stop extends Error {}
 // Without a real disk, files last as long as the program does.
 export function memoryFiles() { const m = new Map(); return { read: p => m.get(p) ?? null, write: (p, b, append) => { const o = append && m.get(p); if (o) { const r = new Uint8Array(o.length + b.length); r.set(o); r.set(b, o.length); b = r; } m.set(p, b); return true; } }; }

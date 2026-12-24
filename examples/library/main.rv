@@ -1,8 +1,8 @@
-// vg run examples/library/main.vg -- lend "Dune" Ada
-// vg run examples/library/main.vg -- leave Ada
-// vg run examples/library/main.vg
-use Book, lend, leave from "books.vg"
-use load, save from "store.vg"
+// relva run examples/library/main.rv -- lend "Dune" Ada
+// relva run examples/library/main.rv -- leave Ada
+// relva run examples/library/main.rv
+use Book, lend, leave from "books.rv"
+use load, save from "store.rv"
 
 let file = "books.txt"
 load(file)

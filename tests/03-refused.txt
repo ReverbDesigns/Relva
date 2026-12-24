@@ -177,7 +177,7 @@ for b in a.bs { b.a = none }
 === no references
 fn f(x: int) { }
 f(&3)
-//! there are no references in Verdigris
+//! there are no references in Relva
 === no uninitialized variables
 let x: int
 //! needs a starting value
@@ -360,7 +360,7 @@ print(argmin(s for s in Scrap by s.size))
 let a = true; let b = false
 if a && b { print(1) }
 //! line 2:6
-//! there is no `&&` in Verdigris
+//! there is no `&&` in Relva
 //! use `and`
 === habits: ||
 let a = true; let b = false
@@ -369,7 +369,7 @@ if a || b { print(1) }
 === habits: elif
 let x = 1
 if x > 2 { print(1) } elif x > 1 { print(2) }
-//! there is no `elif` in Verdigris
+//! there is no `elif` in Relva
 //! use `else if`
 === habits: elif on a line of its own
 let x = 1
@@ -381,18 +381,18 @@ elif x > 1 { print(2) }
 var n = 1
 n++
 print(n)
-//! there is no `++` in Verdigris
+//! there is no `++` in Relva
 //! write `n += 1`
 === habits: --
 var n = 1
 n--
 print(n)
-//! there is no `--` in Verdigris
+//! there is no `--` in Relva
 //! write `n -= 1`
 === habits: /*
 /* a note */
 print(1)
-//! there is no `/*` in Verdigris
+//! there is no `/*` in Relva
 //! a comment starts with `//`
 === habits: null
 let x: int? = null

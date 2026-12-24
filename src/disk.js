@@ -1,4 +1,4 @@
-// Verdigris: real files, for programs that run in Node. The playground doesn't use this.
+// Relva: real files, for programs that run in Node. The playground doesn't use this.
 import fs from 'node:fs'; import path from 'node:path';
 const tryTo = (f, no) => { try { return f(); } catch { return no; } };
 

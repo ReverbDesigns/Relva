@@ -9,7 +9,7 @@
 #define LIB_OUT __attribute__((visibility("default"))) // nothing else in here can be seen from outside
 enum { LIB_NONE, LIB_RUNS, LIB_STOPPED };
 static int lib_state, lib_busy, lib_saying, lib_odd; static u32 lib_world; static jmp_buf lib_door; static void (*lib_error)(const char *);
-static const char lib_name[] = LIB_NAME; static void vg_open(void), vg_begin(void), vg_close(void);
+static const char lib_name[] = LIB_NAME; static void relva_open(void), relva_begin(void), relva_close(void);
 
 // ---------------------------------------------------------------- messages. The place that an error names is put together from the inside out: `cats` + [3] + .name + needs text
 static char *lib_msg, *lib_why; // what went wrong last, and what stopped the world
@@ -59,7 +59,7 @@ static P lib_lo, lib_hi;
 static COLD void lib_stack(P sp) {
   pthread_attr_t a; void *lo = 0; size_t n = 0; if (!pthread_getattr_np(pthread_self(), &a)) { pthread_attr_getstack(&a, &lo, &n); pthread_attr_destroy(&a); }
   size_t spare = 1 << (sizeof(P) == 8 ? 16 : 15);
-#ifdef VG_ASAN
+#ifdef RELVA_ASAN
   spare *= 4;
 #endif
   if (sp >= (P)lo && sp < (P)lo + n) { lib_lo = lo; lib_hi = (P)lo + n; rt_low = lib_lo + (n / 4 < spare ? n / 4 : spare); }
@@ -86,20 +86,20 @@ static inline int lib_left(const char *door) { // whether C can hold the answer
 typedef struct Sheet { struct Sheet *next; size_t size, used; } __attribute__((aligned(16))) Sheet;
 static Sheet *lib_sheets;
 static COLD Sheet *lib_sheet(size_t n) {
-#ifndef VG_ASAN // there every piece gets a sheet of its own, so that using it too late is noticed
+#ifndef RELVA_ASAN // there every piece gets a sheet of its own, so that using it too late is noticed
   size_t c = lib_sheets ? lib_sheets->size * 2 : 1 << 16; if (c > n) n = c;
 #endif
   Sheet *s = malloc(sizeof(Sheet) + n); if (!s) rt_trap_(T_MEM, 0, 0, 0); s->next = lib_sheets; s->size = n; s->used = 0; return lib_sheets = s;
 }
 static inline void *lib_new(size_t n) {
-#ifndef VG_ASAN
+#ifndef RELVA_ASAN
   n = (n + 15) & ~(size_t)15;
 #endif
   Sheet *s = lib_sheets; if (UNLIKELY(!s || s->size - s->used < n)) s = lib_sheet(n); void *p = (char *)(s + 1) + s->used; s->used += n; return p;
 }
 static void lib_tidy(int all) { // the newest sheet is the largest. It stays for the next frame
   Sheet *s = lib_sheets, *keep = 0; if (!s) return;
-#ifndef VG_ASAN
+#ifndef RELVA_ASAN
   if (!all) { keep = s; s = s->next; keep->next = 0; keep->used = 0; }
 #endif
   while (s) { Sheet *n = s->next; free(s); s = n; } lib_sheets = keep;
@@ -149,13 +149,13 @@ static inline int lib_gone(i32 t, const void *p) { return lib_state != LIB_RUNS 
 // ---------------------------------------------------------------- one world after the other. Each starts with nothing left over from the one before
 static void lib_world_end(void) {
   if (lib_busy) { lib_refuse("world_end"); return; } if (lib_state != LIB_NONE) lib_lines(1); if (lib_state == LIB_NONE) return; // the second look is for a handler that ended it
-#ifdef VG_FINI
-  if (lib_state == LIB_RUNS) { vg_fini(); if (rt_live) { fflush(stdout); fprintf(stderr, "LEAK: %lld blocks still held\n", (long long)rt_live); abort(); } }
+#ifdef RELVA_FINI
+  if (lib_state == LIB_RUNS) { relva_fini(); if (rt_live) { fflush(stdout); fprintf(stderr, "LEAK: %lld blocks still held\n", (long long)rt_live); abort(); } }
 #endif
   for (i32 k = 0; k < lib_places; k++) if (lib_held[k].turn >= lib_turn) lib_turn = lib_held[k].turn + 1; // no pointer from this world will ever fit a row of the next
   for (LibTable *x = lib_tables; x->name; x++) { free(x->place); x->place = 0; x->cap = 0; } free(lib_held); lib_held = 0; lib_places = lib_ncap = 0; lib_free = -1;
-  vg_close(); while (rt_pieces.next != &rt_pieces) rt_give((P)(rt_pieces.next + 1));
-#ifndef VG_ASAN
+  relva_close(); while (rt_pieces.next != &rt_pieces) rt_give((P)(rt_pieces.next + 1));
+#ifndef RELVA_ASAN
   memset(rt_bins, 0, sizeof rt_bins); rt_bump = rt_end = 0;
 #endif
   Buf none = { 0, 0, 0 }; rt_out = rt_sb = none; rt_cur = &rt_out; rt_live = rt_cut_at = rt_mark = 0; rt_held = rt_okv = 0; rt_roots = 0; rt_nroots = rt_croots = 0; rt_rng = RT_FIRST; rt_fb = 0; rt_fw = rt_fh = 360;
@@ -163,6 +163,6 @@ static void lib_world_end(void) {
 }
 static int lib_world_start(void (*print)(const char *), void (*error)(const char *), i64 seed) {
   if (lib_busy) return lib_refuse("world_start"); lib_world_end(); lib_print = print; lib_error = error; lib_world++; if (seed) rt_seed(seed); lib_state = LIB_RUNS;
-  lib_enter("world_start"); if (_setjmp(lib_door)) { lib_fell(); return 0; } vg_open(); vg_begin(); return lib_left("world_start");
+  lib_enter("world_start"); if (_setjmp(lib_door)) { lib_fell(); return 0; } relva_open(); relva_begin(); return lib_left("world_start");
 }
 #undef COLD // a program may call something of its own that

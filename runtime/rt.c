@@ -1,7 +1,7 @@
-// Verdigris runtime. One source for both worlds:
+// Relva runtime. One source for both worlds:
 //   native: included at the top of the generated C, so everything can be inlined
 //   browser: compiled once to WebAssembly and shared by every program
-//   library (VG_LIB): native, but inside somebody else's program. It never ends that program, takes no signals, and gives everything back. See lib.c
+//   library (RELVA_LIB): native, but inside somebody else's program. It never ends that program, takes no signals, and gives everything back. See lib.c
 // It holds the few things the language cannot express: memory blocks, text, number formatting, sorting.
 #if !defined(__wasm__) && !defined(_GNU_SOURCE)
 #define _GNU_SOURCE
@@ -46,7 +46,7 @@ static int memcmp_(const void *a, const void *b, size_t n) { const u8 *x = a, *y
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <ucontext.h>
-#ifdef VG_LIB
+#ifdef RELVA_LIB
 #include <setjmp.h>
 #include <stdarg.h>
 #include <stdbool.h>
@@ -62,7 +62,7 @@ RT(rt_flush) void rt_flush(void);
 enum { T_INDEX = 1, T_NONE, T_DIV, T_FAIL, T_ASSERT, T_DUP, T_OVERFLOW, T_MEM, T_RANGE, T_STACK };
 #ifdef __wasm__
 COLD _Noreturn void rt_trap_(i32 code, i32 line, i64 a, i64 b) { rt_flush(); host_trap(code, line, a, b); __builtin_trap(); }
-#elif defined(VG_LIB)
+#elif defined(RELVA_LIB)
 static const char *const *rt_files; static P rt_low; // functions that can call themselves stop when the stack gets below this
 static COLD _Noreturn void rt_trap_(i32 code, i32 line, i64 a, i64 b);
 #else
@@ -115,11 +115,11 @@ void rt_trap(i32 code, i32 line, i64 a, i64 b) { rt_trap_(code, line, a, b); }
 // ---------------------------------------------------------------- memory blocks: power-of-two size classes, freed with their size
 static i64 rt_live;
 static inline int rt_class(u64 n) { return n <= 16 ? 4 : 64 - __builtin_clzll(n - 1); }
-#ifdef VG_LIB
+#ifdef RELVA_LIB
 // A library knows all memory it has asked for, so that it can give it back after a stop too. Each piece has 16 bytes in front that tie it to the others.
 typedef struct Piece { struct Piece *prev, *next; } Piece;
 static Piece rt_pieces = { &rt_pieces, &rt_pieces };
-#ifdef VG_ASAN
+#ifdef RELVA_ASAN
 #include <sanitizer/asan_interface.h>
 #define UNSEEN __attribute__((no_sanitize("address"), noinline)) // the ties are closed to everybody else, so running out of a block backwards is noticed
 #else
@@ -136,7 +136,7 @@ static UNSEEN void rt_give(P p) { Piece *q = (Piece *)p - 1; q->prev->next = q->
 #define rt_get malloc
 #define rt_give free
 #endif
-#ifdef VG_ASAN
+#ifdef RELVA_ASAN
 RT(rt_alloc) P rt_alloc(i64 n) { rt_live++; return rt_get((size_t)n); }
 RT(rt_free) void rt_free(P p, i64 n) { (void)n; rt_live--; rt_give(p); }
 static inline u64 rt_room(u64 n) { return n; }
@@ -154,7 +154,7 @@ static void rt_refill(u64 sz) {
 #else
 static COLD void rt_refill(u64 sz) { u64 n = sz > (1 << 20) ? sz : (1 << 20); rt_bump = rt_get(n); if (!rt_bump) rt_trap_(T_MEM, 0, 0, 0); rt_end = rt_bump + n; }
 #endif
-#ifdef VG_CHECK // for the random tests: freed memory is overwritten and never handed out again, and freeing it twice stops the program
+#ifdef RELVA_CHECK // for the random tests: freed memory is overwritten and never handed out again, and freeing it twice stops the program
 RT(rt_alloc) P rt_alloc(i64 n) { u64 sz = rt_room((u64)n); rt_live++; if ((u64)(rt_end - rt_bump) < sz || !rt_bump) rt_refill(sz); P p = rt_bump; rt_bump += sz; memset(p, 0xCD, (size_t)sz); return p; }
 RT(rt_free) void rt_free(P p, i64 n) { u64 v; memcpy(&v, p, 8); if (v == 0xDBDBDBDBDBDBDBDBull) rt_trap_(T_ASSERT, 0, 0, 0); rt_live--; memset(p, 0xDB, (size_t)rt_room((u64)n)); }
 #else
@@ -184,7 +184,7 @@ RT(rt_col_grow) P rt_col_grow(P b, i32 w, i32 oldcap, i32 newcap) {
   if ((u64)(u32)newcap * w > 0x70000000ull) rt_trap_(T_MEM, 0, 0, 0);
   P q = rt_alloc((i64)newcap * w); if (b) { memcpy(q, b, (size_t)oldcap * w); rt_free(b, (i64)oldcap * w); } rt_live -= b ? 0 : 1; return q;
 }
-#elif defined(VG_ASAN)
+#elif defined(RELVA_ASAN)
 static __attribute__((unused)) P rt_col_reserve(i32 w) { (void)w; return 0; }
 static P rt_col_grow(P b, i32 w, i32 oldcap, i32 newcap) { P q = rt_get((size_t)newcap * w); if (b) { memcpy(q, b, (size_t)oldcap * w); rt_give(b); } return q; }
 #else
@@ -201,7 +201,7 @@ static COLD P rt_col_grow(P b, i32 w, i32 oldcap, i32 newcap) {
 }
 #endif
 RT(rt_next_cap) i32 rt_next_cap(i32 cap) {
-#ifdef VG_ASAN
+#ifdef RELVA_ASAN
   return cap + 1;
 #else
   if ((u32)cap >= 0x7fffffffu) rt_trap_(T_MEM, 0, 0, 0);
@@ -212,7 +212,7 @@ RT(rt_next_cap) i32 rt_next_cap(i32 cap) {
 // ---------------------------------------------------------------- output and text building
 typedef struct { P p; i64 n, cap; } Buf;
 static Buf rt_out, rt_sb, *rt_cur = &rt_out; static i64 rt_mark; static i32 rt_held;
-#ifdef VG_LIB
+#ifdef RELVA_LIB
 static void (*lib_print)(const char *);
 #endif
 static COLD void rt_more(Buf *b, i64 n) {
@@ -228,7 +228,7 @@ RT(rt_flush) void rt_flush(void) {
 #ifdef __wasm__
   host_write(rt_out.p, (i32)rt_out.n);
 #else
-#ifdef VG_LIB
+#ifdef RELVA_LIB
   if (lib_print) return; // the lines wait until the call is over, see lib_said
 #endif
   fwrite(rt_out.p, 1, (size_t)rt_out.n, stdout);
@@ -404,7 +404,7 @@ RT(rt_text_to_float) f64 rt_text_to_float(P p) {
 #define LCAP(p) (*(i32 *)((p) + 4))
 RT(rt_list_grow) P rt_list_grow(P p, i64 st, i64 need) {
   if (need > 0x7fffffff || (u64)need * (u64)st > 0x7fffffff0ull) rt_trap_(T_MEM, 0, 0, 0);
-#ifdef VG_ASAN
+#ifdef RELVA_ASAN
   i64 cap = need;
 #else
   i64 cap = (i64)((rt_room(8 + (u64)(need < 4 && st <= 16 ? 4 : need) * (u64)st) - 8) / (u64)st);
@@ -510,7 +510,7 @@ static __attribute__((unused)) P rt_input(void) { rt_sb_begin(); char *b = rt_ty
 RT(rt_fail) void rt_fail(P msg, i32 line) {
 #ifdef __wasm__
   rt_flush(); host_trap(T_FAIL, line, (i64)(u32)msg, TLEN(msg)); __builtin_trap();
-#elif defined(VG_LIB)
+#elif defined(RELVA_LIB)
   rt_trap_(T_FAIL, line, (i64)(intptr_t)(msg ? msg + 8 : ""), TLEN(msg));
 #else
   rt_kid_end(); rt_flush(); fflush(stdout); fprintf(stderr, "stopped at %s: %.*s\n", rt_at(line), TLEN(msg), msg ? msg + 8 : ""); fflush(stderr); _exit(101);
@@ -528,7 +528,7 @@ RT(rt_args) P rt_args(void) { // each one ends with a zero byte
   for (i32 i = 0; i < n; i++) if (!b[i]) { l = rt_ptrs_push(l, rt_text_of(b + a, i - a)); a = i + 1; } rt_free(b, n); return l;
 }
 #else
-#ifdef VG_LIB
+#ifdef RELVA_LIB
 static const int rt_argc; static char **const rt_argv; // the words after a command belong to the program around it
 #endif
 static __attribute__((unused)) P rt_args(void) { P l = 0; for (int i = 1; i < rt_argc; i++) l = rt_ptrs_push(l, rt_text_of(rt_argv[i], (i64)strlen(rt_argv[i]))); return l; }

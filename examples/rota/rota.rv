@@ -1,6 +1,6 @@
 // The rota of a small bakery, for one week. All names and numbers are made up.
 // This program has all the rules and draws nothing. The page next to it asks what a change would cost, and shows it before anything changes.
-//   node ../../bin/vg.js build rota.vg --js
+//   node ../../bin/relva.js build rota.rv --js
 //   python3 -m http.server          then open http://localhost:8000 (browsers don't load modules from a folder)
 
 pub table Person { name: text, agreed: int, rate: int, bakes: bool, shifts: back Shift.who }

@@ -5,12 +5,12 @@ Versions count in hundredths now, because 0.6 sounded closer to finished than it
 ## 0.07
 
 * **A `par for` can ask what if.** `par for t in Team { t.bid = quote(t, 8) }` was refused, because `quote` changes the data and takes it back. Now every worker of a native program has a world of its own for that. On four cores, 240,000 questions about 4,000 teams took a third of the time, with the same answer. The loop may also build text and lists now.
-* **What if comes first.** The README and the playground now open with it, and there is a new example, [`examples/whatif.vg`](examples/whatif.vg).
-* **The compiler knows what a function only tries.** A question such as `quote`, which really books a job and takes it back, can be a `pure fn` now. `vg effects` lists what it tries on a line of its own. Before, both spoke as if the job stayed.
+* **What if comes first.** The README and the playground now open with it, and there is a new example, [`examples/whatif.rv`](examples/whatif.rv).
+* **The compiler knows what a function only tries.** A question such as `quote`, which really books a job and takes it back, can be a `pure fn` now. `relva effects` lists what it tries on a line of its own. Before, both spoke as if the job stayed.
 
 ## 0.06
 
-* **C and C++ can call a program.** `vg build game.vg --lib` writes a library and a header for everything marked `pub`. A row in C is a pointer that is never followed: every `commit` keeps it right, or it says that the row is gone, however old it is. A mistake or a stop comes back as a message and never ends the program around it, unless you leave it unheard. [The guide](docs/guide.md#from-c-and-c) shows how. Linux only so far, and the calls may still change.
+* **C and C++ can call a program.** `relva build game.rv --lib` writes a library and a header for everything marked `pub`. A row in C is a pointer that is never followed: every `commit` keeps it right, or it says that the row is gone, however old it is. A mistake or a stop comes back as a message and never ends the program around it, unless you leave it unheard. [The guide](docs/guide.md#from-c-and-c) shows how. Linux only so far, and the calls may still change.
 * **A loop up to the largest number runs.** `for i in top - 2..=top`, where `top` is the largest `int`, ran no round at all and said nothing. The end plus one had wrapped around to the smallest number.
 * **One early deletion no longer makes `T[5]` slower.** Every row behind the gap moves by one, and 0.05 then looked in the wrong place first, each time. Finding rows took about 10% longer than in 0.04. Now it takes about a third of that. With many scattered gaps, the index is asked straight away.
 * **An `attempt` in a `par for` is refused with the true reason.** It said that the loop builds text or lists.
@@ -32,7 +32,7 @@ What is new:
 * **`T[5]` no longer needs the index when the numbers go up by one** from row to row. With a million rows, that takes about 20 ns in a native program. Before, it took 50 to 180.
 * **An `attempt` costs less.** Taking back a step of a whole table costs about half as much extra in WebAssembly, and a small change about a tenth less.
 * **Install it with one line:** `npm install --save-dev github:ReverbDesigns/verdigris-lang`. It brings 0.6 MB, no longer 5.2.
-* **A benchmark that anyone can repeat:** [`bench/whatif`](bench/whatif) asks 50,000 times what would happen if, in Verdigris and in three kinds of JavaScript.
+* **A benchmark that anyone can repeat:** [`bench/whatif`](bench/whatif) asks 50,000 times what would happen if, in Relva and in three kinds of JavaScript.
 
 One correction: the README and the page said that no other language repairs every link, makes you look again afterwards, or undoes a whole block. Loglan '82 and NetLogo, Lyric, and Verse do. The closest relative is Lyric, not Rune.
 
@@ -48,7 +48,7 @@ They are refused now, with a message that says why.
 
 What is new:
 
-* **JavaScript can call a program.** `vg build game.vg --js` makes a module for web pages and Node, with a description for TypeScript. A row that JavaScript holds stays right after every `commit`, or says that it is gone. [The guide](docs/guide.md#from-javascript) shows how, and `examples/drones` is a page to start from.
+* **JavaScript can call a program.** `relva build game.rv --js` makes a module for web pages and Node, with a description for TypeScript. A row that JavaScript holds stays right after every `commit`, or says that it is gone. [The guide](docs/guide.md#from-javascript) shows how, and `examples/drones` is a page to start from.
 * **An `attempt` takes back what it printed.** The text now waits until the block has succeeded. Before, it stayed on the screen even after a `reject`, although the documents promised all or nothing. If your program prints inside an `attempt` to say why it was rejected, move that to the `else` block.
 * **An `attempt` can't read the input, and draws only when it looks ahead.** `input()` can't be taken back, so it is refused, as writing files already was. Drawing is refused too, except in a block that always ends in `reject`.
 * **The same digits everywhere.** A program prints the same numbers as a native program, in a browser and in Node, on any number of processors. `sin`, `cos`, `tan`, `exp`, `ln`, `pow` and `atan2` are our own now, and `a * b + c` is rounded twice on every computer. Some results differ from 0.03 in the last digit. It has a price: programs that calculate a lot with floats can be up to a sixth slower, and a good C library is a little more precise in the last digit.
@@ -60,10 +60,10 @@ What is better:
 
 * **All mistakes in a function are shown**, not only the first. Many messages say more clearly what to write instead, also for words from other languages.
 * **Busy loops outside functions are two to four times faster as WebAssembly**, so in the playground too.
-* **`vg run --wasm` has room for hundreds of thousands of calls inside each other**, as native programs do.
+* **`relva run --wasm` has room for hundreds of thousands of calls inside each other**, as native programs do.
 * **More tests:** random parallel loops on 1 to 4 threads, random programs called from JavaScript, random code whose loops the compiler moves, and hundreds of thousands of values of `sin` and the others, compared bit for bit.
 
-One correction: earlier versions of the README said that Verdigris was faster than ordinary safe Rust in four of the seven speed tests. Measured again with more runs, it is three, with two level and two slower.
+One correction: earlier versions of the README said that Relva was faster than ordinary safe Rust in four of the seven speed tests. Measured again with more runs, it is three, with two level and two slower.
 
 Most of this comes from [field notes](FIELD-NOTES.md): what went wrong while real programs were written with 0.03.
 
@@ -79,7 +79,7 @@ What is better:
 
 * **Deleting a long chain of rows that need each other is fast in any order.** It used to take one pass over the tables per link of the chain. Deleting 40,000 rows in the worst order took about two seconds, and now takes a few milliseconds.
 * **An `attempt` costs what it changes.** It used to copy every column it might change, and a `reject` rebuilt the whole key index of a table that had gained rows. 10,000 payments between a million accounts took 13 seconds, and now take about five milliseconds. The price is that an `attempt` that changes a whole table takes up to half as long again.
-* **`vg effects` shows what a deletion takes along**: tables that lose rows too under `with it`, and links that become empty under `empties`.
+* **`relva effects` shows what a deletion takes along**: tables that lose rows too under `with it`, and links that become empty under `empties`.
 * **A function that returns nothing can call itself.** That used to be refused.
 * **Corrections to the documents:** what a `commit` and an `attempt` cost, how many rows fit in a table (two billion, not four), and the number of lines the random programs printed, which counted lines of source.
 * **More tests.** There are now four kinds of random programs instead of one: links, `attempt`, values that are read and changed in the same statement, and loops over list positions. They catch the bugs above in version 0.02. Each program also runs on a second version of the runtime that overwrites freed memory and never uses it again, so that reading something too late shows. A new test puts limits on what things may cost.

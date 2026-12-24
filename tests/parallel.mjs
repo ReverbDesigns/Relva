@@ -1,8 +1,8 @@
 // Random `par for` loops.   node tests/parallel.mjs [first seed] [how many loops]
 // Many of them are refused, which is fine. Each one that compiles has to give the same answer on 1, 2, 3 and 4 threads as in WebAssembly, where the rows take turns.
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import { spawnSync } from 'node:child_process'; import { fileURLToPath } from 'node:url';
-import { compile, formatError } from '../src/verdigris.js'; import { gccOptions } from '../src/emit_c.js'; import { instantiate } from '../src/host.js'; import { dice } from './random/common.mjs';
-const here = path.dirname(fileURLToPath(import.meta.url)), rt = new WebAssembly.Module(fs.readFileSync(path.join(here, '../runtime/rt.wasm'))), rtc = path.join(here, '../runtime/rt.c'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vgp-'));
+import { compile, formatError } from '../src/relva.js'; import { gccOptions } from '../src/emit_c.js'; import { instantiate } from '../src/host.js'; import { dice } from './random/common.mjs';
+const here = path.dirname(fileURLToPath(import.meta.url)), rt = new WebAssembly.Module(fs.readFileSync(path.join(here, '../runtime/rt.wasm'))), rtc = path.join(here, '../runtime/rt.c'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'relva-p-'));
 const from = +(process.argv[2] || 1), n = +(process.argv[3] || 600), ROWS = 20000, BATCH = 24;
 // Every third loop also tries things in an `attempt`, or builds text and lists. Its workers are copies of the process, from the first row on.
 // A world with links in every direction, functions that read, change, delete and ask, and a fingerprint of everything that depends on the order of the rows
@@ -67,7 +67,7 @@ for (let seed = from; seed < from + n; seed++) {
 let bad = 0; const batches = [good, trials].flatMap(g => Array.from({ length: Math.ceil(g.length / BATCH) }, (_, i) => g.slice(i * BATCH, (i + 1) * BATCH)));
 for (let i = 0; i < batches.length && bad < 5; i++) {
   const part = batches[i], src = WORLD + part.map(p => p[1]).join('') + part.map(p => `work${p[0]}()`).join('\n') + '\n', r = compile(src); let want = ''; instantiate(rt, r.bytes, r.data, { write: s => { want += s; } }).main(); want = want.trimEnd().split('\n');
-  const f = path.join(tmp, 'p' + i); fs.writeFileSync(f + '.c', compile(src, { target: 'c', runtime: rtc }).c); const g = spawnSync('gcc', [...gccOptions(false).map(o => o === '-O3' ? '-O1' : o), '-DVG_SPLIT_NOW=omp_get_max_threads()', '-o', f, f + '.c', '-lm'], { encoding: 'utf8' }); if (g.status) { console.log(g.stderr.slice(0, 800)); process.exit(1); }
+  const f = path.join(tmp, 'p' + i); fs.writeFileSync(f + '.c', compile(src, { target: 'c', runtime: rtc }).c); const g = spawnSync('gcc', [...gccOptions(false).map(o => o === '-O3' ? '-O1' : o), '-DRELVA_SPLIT_NOW=omp_get_max_threads()', '-o', f, f + '.c', '-lm'], { encoding: 'utf8' }); if (g.status) { console.log(g.stderr.slice(0, 800)); process.exit(1); }
   for (const threads of [1, 2, 3, 4, 2, 4]) { const got = spawnSync(f, [], { encoding: 'utf8', env: { ...process.env, OMP_NUM_THREADS: String(threads) } }).stdout.trimEnd().split('\n'); part.forEach(([seed, s], k) => { if (got[k] !== want[k] && bad < 5) { bad++; console.log(`seed ${seed}, ${threads} threads: ${got[k]}\n  one row at a time: ${want[k]}\n${s}`); } }); if (bad) break; }
   fs.rmSync(f); fs.rmSync(f + '.c');
 }

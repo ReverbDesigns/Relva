@@ -6,8 +6,8 @@ export async function race({ start }, { rounds = 21, planes = 40, many = 50_000,
   const js = way => ({ late: qs => { let n = 0; for (const q of qs) if (way.late(flights, q.number, q.minutes, MINUTES)) n++; return n; }, cancel: qs => { let n = 0; for (const k of qs) if (way.cancel(flights, k, MONEY)) n++; return n; } });
   const ways = {
     'JavaScript, only calculates': js(calculate), 'JavaScript, undo by hand': js(byHand), 'JavaScript, copies everything': { ...js(copying), slow: true },
-    'Verdigris, one call for all': { late: qs => world.late_ones(qs, MINUTES), cancel: qs => world.cancelled_ones(qs, MONEY) },
-    'Verdigris, one call for each': { late: qs => { let n = 0; for (const q of qs) if (world.late_is_fine(q.number, q.minutes, MINUTES)) n++; return n; }, cancel: qs => { let n = 0; for (const k of qs) if (world.cancelling_is_fine(k, MONEY)) n++; return n; } },
+    'Relva, one call for all': { late: qs => world.late_ones(qs, MINUTES), cancel: qs => world.cancelled_ones(qs, MONEY) },
+    'Relva, one call for each': { late: qs => { let n = 0; for (const q of qs) if (world.late_is_fine(q.number, q.minutes, MINUTES)) n++; return n; }, cancel: qs => { let n = 0; for (const k of qs) if (world.cancelling_is_fine(k, MONEY)) n++; return n; } },
   };
   const tests = { late: { title: 'A flight leaves late: a few numbers change', questions: late }, cancel: { title: 'A flight is cancelled: bookings move and disappear', questions: gone } }, out = {};
   for (const [name, t] of Object.entries(tests)) {

@@ -1,4 +1,4 @@
-// Verdigris: writes the JavaScript file that lets a page, or Node, call a program. The code made here fits this one program: how to read its answers,
+// Relva: writes the JavaScript file that lets a page, or Node, call a program. The code made here fits this one program: how to read its answers,
 // and how to check and hand over what JavaScript passes. glue.js is the half that never changes.
 const lit = v => typeof v === 'bigint' ? `${v}n` : Array.isArray(v) ? `[${v.map(lit).join(', ')}]` : JSON.stringify(v);
 const key = n => n === '__proto__' ? '["__proto__"]' : n, a_ = s => `${/^[aeiou]/i.test(s) ? 'an' : 'a'} ${s}`, ticked = ns => ns.map(n => `\`${n}\``).join(', ');
@@ -72,7 +72,7 @@ export function emitJs({ js, bytes, data, files, leftOut }, { name, glue, runtim
   const ts = (i, given) => { const t = types[i]; switch (t[0]) { case 'int': return given ? 'number | bigint' : 'number'; case 'bool': return 'boolean'; case 'text': return 'string'; case 'row': return called('row', t[1], rows[t[1]].name); case 'struct': case 'enum': return called('type', i, t[1]); case 'opt': return `${ts(t[1], given)} | null${given ? ' | undefined' : ''}`; case 'list': { const e = ts(t[1], given); return `${given ? 'readonly ' : ''}${/ /.test(e) ? `(${e})` : e}[]${given && SAME[types[t[1]][0]] ? ` | ${SAME[types[t[1]][0]]}` : ''}`; } default: return 'number'; } };
   const decl = types.flatMap((t, i) => t[0] === 'struct' ? `export interface ${ts(i)} { ${t[2].map(([n, u]) => `${n}: ${ts(u)}`).join('; ')} }` : t[0] === 'enum' ? `export type ${ts(i)} = ${t[2].map(([v, fs]) => plain(t) ? lit(v) : `{ kind: ${lit(v)}${fs.map(([n, u]) => `; ${n}: ${ts(u)}`).join('')} }`).join(' | ')};` : []);
   const rowDecl = rows.map((t, i) => `/** A row of the table \`${t.name}\`. It stays right after every \`commit\`, or \`gone\` becomes true. */\nexport interface ${called('row', i, t.name)} { readonly [row]: ${lit(t.name)}; readonly gone: boolean${t.fields.map(([n, , u]) => `; readonly ${n}: ${ts(u)}`).join('')} }`);
-  const head = `// Made by Verdigris from ${name}. Don't change this file: change ${name} and build it again.\n`, links = t => t.fields.filter(f => holds(f[2], ['row'])).map(f => f[0]);
+  const head = `// Made by Relva from ${name}. Don't change this file: change ${name} and build it again.\n`, links = t => t.fields.filter(f => holds(f[2], ['row'])).map(f => f[0]);
   const text = `${head}const FILES = ${lit(files)};
 const LEFT_OUT = ${lit(leftOut)};
 const PROGRAM = '${base64(bytes)}';

@@ -1,6 +1,6 @@
 // Costs have to follow what a program changes, not how large its tables are. Each limit is many times what the work takes, and far below what it took before 0.03.
 import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
-import { compile, formatError } from '../src/verdigris.js'; import { instantiate } from '../src/host.js';
+import { compile, formatError } from '../src/relva.js'; import { instantiate } from '../src/host.js';
 const rt = new WebAssembly.Module(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../runtime/rt.wasm'))); let bad = 0, n = 0;
 // each program prints the milliseconds that count
 const CASES = [

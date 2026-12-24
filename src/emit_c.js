@@ -1,32 +1,32 @@
-// Verdigris: LIR -> C.  The generated file includes runtime/rt.c, so the C compiler sees and inlines everything.
+// Relva: LIR -> C.  The generated file includes runtime/rt.c, so the C compiler sees and inlines everything.
 const CT = { i32: 'i32', i64: 'i64', f64: 'f64', f32: 'f32', r: 'u32', p: 'P' }, WT = { ...CT, u8: 'u8' }, SZ = { u8: 1, i32: 4, f32: 4, r: 4, i64: 8, f64: 8, p: 8 };
 const BIN = { add: '+', sub: '-', mul: '*', div: '/', and: '&', or: '|', xor: '^', eq: '==', ne: '!=', lt: '<', le: '<=', gt: '>', ge: '>=' };
 
 // How gcc turns the C into a program, fast or with every memory detector on. `-ffp-contract=off` keeps a * b + c in two steps, each with its own rounding,
 // as WebAssembly does it. Left to itself, gcc fuses them on computers that can, and then the same program gives other numbers there.
 // A library travels: it runs on every computer of the same kind, not only on one like this, and it brings no threads of its own. `-fexceptions` lets a C++ handler throw.
-export const gccOptions = (paranoid, lib) => [...(paranoid ? ['-O1', '-g', '-DVG_ASAN', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-fno-sanitize=alignment'] : lib ? ['-O3'] : ['-O3', '-march=native', '-fopenmp']), ...(lib ? ['-fPIC', '-fexceptions'] : []),
+export const gccOptions = (paranoid, lib) => [...(paranoid ? ['-O1', '-g', '-DRELVA_ASAN', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-fno-sanitize=alignment'] : lib ? ['-O3'] : ['-O3', '-march=native', '-fopenmp']), ...(lib ? ['-fPIC', '-fexceptions'] : []),
   '-w', '-fwrapv', '-fno-math-errno', '-ffp-contract=off', '-fstack-clash-protection'];
 
 const stT = S => S.cols.length > 1 ? 'T$' + S.name : WT[S.cols[0].w];
 // `lib` is what emit_lib.js wrote: then there is no `main`, only doors for a program in C.
-export function emitC(prog, { runtime = 'rt.c', files = ['main.vg'], lib = null } = {}) {
+export function emitC(prog, { runtime = 'rt.c', files = ['main.rv'], lib = null } = {}) {
   const out = [], sigs = new Map(), w = s => out.push(s), again = lib ? circular(prog.funcs) : null, cn = lib ? n => n.replace(/\./g, '$') : n => n;
-  if (lib) w(`#define _GNU_SOURCE\n#define VG_LIB\n${lib.header}`); w(`#include "${runtime}"`); if (prog.splits && !lib) w(`#include "${runtime.replace(/rt\.c$/, 'split.h')}"`);
-  w(`#ifdef VG_ASAN
+  if (lib) w(`#define _GNU_SOURCE\n#define RELVA_LIB\n${lib.header}`); w(`#include "${runtime}"`); if (prog.splits && !lib) w(`#include "${runtime.replace(/rt\.c$/, 'split.h')}"`);
+  w(`#ifdef RELVA_ASAN
 #define HOIST(T, n)
 #define COL(n) n
 #else
 #define HOIST(T, n) T *const l_##n = n;
 #define COL(n) l_##n
 #endif
-static inline i64 vg_add(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__builtin_add_overflow(a, b, &r))) rt_trap(T_OVERFLOW, line, 0, 0); return r; }
-static inline i64 vg_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__builtin_sub_overflow(a, b, &r))) rt_trap(T_OVERFLOW, line, 0, 0); return r; }`);
+static inline i64 relva_add(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__builtin_add_overflow(a, b, &r))) rt_trap(T_OVERFLOW, line, 0, 0); return r; }
+static inline i64 relva_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__builtin_sub_overflow(a, b, &r))) rt_trap(T_OVERFLOW, line, 0, 0); return r; }`);
   for (const S of prog.stores) { if (S.cols.length > 1) w(`typedef struct { ${S.cols.map(c => `${WT[c.w]} c${c.id};`).join(' ')} } T$${S.name}; // ${S.cols.map(c => c.name).join(', ')}`); w(`static ${stT(S)} *${S.name};`); }
   for (const g of prog.globals) w(`static ${CT[g.t]} ${g.id};`);
   prog.texts.forEach((t, i) => { const b = new TextEncoder().encode(t); w(`static const struct { i32 rc, n; char b[${b.length + 1}]; } tx${i} = { -1, ${b.length}, "${[...b].map(x => x === 34 || x === 92 || x === 63 ? '\\' + String.fromCharCode(x) : x >= 32 && x < 127 ? String.fromCharCode(x) : '\\' + x.toString(8).padStart(3, '0')).join('')}" };`); });
   const ret = f => { if (!f.rets.length) return 'void'; if (f.rets.length === 1) return CT[f.rets[0]]; const k = 'R_' + f.rets.map(t => ({ i32: 'w', i64: 'i', f64: 'd', f32: 'f', r: 'r', p: 'p' })[t]).join(''); if (!sigs.has(k)) { sigs.set(k, 1); w(`typedef struct { ${f.rets.map((t, i) => `${CT[t]} v${i};`).join(' ')} } ${k};`); } return k; };
-  const heads = prog.funcs.map(f => { const cold = /\$(grow|rehash)$/.test(f.name) || f.name === 'vg_commit' || f.name === 'vg_fini'; return `static ${cold || lib && f.name.startsWith('js$') ? '__attribute__((noinline)) ' : ''}${ret(f)} ${cn(f.name)}(${f.params.map(p => `${CT[f.locals[p]]} l${p}`).join(', ') || 'void'})`; });
+  const heads = prog.funcs.map(f => { const cold = /\$(grow|rehash)$/.test(f.name) || f.name === 'relva_commit' || f.name === 'relva_fini'; return `static ${cold || lib && f.name.startsWith('js$') ? '__attribute__((noinline)) ' : ''}${ret(f)} ${cn(f.name)}(${f.params.map(p => `${CT[f.locals[p]]} l${p}`).join(', ') || 'void'})`; });
   heads.forEach(h => w(h + ';'));
   const fm = new Map(prog.funcs.map(f => [f.name, f]));
 
@@ -55,7 +55,7 @@ static inline i64 vg_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__builtin
         case 'sel': return `(${x(e.c)} ? ${x(e.a)} : ${x(e.b)})`;
         case 'full': return `(!${x(e.p)} || ${x(e.n)} == LCAP(${x(e.p)}))`;
         case 'room': return `(!${x(e.p)} || ${x(e.need)} > LCAP(${x(e.p)}))`;
-        case 'chkop': return e.op === 'mul' ? `rt_mul_ov(${x(e.a)}, ${x(e.b)}, ${e.line})` : `vg_${e.op}(${x(e.a)}, ${x(e.b)}, ${e.line})`;
+        case 'chkop': return e.op === 'mul' ? `rt_mul_ov(${x(e.a)}, ${x(e.b)}, ${e.line})` : `relva_${e.op}(${x(e.a)}, ${x(e.b)}, ${e.line})`;
         case 'b': {
           const a = x(e.a), b = x(e.b), t = e.a.t, wide = t === 'i64';
           if (e.op === 'shl') return `(${CT[t]})((${wide ? 'u64' : 'u32'})${a} << (${b} & ${wide ? 63 : 31}))`; if (e.op === 'shr') return `(${a} >> (${b} & ${wide ? 63 : 31}))`; if (e.op === 'shru') return `(${CT[t]})((${wide ? 'u64' : 'u32'})${a} >> (${b} & ${wide ? 63 : 31}))`;
@@ -124,15 +124,15 @@ static inline i64 vg_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__builtin
     w(heads[fi] + ' {'); const ps = new Set(f.params), by = {}; f.locals.forEach((t, i) => { if (!ps.has(i)) (by[CT[t]] ??= []).push('l' + i); });
     for (const t in by) w(`  ${t === 'P' ? 'P ' + by[t].join(', ') : t + ' ' + by[t].join(', ')};`); for (const c of cols) w(`  HOIST(${stT(c)}, ${c.name})`); if (again?.has(f.name)) w('  if (UNLIKELY((P)__builtin_frame_address(0) < rt_low)) rt_trap(T_STACK, 0, 0, 0);'); body.forEach(w); w('}');
   });
-  w(`static const char *const vg_files[] = { ${files.map(f => '"' + [...new TextEncoder().encode(f)].map(b => '\\' + b.toString(8).padStart(3, '0')).join('') + '"').join(', ')} };`);
+  w(`static const char *const relva_files[] = { ${files.map(f => '"' + [...new TextEncoder().encode(f)].map(b => '\\' + b.toString(8).padStart(3, '0')).join('') + '"').join(', ')} };`);
   if (lib) {
-    if (fm.has('vg_fini')) w('#define VG_FINI'); w(`#define LIB_NAME "${lib.name}"\n#define LIB_TABLES ${lib.tables}\n#include "${runtime.replace(/rt\.c$/, 'lib.c')}"`);
-    w(`static void vg_begin(void) { ${prog.main}(); }\nstatic void vg_open(void) {\n  rt_files = vg_files;\n#ifndef VG_ASAN`); for (const S of prog.stores) w(`  ${S.name} = (${stT(S)} *)rt_col_reserve(sizeof(${stT(S)}));`);
-    w('#endif\n}\nstatic void vg_close(void) {\n#ifndef VG_ASAN'); for (const S of prog.stores) w(`  if (${S.name}) munmap(${S.name}, ((size_t)1 << 31) * sizeof(${stT(S)}));`); w('#endif'); for (const g of [...prog.stores.map(S => S.name), ...prog.globals.map(g => g.id)]) w(`  ${g} = 0;`);
+    if (fm.has('relva_fini')) w('#define RELVA_FINI'); w(`#define LIB_NAME "${lib.name}"\n#define LIB_TABLES ${lib.tables}\n#include "${runtime.replace(/rt\.c$/, 'lib.c')}"`);
+    w(`static void relva_begin(void) { ${prog.main}(); }\nstatic void relva_open(void) {\n  rt_files = relva_files;\n#ifndef RELVA_ASAN`); for (const S of prog.stores) w(`  ${S.name} = (${stT(S)} *)rt_col_reserve(sizeof(${stT(S)}));`);
+    w('#endif\n}\nstatic void relva_close(void) {\n#ifndef RELVA_ASAN'); for (const S of prog.stores) w(`  if (${S.name}) munmap(${S.name}, ((size_t)1 << 31) * sizeof(${stT(S)}));`); w('#endif'); for (const g of [...prog.stores.map(S => S.name), ...prog.globals.map(g => g.id)]) w(`  ${g} = 0;`);
     w(`}\n${lib.doors}`); return out.join('\n') + '\n';
   }
-  w('int main(int argc, char **argv) {\n  rt_files = vg_files; rt_argc = argc; rt_argv = argv;'); if (out.some(l => l.includes('#pragma omp'))) w('  #pragma omp parallel'); w('  rt_guard();'); w('#ifndef VG_ASAN'); for (const S of prog.stores) w(`  ${S.name} = (${stT(S)} *)rt_col_reserve(sizeof(${stT(S)}));`); w('#endif');
-  w(`  ${prog.main}();`); if (prog.frame) w(`  for (int i = 0; i < 60; i++) ${prog.frame}(i / 60.0);`); w('  rt_flush();'); if (fm.has('vg_fini')) w('  vg_fini(); if (rt_live) { fflush(stdout); fprintf(stderr, "LEAK: %lld blocks still held\\n", (long long)rt_live); return 99; }'); w('  return 0;\n}');
+  w('int main(int argc, char **argv) {\n  rt_files = relva_files; rt_argc = argc; rt_argv = argv;'); if (out.some(l => l.includes('#pragma omp'))) w('  #pragma omp parallel'); w('  rt_guard();'); w('#ifndef RELVA_ASAN'); for (const S of prog.stores) w(`  ${S.name} = (${stT(S)} *)rt_col_reserve(sizeof(${stT(S)}));`); w('#endif');
+  w(`  ${prog.main}();`); if (prog.frame) w(`  for (int i = 0; i < 60; i++) ${prog.frame}(i / 60.0);`); w('  rt_flush();'); if (fm.has('relva_fini')) w('  relva_fini(); if (rt_live) { fflush(stdout); fprintf(stderr, "LEAK: %lld blocks still held\\n", (long long)rt_live); return 99; }'); w('  return 0;\n}');
   return out.join('\n') + '\n';
 }
 // the functions that can end up calling themselves, straight away or through others
