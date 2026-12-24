@@ -251,7 +251,7 @@ fn worth(m: Move) -> int = attempt {
 
 ### 20. `where` can't open something that may be `none`
 
-**Status:** open. It would add to the language, so this is only a proposal.
+**Status:** built after 0.09, as proposed, and with what the answer below asks for. The tests are in `tests/15-loops.txt`, and the random programs use it too.
 
 **Tried:** `for j in Joint where let a = j.ahead and a.n > 3 { ... }`
 

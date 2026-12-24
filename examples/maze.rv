@@ -34,11 +34,9 @@ var steps = 0
 while goal.from == none and len(edge) > 0 {
   var next: [Cell] = []
   for c in edge {
-    for d in [At(1, 0), At(-1, 0), At(0, 1), At(0, -1)] {
-      if let n = Cell[c.at + d] and not n.wall and n.from == none and n != start {
-        n.from = c
-        next.push(n)
-      }
+    for d in [At(1, 0), At(-1, 0), At(0, 1), At(0, -1)] where let n = Cell[c.at + d] and not n.wall and n.from == none and n != start {
+      n.from = c
+      next.push(n)
     }
   }
   edge = next

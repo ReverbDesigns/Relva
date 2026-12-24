@@ -323,13 +323,15 @@ export class Checker {
     return { s: 'Assign', place: p, e: r.b, op: s.op, r };
   }
   guardless(f) { return f(); }
-  conds(cs, first) {
+  // what stands after `where`: one question, or a list like the one after `if` when it gives names to what it finds
+  filter(w) { return Array.isArray(w) ? this.conds(w, false, 'where') : this.fit(this.ex(w, BOOL), BOOL, w.pos); }
+  conds(cs, first, word = 'if') {
     // returns HIR conditions; bindings are declared in the current scope
     return cs.map((c, i) => {
       if (i === 0 && first) this.fx.okCall = c.e; 
       if (c.name === null) return { cond: 1, e: this.fit(this.ex(c.e, BOOL), BOOL, c.e.pos) };
       const e = this.ex(c.e);
-      if (e.t.k !== 'opt') this.err(`\`if let\` needs something that can be \`none\`, but this is always \`${tstr(e.t)}\``, c.e.pos, e.t.k === 'none' ? undefined : `use a plain \`let ${c.name} = ...\``);
+      if (e.t.k !== 'opt') this.err(`\`${word} let\` needs something that can be \`none\`, but this is always \`${tstr(e.t)}\``, c.e.pos, e.t.k === 'none' ? undefined : `use a plain \`let ${c.name} = ...\``);
       return { cond: 1, v: this.declare(c.name, e.t.of, c.pos), e };
     });
   }
@@ -367,7 +369,7 @@ export class Checker {
     return this.scoped(() => {
       if (g.vars.length > 1) { src.iv = this.declare(g.vars[0], INT, g.pos); src.v = this.declare(g.vars[1], src.vt, g.pos); } else src.v = this.declare(g.vars[0], src.vt, g.pos);
       src.v.loopVar = true;
-      if (g.where) src.where = this.fit(this.ex(g.where, BOOL), BOOL, g.where.pos);
+      if (g.where) src.where = this.filter(g.where);
       acc.push(src); return this.gens(gs, f, i + 1, acc, stmt);
     });
   }
@@ -376,16 +378,23 @@ export class Checker {
     if (g.order.length) {
       if (s.par) this.err('a `par for` has no order', g.order[0].e.pos);
       if (g.vars.length > 1) this.err('`order by` works with a single loop variable', g.pos);
-      g = { vars: g.vars, src: { k: 'Comp', body: { k: 'Name', n: g.vars[0], pos: g.pos }, gens: [g], pos: g.pos }, where: null, order: [], pos: g.pos };
+      const named = Array.isArray(g.where) ? [...new Set([g.vars[0], ...g.where.filter(c => c.name).map(c => c.name)])] : null;
+      g = { vars: named ? ['_'] : g.vars, src: { k: 'Comp', body: named ? { k: 'Kept', names: named, pos: g.pos } : { k: 'Name', n: g.vars[0], pos: g.pos }, gens: [g], pos: g.pos }, where: null, order: [], pos: g.pos, named };
     }
     const src = this.source(g);
     return this.loop({ walks: src.walks }, [g.where, s.body], () => this.scoped(() => {
       if (g.vars.length > 1) { src.iv = this.declare(g.vars[0], INT, g.pos); src.v = this.declare(g.vars[1], src.vt, g.pos); } else src.v = this.declare(g.vars[0], src.vt, g.pos);
       src.v.loopVar = true;
-      if (g.where) src.where = this.fit(this.ex(g.where, BOOL), BOOL, g.where.pos);
+      if (g.where) src.where = this.filter(g.where);
       if (s.par && src.kind !== 'table') this.err('`par for` works on tables', s.pos, 'for example: `par for p in Particle { ... }`');
-      return { s: 'For', par: s.par, g: src, b: this.block(s.body, null, false) };
+      const kept = (g.named || []).map((n, i) => { const f = src.vt.d.fields[i], v = this.declare(n, f.t, g.pos); v.loopVar = i === 0; return { s: 'Let', view: true, v, e: { h: 'Fld', e: { h: 'Var', v: src.v, t: src.vt, pos: g.pos }, f, t: f.t, pos: g.pos } }; });
+      const b = this.block(s.body, null, false); b.ss.unshift(...kept); return { s: 'For', par: s.par, g: src, b };
     }));
+  }
+  // A loop with `order by` asks every row first. This is what it keeps of each: the row, and what its `where` found then
+  eKept(e) {
+    const vals = e.names.map(n => this.ex({ k: 'Name', n, pos: e.pos })), d = { k: 'struct', name: 'Kept', sym: `kept$${this.varId++}`, label: 'Kept', mod: this.mod, pos: e.pos, keys: [], variants: [] };
+    d.fields = vals.map((v, i) => ({ name: e.names[i], owner: d, id: this.fieldId++, i, t: v.t, pos: e.pos })); return { h: 'Struct', vals, order: vals.map((_, i) => i), t: this.ty.struct(d) };
   }
   sReturn(s) {
     const inst = this.fx.inst; let e = null;

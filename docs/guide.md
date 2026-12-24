@@ -225,7 +225,7 @@ The preview can't disagree with the deletion, because both use the same code. A 
 | `delete x`, `commit`, `clear T`, `doomed(x)` | mark a row, remove all marked rows, mark a whole table, ask whether a row is marked |
 | `cascade()`, `doomed()` | mark every row that the next `commit` would take along; list how many rows of each table are marked, and how many links to them would be emptied |
 | `if let`, `let ... else`, `while let`, `??`, `?.`, `!` | dealing with what may be missing |
-| `for x in T where ... order by ... desc` | loops over tables, lists, ranges and back links |
+| `for x in T where ... order by ... desc` | loops over tables, lists, ranges and back links. `where let y = x.next` takes only those that have one, and names it |
 | `[x.a for x in T where ...]` | the same, as a list |
 | `sum count min max any all first argmin argmax` | the same, as one answer; `argmin(x.a for x in T)` is the row with the smallest `a` |
 | `first(T)`, `len(T)` | the first row of a table, or `none`, and how many rows it has |
@@ -257,6 +257,28 @@ be  2
 to  2
 share of 'to': 0.33
 ```
+
+`where` takes the same conditions as `if`. So it can skip what is missing, and name what it finds:
+
+```rust relva
+table Team { name: text }
+table Player { name: text, team: Team?, points: int }
+
+let red = new Team("red")
+new Player("Ann", red, 7)
+new Player("Bob", none, 9)
+new Player("Cat", red, 12)
+for p in Player where let t = p.team and p.points > 5 order by p.points desc { print("{p.name} plays for {t.name}") }
+print([t.name for p in Player where let t = p.team])
+```
+
+```text prints
+Cat plays for red
+Ann plays for red
+["red", "red"]
+```
+
+A loop with `order by` asks every row before the first round, and the name keeps what was found then.
 
 Parallel loops, with a shared total:
 

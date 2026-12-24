@@ -574,7 +574,7 @@ class Parser {
     let src = this.expr();
     if (this.at('..') || this.at('..=')) { const op = this.t[this.i++].k; src = { k: 'Range', a: src, b: this.expr(), incl: op === '..=', pos: src.pos }; }
     const g = { vars, src, where: null, order: [], pos };
-    if (this.eatWord('where')) g.where = this.expr();
+    if (this.eatWord('where')) { const cs = this.conds(); g.where = cs.length === 1 && !cs[0].name ? cs[0].e : cs; } // a list only if a `let` is in it
     if (this.word('by') && !this.p.nl) this.fail('`by` needs `order` in front of it', `\`order by\` sorts. For the smallest, put what to compare in front, as in \`argmin(${vars[0]}.size for ${vars[0]} in ...)\``);
     if (this.word('order')) {
       this.i++; if (!this.eatWord('by')) this.fail('expected `by` after `order`');
@@ -1175,13 +1175,15 @@ class Checker {
     return { s: 'Assign', place: p, e: r.b, op: s.op, r };
   }
   guardless(f) { return f(); }
-  conds(cs, first) {
+  // what stands after `where`: one question, or a list like the one after `if` when it gives names to what it finds
+  filter(w) { return Array.isArray(w) ? this.conds(w, false, 'where') : this.fit(this.ex(w, BOOL), BOOL, w.pos); }
+  conds(cs, first, word = 'if') {
     // returns HIR conditions; bindings are declared in the current scope
     return cs.map((c, i) => {
       if (i === 0 && first) this.fx.okCall = c.e; 
       if (c.name === null) return { cond: 1, e: this.fit(this.ex(c.e, BOOL), BOOL, c.e.pos) };
       const e = this.ex(c.e);
-      if (e.t.k !== 'opt') this.err(`\`if let\` needs something that can be \`none\`, but this is always \`${tstr(e.t)}\``, c.e.pos, e.t.k === 'none' ? undefined : `use a plain \`let ${c.name} = ...\``);
+      if (e.t.k !== 'opt') this.err(`\`${word} let\` needs something that can be \`none\`, but this is always \`${tstr(e.t)}\``, c.e.pos, e.t.k === 'none' ? undefined : `use a plain \`let ${c.name} = ...\``);
       return { cond: 1, v: this.declare(c.name, e.t.of, c.pos), e };
     });
   }
@@ -1219,7 +1221,7 @@ class Checker {
     return this.scoped(() => {
       if (g.vars.length > 1) { src.iv = this.declare(g.vars[0], INT, g.pos); src.v = this.declare(g.vars[1], src.vt, g.pos); } else src.v = this.declare(g.vars[0], src.vt, g.pos);
       src.v.loopVar = true;
-      if (g.where) src.where = this.fit(this.ex(g.where, BOOL), BOOL, g.where.pos);
+      if (g.where) src.where = this.filter(g.where);
       acc.push(src); return this.gens(gs, f, i + 1, acc, stmt);
     });
   }
@@ -1228,16 +1230,23 @@ class Checker {
     if (g.order.length) {
       if (s.par) this.err('a `par for` has no order', g.order[0].e.pos);
       if (g.vars.length > 1) this.err('`order by` works with a single loop variable', g.pos);
-      g = { vars: g.vars, src: { k: 'Comp', body: { k: 'Name', n: g.vars[0], pos: g.pos }, gens: [g], pos: g.pos }, where: null, order: [], pos: g.pos };
+      const named = Array.isArray(g.where) ? [...new Set([g.vars[0], ...g.where.filter(c => c.name).map(c => c.name)])] : null;
+      g = { vars: named ? ['_'] : g.vars, src: { k: 'Comp', body: named ? { k: 'Kept', names: named, pos: g.pos } : { k: 'Name', n: g.vars[0], pos: g.pos }, gens: [g], pos: g.pos }, where: null, order: [], pos: g.pos, named };
     }
     const src = this.source(g);
     return this.loop({ walks: src.walks }, [g.where, s.body], () => this.scoped(() => {
       if (g.vars.length > 1) { src.iv = this.declare(g.vars[0], INT, g.pos); src.v = this.declare(g.vars[1], src.vt, g.pos); } else src.v = this.declare(g.vars[0], src.vt, g.pos);
       src.v.loopVar = true;
-      if (g.where) src.where = this.fit(this.ex(g.where, BOOL), BOOL, g.where.pos);
+      if (g.where) src.where = this.filter(g.where);
       if (s.par && src.kind !== 'table') this.err('`par for` works on tables', s.pos, 'for example: `par for p in Particle { ... }`');
-      return { s: 'For', par: s.par, g: src, b: this.block(s.body, null, false) };
+      const kept = (g.named || []).map((n, i) => { const f = src.vt.d.fields[i], v = this.declare(n, f.t, g.pos); v.loopVar = i === 0; return { s: 'Let', view: true, v, e: { h: 'Fld', e: { h: 'Var', v: src.v, t: src.vt, pos: g.pos }, f, t: f.t, pos: g.pos } }; });
+      const b = this.block(s.body, null, false); b.ss.unshift(...kept); return { s: 'For', par: s.par, g: src, b };
     }));
+  }
+  // A loop with `order by` asks every row first. This is what it keeps of each: the row, and what its `where` found then
+  eKept(e) {
+    const vals = e.names.map(n => this.ex({ k: 'Name', n, pos: e.pos })), d = { k: 'struct', name: 'Kept', sym: `kept$${this.varId++}`, label: 'Kept', mod: this.mod, pos: e.pos, keys: [], variants: [] };
+    d.fields = vals.map((v, i) => ({ name: e.names[i], owner: d, id: this.fieldId++, i, t: v.t, pos: e.pos })); return { h: 'Struct', vals, order: vals.map((_, i) => i), t: this.ty.struct(d) };
   }
   sReturn(s) {
     const inst = this.fx.inst; let e = null;
@@ -2293,7 +2302,7 @@ class Lower {
   withMuts(nodes, f) { const s = this.smut; this.smut = this.mutsIn(nodes); const r = f(); this.smut = s; return r; }
   stmt(s) { if (!this.dead) this['s' + s.s](s); }
   bindVar(v, l, own, fr) { const m = { l: l.map(e => { const x = this.loc(e.t); this.set(x, e); return x; }), own }; this.vmap.set(v, m); this.weakFlag(v); if (own && this.heap(v.t)) this.hold(v.t, m.l, fr); return m; }
-  sLet(s) { this.withMuts(s.e, () => { const fr = this.frames[this.frames.length - 1]; this.push(); const v = this.ev(s.e); if (!this.dead) this.bindVar(s.v, this.take(v), true, fr); this.pop(); }); }
+  sLet(s) { if (s.view) { this.vmap.set(s.v, { l: this.ev(s.e).l, own: false }); return this.weakFlag(s.v); } this.withMuts(s.e, () => { const fr = this.frames[this.frames.length - 1]; this.push(); const v = this.ev(s.e); if (!this.dead) this.bindVar(s.v, this.take(v), true, fr); this.pop(); }); }
   sLetElse(s) {
     this.withMuts(s.e, () => {
       const fr = this.frames[this.frames.length - 1]; this.push(); const v = this.ev(s.e), has = this.tmp(this.present(v.t, v.l)), l = this.take(v).slice(v.t.of.k === 'link' ? 0 : 1).map(e => this.tmp(e)); this.pop();
@@ -2520,7 +2529,7 @@ class Lower {
     this.pop();
   }
   busy(b) { return b.ss.some(x => (x.s === 'Assign' && this.ck.root(x.place).h === 'Col') || (x.s === 'Expr' && x.e.h === 'Call' && x.e.fn.eff.writes.size > 0)); } // does every turn change something?
-  where(g, cont) { if (g.where) this.withMuts(g.where, () => { this.push(); const c = this.tmp(this.ev(g.where).l[0]); this.pop(); this.iff(this.not(c), () => this.br(cont)); }); }
+  where(g, cont) { if (Array.isArray(g.where)) this.conds(g.where, () => this.exitTo(cont, this.frames.length - 1)); else if (g.where) this.withMuts(g.where, () => { this.push(); const c = this.tmp(this.ev(g.where).l[0]); this.pop(); this.iff(this.not(c), () => this.br(cont)); }); }
   gen(g, eff, body, s) {
     const run = f => { this.blk(cont => { this.push(); this.where(g, cont); f(cont, this.frames.length - 1); this.pop(); }); };
     if (g.kind === 'range') {
@@ -2827,7 +2836,7 @@ class Lower {
   }
   // Sums of floats over a table run in eight fixed lanes: fast, and the same answer on every machine.
   lanes(h) {
-    const g = h.gs[0], et = this.ty.vecOf(h.t) || h.t; if (h.gs.length > 1 || g.kind !== 'table' || !isFloat(et) || this.ty.leaves(h.t).length > 4) return null;
+    const g = h.gs[0], et = this.ty.vecOf(h.t) || h.t; if (h.gs.length > 1 || g.kind !== 'table' || Array.isArray(g.where) || !isFloat(et) || this.ty.leaves(h.t).length > 4) return null;
     const plain = x => { if (Array.isArray(x)) return x.every(plain); if (!x || typeof x !== 'object') return true; if (x.h && !(['Const', 'Arith', 'VArith', 'Cmp', 'And', 'Or', 'Not', 'Cast', 'Un', 'Fld'].includes(x.h) || (x.h === 'Var' && !this.heap(x.t)) || (x.h === 'Col' && !this.heap(x.t)) || (x.h === 'B' && ['sqrt', 'abs', 'min', 'max', 'dot', 'floor', 'ceil', 'clamp'].includes(x.f)))) return false; if (x.h === 'Arith' && isInt(x.t) && (x.op === '/' || x.op === '%' || this.checked)) return false; if (x.h === 'Cmp' && !isNum(x.a.t) && x.a.t !== BOOL && x.a.t.k !== 'link') return false; for (const k in x) if (!['t', 'v', 'f', 'table', 'et'].includes(k) && !plain(x[k])) return false; return true; };
     if (!plain(h.body) || (g.where && !plain(g.where))) return null;
     const T = this.tmap.get(g.table); this.usesTable(T); const n = this.loc('i32'), m = this.ty.leaves(h.t), W = 8, acc = Array.from({ length: W }, () => m.map(l => { const x = this.loc(l.mt); this.set(x, C(l.mt, 0)); return x; })), mt = m[0].mt; this.set(n, T.n);
@@ -3565,7 +3574,7 @@ const EXAMPLES = [
  {
   "id": "maze",
   "name": "Maze",
-  "src": "// The shortest way out of a maze.\n//\n// Cells link to each other freely, even\n// in circles. That is awkward in Rust.\n\nstruct At { x: int, y: int }\ntable Cell {\n  at: At key\n  wall: bool\n  from: Cell?  // how we got here\n  on_path: bool = false\n}\n\nlet map = [\n  \"#####################\",\n  \"#S..#.....#.......#.#\",\n  \"###.#.###.#.#####.#.#\",\n  \"#...#.#...#.#...#...#\",\n  \"#.###.#.###.#.#.###.#\",\n  \"#.....#.....#.#...#.#\",\n  \"#####.#######.###.#.#\",\n  \"#...#.......#...#...#\",\n  \"#.#.#######.###.###.#\",\n  \"#.#...........#....E#\",\n  \"#####################\"]\n\nfor y, row in map { for x, c in row.chars() { new Cell(At(x, y), c == \"#\") } }\n\nlet start = Cell[At(1, 1)]!\nlet goal = Cell[At(19, 9)]!\n\nvar edge = [start]\nvar steps = 0\nwhile goal.from == none and len(edge) > 0 {\n  var next: [Cell] = []\n  for c in edge {\n    for d in [At(1, 0), At(-1, 0), At(0, 1), At(0, -1)] {\n      if let n = Cell[c.at + d] and not n.wall and n.from == none and n != start {\n        n.from = c\n        next.push(n)\n      }\n    }\n  }\n  edge = next\n  steps += 1\n}\n\nvar c = goal.from\nwhile let p = c { p.on_path = true; c = p.from }\n\nfor y, row in map {\n  print([if Cell[At(x, y)]!.on_path { \"o\" } else { ch } for x, ch in row.chars()].join(\"\"))\n}\nprint(\"{steps} steps\")\n",
+  "src": "// The shortest way out of a maze.\n//\n// Cells link to each other freely, even\n// in circles. That is awkward in Rust.\n\nstruct At { x: int, y: int }\ntable Cell {\n  at: At key\n  wall: bool\n  from: Cell?  // how we got here\n  on_path: bool = false\n}\n\nlet map = [\n  \"#####################\",\n  \"#S..#.....#.......#.#\",\n  \"###.#.###.#.#####.#.#\",\n  \"#...#.#...#.#...#...#\",\n  \"#.###.#.###.#.#.###.#\",\n  \"#.....#.....#.#...#.#\",\n  \"#####.#######.###.#.#\",\n  \"#...#.......#...#...#\",\n  \"#.#.#######.###.###.#\",\n  \"#.#...........#....E#\",\n  \"#####################\"]\n\nfor y, row in map { for x, c in row.chars() { new Cell(At(x, y), c == \"#\") } }\n\nlet start = Cell[At(1, 1)]!\nlet goal = Cell[At(19, 9)]!\n\nvar edge = [start]\nvar steps = 0\nwhile goal.from == none and len(edge) > 0 {\n  var next: [Cell] = []\n  for c in edge {\n    for d in [At(1, 0), At(-1, 0), At(0, 1), At(0, -1)] where let n = Cell[c.at + d] and not n.wall and n.from == none and n != start {\n      n.from = c\n      next.push(n)\n    }\n  }\n  edge = next\n  steps += 1\n}\n\nvar c = goal.from\nwhile let p = c { p.on_path = true; c = p.from }\n\nfor y, row in map {\n  print([if Cell[At(x, y)]!.on_path { \"o\" } else { ch } for x, ch in row.chars()].join(\"\"))\n}\nprint(\"{steps} steps\")\n",
   "no": 0
  },
  {

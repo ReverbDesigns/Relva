@@ -1,0 +1,166 @@
+=== where let opens what may be none
+table J { n: int key, ahead: J? }
+let a = new J(1, none)
+let b = new J(2, a)
+let c = new J(3, b)
+for j in J where let x = j.ahead { print(j.n, x.n) }
+for j in J where let x = j.ahead and x.n > 1 { print("and", j.n, x.n) }
+for j in J where j.n > 1 and let x = j.ahead and let y = x.ahead { print("three", j.n, x.n, y.n) }
+print([x.n * 10 + j.n for j in J where let x = j.ahead], sum(x.n for j in J where let x = j.ahead), count(j for j in J where let x = j.ahead))
+print(argmin(-x.n for j in J where let x = j.ahead) == c, first(x for j in J where let x = j.ahead)! == a, any(x.n > 2 for j in J where let x = j.ahead), max(x.n for j in J where let x = j.ahead)!)
+print([x.n * k for j in J where let x = j.ahead for k in 0..x.n + 1 where let y = J[k]])
+//> 2 1
+//> 3 2
+//> and 3 2
+//> three 3 2 1
+//> [12, 23] 3 2
+//> true true false 2
+//> [1, 2, 4]
+=== where let in lists, ranges, texts and back links
+table Team { name: text key, players: back Player.team }
+table Player { name: text, team: Team?, best: int? }
+let red = new Team("red")
+new Player("Ann", red, 7)
+new Player("Bob", none, 9)
+new Player("Cat", red, none)
+new Player("Dan", red, 4)
+print([p.name + ":{b}" for p in red.players where let b = p.best])
+let words: [[text]] = [["b", "a"], [], ["c"]]
+for i, w in words where let f = first(x for x in w order by x) { print(i, f, w) }
+for i in 0..4 where i != 1 and let t = Team[["red", "red", "blue", "red"][i]] { print(i, t.name) }
+for l in "x 1\ny\nz 22".lines() where let n = l.words().last() { if len(n) < 2 { continue }; print(n) }
+print(sum(float(b) for p in Player where let b = p.best and let t = p.team), [t.name for p in Player where let t = p.team and p.best == none])
+//> ["Ann:7", "Dan:4"]
+//> 0 a ["b", "a"]
+//> 2 c ["c"]
+//> 0 red
+//> 3 red
+//> 22
+//> 11.0 ["red"]
+=== with `order by`, every row is asked before the first round
+table J { n: int key, ahead: J? }
+let a = new J(1, none)
+let b = new J(2, a)
+new J(3, b)
+for j in J where j.ahead != none order by j.n desc { print(j.n, j.ahead?.n); for k in J { k.ahead = none } }
+//> 3 2
+//> 2 none
+=== with `order by`, a name keeps what was found when its row was asked
+table J { n: int key, ahead: J?, note: text? }
+let a = new J(1, none, "one")
+let b = new J(2, a, none)
+new J(3, b, "three")
+for j in J where let x = j.ahead order by j.n desc { print(j.n, x.n, j.ahead?.n); for k in J { k.ahead = none } }
+for j in J where let s = j.note and len(s) > 2 order by s desc { print(j.n, s, j.note); for k in J { k.note = "new" }; if s == "one" { break } }
+let lists: [[int]] = [[3, 1], [], [2], [9, 9, 9]]
+for xs in lists where let m = min(x for x in xs) and m < 9 order by m { print(m, xs); if m == 1 { continue }; print("last") }
+print([s + "{m}" for s in ["a", "", "bba", "ba"] where let m = s.find("a") order by m desc])
+//> 3 2 2
+//> 2 1 none
+//> 3 three three
+//> 1 one new
+//> 1 [3, 1]
+//> 2 [2]
+//> last
+//> ["bba2", "ba1", "a0"]
+=== a name after where can cover the loop variable
+table J { n: int, ahead: J? }
+let a = new J(1, none)
+let b = new J(2, a)
+new J(3, b)
+for j in J where let j = j.ahead { print(j.n) }
+for j in J where let j = j.ahead and let j = j.ahead order by j.n desc { print("far", j.n) }
+for j in J where let j = j.ahead order by j.n desc { print(j.n) }
+//> 1
+//> 2
+//> far 1
+//> 2
+//> 1
+=== a commit in a loop with where let
+table J { id: int key, n: int, ahead: J? }
+let one = new J(1, 10, none)
+new J(2, 20, one)
+new J(3, 30, one)
+for i in 0..5 where let j = J[i] {
+  let was = j.n
+  if i == 1 { delete j; commit }
+  if let j = j { print("still here", was, j.ahead == none) } else { print("gone", was) }
+}
+for i in 0..4 where let n = J[i]?.n order by i desc { delete J[i]!; commit; print(i, n, len(J)) }
+//> gone 10
+//> still here 20 true
+//> still here 30 true
+//> 3 30 1
+//> 2 20 0
+=== a commit is refused while the loop keeps rows
+table J { id: int key, ahead: J? }
+for i in 0..4 where let j = J[i] order by i desc { delete j; commit }
+//! `commit` can't run while looping over a list that contains links
+=== deleting with where let
+table Joint { n: int, ahead: Joint? }
+let a = new Joint(1, none)
+let b = new Joint(2, a)
+let c = new Joint(3, b)
+new Joint(4, c)
+delete b
+delete j for j in Joint where let x = j.ahead and doomed(x)
+print([j.n for j in Joint where not doomed(j)])
+commit
+print([j.n for j in Joint], [x.n for j in Joint where let x = j.ahead])
+//> [1]
+//> [1] []
+=== where let in a par for
+table Bead { n: int, ahead: Bead?, gap: int, name: text }
+var last: Bead? = none
+for i in 0..5000 { last = new Bead(i * i % 97, if i % 3 == 0 { none } else { last }, 0, "b{i}") }
+var total = 0
+par for b in Bead where let a = b.ahead and a.n > 5 { b.gap = a.n - b.n; total += 1 }
+par for b in Bead where let a = b.ahead and a.name.starts_with("b1") { b.gap = len(a.name) }
+var t2 = 0; var g2 = 0
+for b in Bead { var g = 0; if let a = b.ahead { if a.n > 5 { g = a.n - b.n; t2 += 1 }; if a.name.starts_with("b1") { g = len(a.name) } }; assert(b.gap == g); g2 += g }
+print(total == t2, sum(b.gap for b in Bead) == g2, total > 2000)
+//> true true true
+=== a par for can't change what its where let reads from other rows
+table Bead { n: int, ahead: Bead? }
+par for b in Bead where let a = b.ahead { b.n = a.n }
+//! this loop can't run in parallel: it changes `Bead.n` while also reading it from other rows
+=== a par for can't change the row that where let found
+table Bead { n: int, ahead: Bead? }
+par for b in Bead where let a = b.ahead { a.n = 1 }
+//! this loop can't run in parallel: it changes `Bead.n` on rows other than `b`
+=== where let inside tries, with texts and lists
+table P { id: int key, name: text?, tags: [text], next: P? }
+var last: P? = none
+for i in 0..6 { last = new P(i, if i % 2 == 0 { "n{i}" } else { none }, ["t{i}", "u"], last) }
+fn look(k: int) -> [text] = attempt {
+  for p in P where let s = p.name and let q = p.next order by p.id desc { q.name = s + "!"; p.tags.push(q.tags[0]); if p.id == k { reject [s + r.tags.join("") for r in P where let s = r.name] } }
+  reject ["all"]
+}
+print(look(4), look(2), look(9), [s for p in P where let s = p.name])
+//> ["n0t0u", "n2t2u", "n4!t3u", "n4t4ut3"] ["n0t0u", "n2!t1u", "n2t2ut1", "n4!t3u", "n4t4ut3"] ["all"] ["n0", "n2", "n4"]
+=== what a loop with where let reads
+table J { n: int, ahead: J?, w: int }
+fn weigh() -> int { var t = 0; for j in J where let x = j.ahead order by j.w { t += x.n }; return t }
+print(weigh())
+//> 0
+//~ weigh()  pure
+//~   reads    J.ahead, J.n, J.w
+=== where let needs something that can be none
+for x in [1, 2] where let y = x { print(y) }
+//! `where let` needs something that can be `none`, but this is always `int`
+//! use a plain `let y = ...`
+=== a name from where can't be changed
+for x in [1, 2] where let y = first([x]) order by y { y = 3 }
+//! `y` can't be changed
+=== a name from where ends with the loop
+for x in [1, 2] where let y = first([x]) { print(y) }
+print(y)
+//! there is nothing called `y` here
+=== where let doesn't go with or
+for x in [1, 2] where let y = first([x]) or true { print(y) }
+//! expected `{` here, found `or`
+=== a stop inside where let
+fn find(i: int) -> int? { if i == 2 { assert(false, "no two") }; return if i % 2 == 1 { i } else { none } }
+for i in 0..5 where let x = find(i) { print(x) }
+//> 1
+//x no two

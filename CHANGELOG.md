@@ -2,6 +2,10 @@
 
 Versions count in hundredths now, because 0.6 sounded closer to finished than it is. What was called 0.1 to 0.6 is 0.01 to 0.06 here. Older commits and branches keep the old names. npm allows no zero in front of a number, so there 0.06 is written 0.0.6.
 
+## After 0.09
+
+* **`where let`.** `for u in Unit where let t = u.target { ... }` takes only the units that have a target, and names it. It works in lists, sums and `delete ... for` as well, together with other conditions, as in `where let t = u.target and t.hp > 0`.
+
 ## 0.09
 
 * **See what a deletion would take along, before it happens.** `attempt { delete c; cascade(); reject doomed() }` is a complete preview, and nothing is deleted. `cascade()` marks every row that the next `commit` would remove, and `doomed()` lists how many rows of each table are marked, and which fields would lose links to them. A program with a function of its own called `cascade` has to rename it. One with a type called `Doomed` keeps it.

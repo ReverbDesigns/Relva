@@ -272,7 +272,7 @@ export class Lower {
   withMuts(nodes, f) { const s = this.smut; this.smut = this.mutsIn(nodes); const r = f(); this.smut = s; return r; }
   stmt(s) { if (!this.dead) this['s' + s.s](s); }
   bindVar(v, l, own, fr) { const m = { l: l.map(e => { const x = this.loc(e.t); this.set(x, e); return x; }), own }; this.vmap.set(v, m); this.weakFlag(v); if (own && this.heap(v.t)) this.hold(v.t, m.l, fr); return m; }
-  sLet(s) { this.withMuts(s.e, () => { const fr = this.frames[this.frames.length - 1]; this.push(); const v = this.ev(s.e); if (!this.dead) this.bindVar(s.v, this.take(v), true, fr); this.pop(); }); }
+  sLet(s) { if (s.view) { this.vmap.set(s.v, { l: this.ev(s.e).l, own: false }); return this.weakFlag(s.v); } this.withMuts(s.e, () => { const fr = this.frames[this.frames.length - 1]; this.push(); const v = this.ev(s.e); if (!this.dead) this.bindVar(s.v, this.take(v), true, fr); this.pop(); }); }
   sLetElse(s) {
     this.withMuts(s.e, () => {
       const fr = this.frames[this.frames.length - 1]; this.push(); const v = this.ev(s.e), has = this.tmp(this.present(v.t, v.l)), l = this.take(v).slice(v.t.of.k === 'link' ? 0 : 1).map(e => this.tmp(e)); this.pop();
@@ -499,7 +499,7 @@ export class Lower {
     this.pop();
   }
   busy(b) { return b.ss.some(x => (x.s === 'Assign' && this.ck.root(x.place).h === 'Col') || (x.s === 'Expr' && x.e.h === 'Call' && x.e.fn.eff.writes.size > 0)); } // does every turn change something?
-  where(g, cont) { if (g.where) this.withMuts(g.where, () => { this.push(); const c = this.tmp(this.ev(g.where).l[0]); this.pop(); this.iff(this.not(c), () => this.br(cont)); }); }
+  where(g, cont) { if (Array.isArray(g.where)) this.conds(g.where, () => this.exitTo(cont, this.frames.length - 1)); else if (g.where) this.withMuts(g.where, () => { this.push(); const c = this.tmp(this.ev(g.where).l[0]); this.pop(); this.iff(this.not(c), () => this.br(cont)); }); }
   gen(g, eff, body, s) {
     const run = f => { this.blk(cont => { this.push(); this.where(g, cont); f(cont, this.frames.length - 1); this.pop(); }); };
     if (g.kind === 'range') {
@@ -806,7 +806,7 @@ export class Lower {
   }
   // Sums of floats over a table run in eight fixed lanes: fast, and the same answer on every machine.
   lanes(h) {
-    const g = h.gs[0], et = this.ty.vecOf(h.t) || h.t; if (h.gs.length > 1 || g.kind !== 'table' || !isFloat(et) || this.ty.leaves(h.t).length > 4) return null;
+    const g = h.gs[0], et = this.ty.vecOf(h.t) || h.t; if (h.gs.length > 1 || g.kind !== 'table' || Array.isArray(g.where) || !isFloat(et) || this.ty.leaves(h.t).length > 4) return null;
     const plain = x => { if (Array.isArray(x)) return x.every(plain); if (!x || typeof x !== 'object') return true; if (x.h && !(['Const', 'Arith', 'VArith', 'Cmp', 'And', 'Or', 'Not', 'Cast', 'Un', 'Fld'].includes(x.h) || (x.h === 'Var' && !this.heap(x.t)) || (x.h === 'Col' && !this.heap(x.t)) || (x.h === 'B' && ['sqrt', 'abs', 'min', 'max', 'dot', 'floor', 'ceil', 'clamp'].includes(x.f)))) return false; if (x.h === 'Arith' && isInt(x.t) && (x.op === '/' || x.op === '%' || this.checked)) return false; if (x.h === 'Cmp' && !isNum(x.a.t) && x.a.t !== BOOL && x.a.t.k !== 'link') return false; for (const k in x) if (!['t', 'v', 'f', 'table', 'et'].includes(k) && !plain(x[k])) return false; return true; };
     if (!plain(h.body) || (g.where && !plain(g.where))) return null;
     const T = this.tmap.get(g.table); this.usesTable(T); const n = this.loc('i32'), m = this.ty.leaves(h.t), W = 8, acc = Array.from({ length: W }, () => m.map(l => { const x = this.loc(l.mt); this.set(x, C(l.mt, 0)); return x; })), mt = m[0].mt; this.set(n, T.n);
