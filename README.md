@@ -390,7 +390,7 @@ leave(text)
 
 ## How far to trust it
 
-This is version 0.07, a prototype. Please don't build anything important on it yet. If you have an older version, please update. All of them had [bugs](CHANGELOG.md) that could give wrong answers without any error.
+This is version 0.08, a prototype. Please don't build anything important on it yet. If you have an older version, please update. All of them had [bugs](CHANGELOG.md) that could give wrong answers without any error.
 
 What has been checked:
 

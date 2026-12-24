@@ -2,9 +2,12 @@
 
 Versions count in hundredths now, because 0.6 sounded closer to finished than it is. What was called 0.1 to 0.6 is 0.01 to 0.06 here. Older commits and branches keep the old names. npm allows no zero in front of a number, so there 0.06 is written 0.0.6.
 
-## After 0.07
+## 0.08
 
 * **The language is called Relva now.** Up to 0.07 it was called Verdigris. The command `vg` is now `relva`, and files ended in `.vg` where they end in `.rv` now. Nothing else about the language is different.
+* **One C library can hold many worlds.** Every call from C names its world now, as in `game_join(world, "Ada")`, so programs that call a library have to be changed. Rows know their world. Each world has its own data, errors, texts and random numbers, and if one stops, the others go on. There can be up to 4,095 at a time. [The guide](docs/guide.md#from-c-and-c) shows the new calls.
+* **Windows.** Native programs and C libraries work there with `gcc` from MinGW-w64, and the tests run on Windows too. `-o game.dll` makes a library that programs made with Visual C++ can use as well. The rows of a `par for` that tries things take turns there.
+* **Much faster on processors from AMD.** All columns began at the same place in their ranges of memory, and those processors are slow with that. On an AMD EPYC 7763, `bench/particles.rv` takes 72 ms and not 826, and `bench/nbody.rv` 363 ms and not 588. On an Intel Xeon, `bench/graph.rv` became a fifth faster as well.
 * **Making a program can't destroy its source.** `relva build game.txt` wrote the finished program over `game.txt`, because it only knew to take away its own ending. It refuses such a name now.
 
 ## 0.07
