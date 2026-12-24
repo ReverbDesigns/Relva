@@ -27,12 +27,15 @@ if (flag('--lib') && cmd !== 'build') { console.error('`--lib` goes with `build`
 if (flag('--lib') && flag('--js')) { console.error('one at a time, please: `--js` for JavaScript or `--lib` for C and C++'); process.exit(2); }
 if (!fs.existsSync(file)) { console.error(`there is no file ${file}`); process.exit(2); }
 const src = fs.readFileSync(file, 'utf8'), from = { name: file, load: fileLoader(file) }, bail = es => { for (const e of es) console.error(formatError(src, e, file) + '\n'); process.exit(1); };
+// On Windows, the assembler and the linker know only the letters of the language that Windows is set to, so a folder like C:\\Users\\Łukasz may stop them. There gcc works inside the folder for such files, with short names, and leaves its own in a folder that everybody has.
+const windows = process.platform === 'win32', aside = windows && /[^ -~]/.test(os.tmpdir()) && process.env.PUBLIC;
 export function build(c, out, paranoid, lib) { // `lib`: '.a' or '.so'
-  const tmp = path.join(os.tmpdir(), `vg-${process.pid}.c`); fs.writeFileSync(tmp, c);
-  const r = spawnSync('gcc', [...gccOptions(paranoid, lib), ...(lib === '.a' ? ['-c'] : lib ? ['-shared'] : []), '-o', out, tmp, ...(lib === '.a' ? [] : ['-lm'])], { encoding: 'utf8' }); fs.unlinkSync(tmp);
-  if (r.error?.code === 'ENOENT') return false; if (r.status) { console.error(r.stderr); process.exit(3); } return true;
+  const dir = os.tmpdir(), name = `vg-${process.pid}`, tmp = path.join(dir, name + '.c'), made = path.join(dir, name + '.out'), [to, from, how] = windows ? [name + '.out', name + '.c', { cwd: dir, env: { ...process.env, ...(aside ? { TMP: aside, TEMP: aside } : {}) } }] : [out, tmp, {}]; fs.writeFileSync(tmp, c);
+  const r = spawnSync('gcc', [...gccOptions(paranoid, lib), ...(lib === '.a' ? ['-c'] : lib ? ['-shared'] : []), '-o', to, from, ...(lib === '.a' ? [] : ['-lm'])], { encoding: 'utf8', ...how }); fs.unlinkSync(tmp);
+  if (r.error?.code === 'ENOENT') return false; if (r.status) { console.error(r.stderr); process.exit(3); }
+  if (windows) { try { fs.copyFileSync(made, out); } catch { console.error(`${out} can't be written. Is it still running?`); process.exitCode = 3; } fs.rmSync(made, { force: true, maxRetries: 9 }); if (process.exitCode) process.exit(); } return true;
 }
-function asProgram(out) { return process.platform === 'win32' && !/\.exe$/i.test(out) ? out + '.exe' : out; } // Windows starts only files with such a name
+function asProgram(out) { return windows && !/\.exe$/i.test(out) ? out + '.exe' : out; } // Windows starts only files with such a name
 const noGcc = 'gcc was not found, and making a native program needs it';
 if (cmd === 'check') { const r = check(src, from); if (!r.ok) bail(r.errors); console.log('no mistakes found'); }
 else if (cmd === 'effects') { const r = check(src, from); if (!r.ok) bail(r.errors); for (const e of describeEffects(r.ck)) console.log(effectText(e)); }

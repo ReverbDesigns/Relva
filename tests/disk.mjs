@@ -26,4 +26,6 @@ for (const how of [[], ['--wasm']]) {
   is(name('200,000 calls inside each other'), run('deep.vg', '200000'), '200000'); is(name('without end'), run('deep.vg', '-1'), 'stopped: too much recursion: a function kept calling itself');
   is(name('a stop in another file'), run('lib/main.vg'), 'stopped at line 2 of lib/side.vg: index 5 is outside a list of length 2');
 }
+const far = at('東京 Ж'), o = { cwd: far, encoding: 'utf8', env: { ...process.env, TMPDIR: far, TEMP: far, TMP: far } }, there = (...a) => { const r = spawnSync('node', [vg, ...a], o); return r.stdout + r.stderr; }; // gcc for Windows can't write into every folder
+fs.mkdirSync(far); fs.writeFileSync(path.join(far, 'ö.vg'), 'print("here")\n'); is('run in a folder with a name in other letters', there('run', 'ö.vg'), 'here\n'); is('build there', there('build', 'ö.vg') + spawnSync(path.join(far, 'ö'), o).stdout, 'here\n'); is('nothing else left there', fs.readdirSync(far).sort().join(), windows ? 'ö.exe,ö.vg' : 'ö,ö.vg');
 fs.rmSync(dir, { recursive: true, maxRetries: 9 }); console.log(`${n - bad} of ${n} disk checks pass`); process.exit(bad ? 1 : 0);
