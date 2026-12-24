@@ -355,7 +355,7 @@ You need [Node](https://nodejs.org) 20 or newer. With `gcc`, on Linux or Windows
 To use it in a project of your own:
 
 ```sh
-npm install --save-dev github:ReverbDesigns/verdigris-lang
+npm install --save-dev relva
 npx relva run game.rv
 npx relva build game.rv --js
 npx relva build game.rv --lib
