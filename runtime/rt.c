@@ -607,12 +607,9 @@ RT(rt_compact) void rt_compact(P b, i32 w, P holes, i32 nd, i32 n) { // slide th
   }
   for (i32 k = 0; k < nd; k++) { i64 a = (i64)h[k] + 1, z = k + 1 < nd ? h[k + 1] : n; if (z > a) { memmove(b + to * w, b + a * w, (size_t)((z - a) * w)); to += z - a; } }
 }
-RT(rt_unlist) void rt_unlist(P p, i32 n, u32 r) { // take row r out of the n rows of a back list, which begin 4 bytes after p. It is in there once
-  if (n <= 16) { u32 *b = (u32 *)(p + 4), y = b[--n]; while (y != r) { u32 z = b[--n]; b[n] = y; y = z; } return; } // from the end, handing each item to the place before it
-  // In a longer list, every item of a piece is looked at, without a question after each one that the processor would have to guess. So it can compare many at a time
-  u32 *a = (u32 *)(p + 4); i32 i = n, at = 0;
-  for (; i > 64; i -= 64) { u32 *b = a + i - 64; i32 hit = 0; for (i32 k = 0; k < 64; k++) hit |= b[k] == r ? k + 1 : 0; if (hit) { at = i - 65 + hit; break; } }
-  if (i <= 64) for (i32 k = 0; k < i; k++) at |= a[k] == r ? k : 0;
+RT(rt_unlist) void rt_unlist(P p, i32 n, u32 r) { // take row r out of the n rows of a short back list, which begin 4 bytes after p. It is in there once
+  u32 *a = (u32 *)(p + 4); if (n <= 16) { u32 y = a[--n]; while (y != r) { u32 z = a[--n]; a[n] = y; y = z; } return; } // from the end, handing each item to the place before it
+  i32 at = 0; for (i32 k = 0; k < n; k++) at |= a[k] == r ? k : 0; // every item is looked at, without a question after each one that the processor would have to guess. So it can compare many at a time
   memmove(a + at, a + at + 1, (size_t)(n - 1 - at) * 4);
 }
 

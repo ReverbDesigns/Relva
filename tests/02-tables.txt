@@ -655,3 +655,34 @@ print([j.n for j in a.js])
 //> [0, 2, 4] [1, 3, 5]
 //> [0, 2, 4, 0, 20, 40, 0, 0]
 //> [0, 2, 4, 0, 20, 40, 0, 0, 7]
+=== a long list of back-links loses rows here and there, and keeps its order
+table T { n: int key, js: back J.t }
+table J { t: T?, n: int }
+let a = new T(1)
+let b = new T(2)
+for i in 0..1000 { new J(a, i) }
+fn look(t: T) -> text { let ns = [j.n for j in t.js]; return "{len(t.js)} {ns.len} {sum(ns)} {all(ns[i] < ns[i + 1] for i in 0..ns.len - 1)} {if ns.len > 0 { ns[0] } else { -1 }}" }
+for j in J { if j.n % 3 == 0 { j.t = b } }
+print(look(a), look(b))
+fn ask(t: T, to: T?) -> text = attempt { for j in [j for j in t.js where j.n % 7 != 0] { j.t = to }; new J(t, 5000); reject look(t) }
+print(ask(a, b), ask(a, none), look(a), look(b))
+attempt { for j in [j for j in a.js where j.n < 900] { j.t = none } }
+print(look(a), look(b))
+for k in 0..20 { if let j = first(b.js) { j.t = none } }
+print(look(b), sum(j.n for j in b.js where j.n % 2 == 0))
+for j in J { if j.n % 5 == 0 { delete j } }
+commit
+print(look(T[1]!), look(T[2]!))
+for j in [j for j in T[2]!.js] { if j.n > 500 { j.t = T[1]! } }
+print(len(T[1]!.js), [j.n for j in T[1]!.js][60..66], look(T[2]!))
+for j in J { delete j }
+commit
+print(look(T[1]!), look(T[2]!)); new J(T[1]!, 7); print(look(T[1]!))
+//> 666 666 332667 true 1 334 334 166833 true 0
+//> 96 96 52383 true 7 96 96 52383 true 7 666 666 332667 true 1 334 334 166833 true 0
+//> 66 66 62667 true 901 334 334 166833 true 0
+//> 314 314 166263 true 60 82896
+//> 53 53 50332 true 901 251 251 133188 true 63
+//> 187 [528, 531, 534, 537, 543, 546] 117 117 32688 true 63
+//> 0 0 0 true -1 0 0 0 true -1
+//> 1 1 7 true 7
