@@ -3078,8 +3078,10 @@ const BIN = { add: '+', sub: '-', mul: '*', div: '/', and: '&', or: '|', xor: '^
 // How gcc turns the C into a program, fast or with every memory detector on. `-ffp-contract=off` keeps a * b + c in two steps, each with its own rounding,
 // as WebAssembly does it. Left to itself, gcc fuses them on computers that can, and then the same program gives other numbers there.
 // A library travels: it runs on every computer of the same kind, not only on one like this, and it brings no threads of its own. `-fexceptions` lets a C++ handler throw.
-const gccOptions = (paranoid, lib) => [...(paranoid ? ['-O1', '-g', '-DVG_ASAN', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-fno-sanitize=alignment'] : lib ? ['-O3'] : ['-O3', '-march=native', '-fopenmp']), ...(lib ? ['-fPIC', '-fexceptions'] : []),
-  '-w', '-fwrapv', '-fno-math-errno', '-ffp-contract=off', '-fstack-clash-protection'];
+// On Windows, gcc has no memory detectors, so only the checks of numbers and the count of blocks are left. A program there brings along what it needs of gcc, and gets a stack as large as elsewhere.
+const WINDOWS = globalThis.process?.platform === 'win32', DETECTORS = WINDOWS ? ['-fsanitize=undefined', '-fsanitize-undefined-trap-on-error'] : ['-fsanitize=address,undefined', '-fno-sanitize-recover=all'];
+const gccOptions = (paranoid, lib) => [...(paranoid ? ['-O1', '-g', '-DVG_ASAN', ...DETECTORS, '-fno-sanitize=alignment'] : lib ? ['-O3'] : ['-O3', '-march=native', '-fopenmp']), ...(lib ? ['-fPIC', '-fexceptions'] : []),
+  '-w', '-fwrapv', '-fno-math-errno', '-ffp-contract=off', ...(WINDOWS ? ['-static', '-Wl,--stack,16777216'] : ['-fstack-clash-protection'])];
 
 const stT = S => S.cols.length > 1 ? 'T$' + S.name : WT[S.cols[0].w];
 // `lib` is what emit_lib.js wrote: then there is no `main`, only doors for a program in C.
@@ -3204,7 +3206,7 @@ static inline i64 vg_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__builtin
     w('#endif\n}\nstatic void vg_close(void) {\n#ifndef VG_ASAN'); for (const S of prog.stores) w(`  if (${S.name}) munmap(${S.name}, ((size_t)1 << 31) * sizeof(${stT(S)}));`); w('#endif'); for (const g of [...prog.stores.map(S => S.name), ...prog.globals.map(g => g.id)]) w(`  ${g} = 0;`);
     w(`}\n${lib.doors}`); return out.join('\n') + '\n';
   }
-  w('int main(int argc, char **argv) {\n  rt_files = vg_files; rt_argc = argc; rt_argv = argv;'); if (out.some(l => l.includes('#pragma omp'))) w('  #pragma omp parallel'); w('  rt_guard();'); w('#ifndef VG_ASAN'); for (const S of prog.stores) w(`  ${S.name} = (${stT(S)} *)rt_col_reserve(sizeof(${stT(S)}));`); w('#endif');
+  w('int main(int argc, char **argv) {\n#ifdef _WIN32\n  rt_windows(&argc, &argv);\n#endif\n  rt_files = vg_files; rt_argc = argc; rt_argv = argv;'); if (out.some(l => l.includes('#pragma omp'))) w('  #pragma omp parallel'); w('  rt_guard();'); w('#ifndef VG_ASAN'); for (const S of prog.stores) w(`  ${S.name} = (${stT(S)} *)rt_col_reserve(sizeof(${stT(S)}));`); w('#endif');
   w(`  ${prog.main}();`); if (prog.frame) w(`  for (int i = 0; i < 60; i++) ${prog.frame}(i / 60.0);`); w('  rt_flush();'); if (fm.has('vg_fini')) w('  vg_fini(); if (rt_live) { fflush(stdout); fprintf(stderr, "LEAK: %lld blocks still held\\n", (long long)rt_live); return 99; }'); w('  return 0;\n}');
   return out.join('\n') + '\n';
 }

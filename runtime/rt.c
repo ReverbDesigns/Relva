@@ -41,11 +41,17 @@ static int memcmp_(const void *a, const void *b, size_t n) { const u8 *x = a, *y
 #include <math.h>
 #include <time.h>
 #include <unistd.h>
-#include <sys/mman.h>
-#include <signal.h>
 #include <fcntl.h>
 #include <sys/stat.h>
+#ifdef _WIN32
+#include "windows.h"
+#else
+#include <sys/mman.h>
+#include <signal.h>
 #include <ucontext.h>
+static inline P rt_pages(size_t n) { P p = mmap(0, n, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0); return p == MAP_FAILED ? 0 : p; } // addresses without memory behind them
+static inline int rt_pages_open(P p, size_t n) { return !mprotect(p, n, PROT_READ | PROT_WRITE); } // now with memory, all zero
+#endif
 #ifdef VG_LIB
 #include <setjmp.h>
 #include <stdarg.h>
@@ -87,7 +93,16 @@ static COLD _Noreturn void rt_trap_(i32 code, i32 line, i64 a, i64 b) {
   fflush(stderr); _exit(101);
 }
 // Runaway recursion runs into the guard page below the stack. That is safe, but deserves words: say what happened and keep what was printed.
-static _Thread_local char rt_alt[1 << 16]; static int rt_dying;
+static int rt_dying;
+static COLD _Noreturn void rt_too_deep(void) {
+  rt_kid_end(); if (__atomic_exchange_n(&rt_dying, 1, __ATOMIC_SEQ_CST)) for (;;) pause(); // another thread is already saying it
+  rt_flush(); fflush(stdout); fprintf(stderr, "stopped: too much recursion: a function kept calling itself\n"); fflush(stderr); _exit(101);
+}
+#ifdef _WIN32
+static COLD long rt_fault(void *what) { if (rt_stack_is_full(what)) rt_too_deep(); return 0; } // anything else is a mistake in the compiler, so crash openly
+static __attribute__((noinline, unused)) void rt_guard(void) { rt_watch_stack(rt_fault); }
+#else
+static _Thread_local char rt_alt[1 << 16];
 static COLD void rt_fault(int sig, siginfo_t *si, void *u) {
   P sp = 0;
 #if defined(__x86_64__) && defined(REG_RSP)
@@ -96,14 +111,14 @@ static COLD void rt_fault(int sig, siginfo_t *si, void *u) {
   sp = (P)((ucontext_t *)u)->uc_mcontext.sp;
 #endif
   i64 d = (P)si->si_addr - sp; if (sp && (d < -262144 || d > 262144)) { signal(sig, SIG_DFL); raise(sig); return; } // not the stack: a mistake in the compiler, so crash openly
-  rt_kid_end(); if (__atomic_exchange_n(&rt_dying, 1, __ATOMIC_SEQ_CST)) for (;;) pause(); // another thread is already saying it
-  rt_flush(); fflush(stdout); fprintf(stderr, "stopped: too much recursion: a function kept calling itself\n"); fflush(stderr); _exit(101);
+  rt_too_deep();
 }
 // Not COLD: main always calls this, and gcc would then treat the whole program as rarely run and stop optimizing it.
 static __attribute__((noinline, unused)) void rt_guard(void) { // once per thread
   stack_t s; struct sigaction a; memset(&s, 0, sizeof s); memset(&a, 0, sizeof a); s.ss_sp = rt_alt; s.ss_size = sizeof rt_alt; sigaltstack(&s, 0);
   a.sa_sigaction = rt_fault; a.sa_flags = SA_SIGINFO | SA_ONSTACK; sigaction(SIGSEGV, &a, 0); sigaction(SIGBUS, &a, 0);
 }
+#endif
 #endif
 #ifdef __wasm__
 __attribute__((export_name("rt_trap")))
@@ -190,13 +205,14 @@ static P rt_col_grow(P b, i32 w, i32 oldcap, i32 newcap) { P q = rt_get((size_t)
 #else
 // A column gets its whole address range up front and is backed with memory as it fills. It never moves and is never copied.
 static P rt_col_reserve(i32 w) {
-  P p = mmap(0, ((size_t)1 << 31) * w, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
-  if (p == MAP_FAILED) rt_trap_(T_MEM, 0, 0, 0); return p;
+  P p = rt_pages(((size_t)1 << 31) * w); if (!p) rt_trap_(T_MEM, 0, 0, 0); return p;
 }
 static COLD P rt_col_grow(P b, i32 w, i32 oldcap, i32 newcap) {
   size_t a = ((size_t)(u32)oldcap * w + 4095) & ~(size_t)4095, z = ((size_t)(u32)newcap * w + 4095) & ~(size_t)4095;
-  if (z > a && mprotect(b + a, z - a, PROT_READ | PROT_WRITE)) rt_trap_(T_MEM, 0, 0, 0);
+  if (z > a && !rt_pages_open(b + a, z - a)) rt_trap_(T_MEM, 0, 0, 0);
+#ifdef MADV_HUGEPAGE
   if (z >= (4u << 20)) madvise(b, z, MADV_HUGEPAGE);
+#endif
   return b;
 }
 #endif
@@ -504,8 +520,11 @@ RT(rt_clock) f64 rt_clock(void) { return host_clock(); }
 RT(rt_input) P rt_input(void) { i32 n = host_input_len(); if (!n) return 0; P p = rt_text_make(n); host_input_read(p + 8); return p; }
 #else
 static f64 rt_clock(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (f64)t.tv_sec + (f64)t.tv_nsec * 1e-9; }
+#ifndef _WIN32
+static inline size_t rt_read(char *b, size_t n) { return fread(b, 1, n, stdin); }
+#endif
 static char rt_typed[65536]; // not on the stack: in a library, that belongs to somebody else and may be small
-static __attribute__((unused)) P rt_input(void) { rt_sb_begin(); char *b = rt_typed; size_t n; while ((n = fread(b, 1, sizeof rt_typed, stdin)) > 0) rt_put(b, (i64)n); return rt_sb_end(); }
+static __attribute__((unused)) P rt_input(void) { rt_sb_begin(); char *b = rt_typed; size_t n; while ((n = rt_read(b, sizeof rt_typed)) > 0) rt_put(b, (i64)n); return rt_sb_end(); }
 #endif
 RT(rt_fail) void rt_fail(P msg, i32 line) {
 #ifdef __wasm__

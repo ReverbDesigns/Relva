@@ -32,6 +32,7 @@ export function build(c, out, paranoid, lib) { // `lib`: '.a' or '.so'
   const r = spawnSync('gcc', [...gccOptions(paranoid, lib), ...(lib === '.a' ? ['-c'] : lib ? ['-shared'] : []), '-o', out, tmp, ...(lib === '.a' ? [] : ['-lm'])], { encoding: 'utf8' }); fs.unlinkSync(tmp);
   if (r.error?.code === 'ENOENT') return false; if (r.status) { console.error(r.stderr); process.exit(3); } return true;
 }
+function asProgram(out) { return process.platform === 'win32' && !/\.exe$/i.test(out) ? out + '.exe' : out; } // Windows starts only files with such a name
 const noGcc = 'gcc was not found, and making a native program needs it';
 if (cmd === 'check') { const r = check(src, from); if (!r.ok) bail(r.errors); console.log('no mistakes found'); }
 else if (cmd === 'effects') { const r = check(src, from); if (!r.ok) bail(r.errors); for (const e of describeEffects(r.ck)) console.log(effectText(e)); }
@@ -41,7 +42,7 @@ else if (cmd === 'build' && flag('--lib')) buildLib();
 else if (cmd === 'run' || cmd === 'build' || cmd === 'c') {
   const r = compile(src, { ...from, target: 'c', checked: flag('--checked'), leaks: flag('--paranoid'), runtime: rtc }); if (!r.ok) bail(r.errors);
   if (cmd === 'c') console.log(r.c);
-  else { const out = cmd === 'build' ? path.resolve(out0 || path.basename(file, '.vg')) : path.join(os.tmpdir(), `vg-${process.pid}`); if (!build(r.c, out, flag('--paranoid'))) { if (cmd === 'build') { console.error(noGcc); process.exit(3); } console.error('(' + noGcc + ', so this runs as WebAssembly)'); asWasm(); } else if (cmd === 'run') { const x = spawnSync(out, given, { stdio: 'inherit' }); fs.unlinkSync(out); process.exitCode = x.status ?? 139; if (x.signal) console.error(`stopped by ${x.signal}`); } }
+  else { const out = asProgram(cmd === 'build' ? path.resolve(out0 || path.basename(file, '.vg')) : path.join(os.tmpdir(), `vg-${process.pid}`)); if (!build(r.c, out, flag('--paranoid'))) { if (cmd === 'build') { console.error(noGcc); process.exit(3); } console.error('(' + noGcc + ', so this runs as WebAssembly)'); asWasm(); } else if (cmd === 'run') { const x = spawnSync(out, given, { stdio: 'inherit' }); fs.rmSync(out, { force: true, maxRetries: 9 }); process.exitCode = x.status ?? 139; if (x.signal) console.error(`stopped by ${x.signal}`); } }
 } else { console.log(HELP); process.exitCode = 2; }
 function buildJs() {
   const r = compile(src, { ...from, js: true, checked: flag('--checked') }); if (!r.ok) bail(r.errors); const name = path.basename(file), read = f => fs.readFileSync(path.join(root, f)), stop = (m, h) => { console.error(`error: ${m}${h ? `\n   = try: ${h}` : ''}`); process.exit(1); };

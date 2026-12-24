@@ -32,7 +32,7 @@ for (let seed = from; seed < from + n && bad < 5; seed++) {
 await Promise.all([0, 1].map(async () => { while (jobs.length) {
   const [seed, p] = jobs.shift(), f = path.join(tmp, 's' + seed); fs.writeFileSync(f + '.c', compile(p.src, { ...opt(seed), target: 'c', runtime: rtc }).c);
   const g = await sh('gcc', [...gccOptions(true), '-o', f, f + '.c', '-lm']); if (g.code) { report(seed, 'gcc', p, g.err.slice(0, 800)); continue; }
-  const x = await sh(f, [], p.stop ? { ASAN_OPTIONS: 'detect_leaks=0' } : {}); if (x.code && x.code !== 101) report(seed, `memory detectors, exit ${x.code}`, p, x.err.slice(0, 1500)); else if (judge(seed, 'memory detectors', p, x.out, x.code ? x.err.trim() : '')) nat++; fs.rmSync(f); fs.rmSync(f + '.c');
+  const x = await sh(f, [], p.stop ? { ASAN_OPTIONS: 'detect_leaks=0' } : {}); if (x.code && x.code !== 101) report(seed, `memory detectors, exit ${x.code}`, p, x.err.slice(0, 1500)); else if (judge(seed, 'memory detectors', p, x.out, x.code ? x.err.trim() : '')) nat++; for (const e of ['', '.c', '.exe']) fs.rmSync(f + e, { force: true, maxRetries: 9 });
 } }));
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`${ok} of ${n} random programs match the model, ${stops} of them by stopping where they have to; ${lines} lines of output in all${every ? `; ${nat} also native under memory detectors` : ''}; ${bad} problems`); process.exit(bad ? 1 : 0);

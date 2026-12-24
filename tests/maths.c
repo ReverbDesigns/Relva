@@ -13,7 +13,8 @@ static f64 clib(i32 f, f64 x, f64 y) { switch (f) { case 0: return sin(x); case 
 #define LIMIT(f) ((f) == 2 ? 1.0 : 0.9) // tan divides one rounded value by another, so it comes closer to the next digit than the others
 static const char *NAME[] = { "sin", "cos", "tan", "exp", "ln", "pow", "atan2" };
 static void odd(i32 f, f64 x, f64 y) { // special values: the sign of a zero, infinity and "no number" have to be as in C, and everything else within one digit of it
-  f64 a = own(f, x, y), b = clib(f, x, y); put(f, x, y, a); int ok = b != b ? a != a : rt_bits(a) == rt_bits(b); if (!ok && a - a == 0 && b - b == 0 && (a > 0) == (b > 0) && a != 0 && b != 0) { i64 d = (i64)rt_bits(a) - (i64)rt_bits(b); ok = d >= -1 && d <= 1; }
+  f64 a = own(f, x, y), b = clib(f, x, y); if (b != 0 && fabs(b) < 0x1p-1022) b = (f64)quad(f, x, y); // the C library of Windows is off among the smallest numbers
+  put(f, x, y, a); int ok = b != b ? a != a : rt_bits(a) == rt_bits(b); if (!ok && a - a == 0 && b - b == 0 && (a > 0) == (b > 0) && a != 0 && b != 0) { i64 d = (i64)rt_bits(a) - (i64)rt_bits(b); ok = d >= -1 && d <= 1; }
   if (!ok && bad++ < 10) printf("FAIL %s(%.17g, %.17g) = %.17g, and in C %.17g\n", NAME[f], x, y, a, b);
 }
 int main(int c, char **v) {
