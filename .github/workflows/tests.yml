@@ -21,6 +21,8 @@ jobs:
         run: node tests/cost.mjs
       - name: Code blocks in the documents
         run: node tests/docs.mjs
+      - name: Mistakes in an editor, while somebody types
+        run: node tests/lsp.mjs
       - name: Installed into an empty project
         run: node tests/install.mjs
       - name: Three ways to ask what if, with the same answers
@@ -65,6 +67,8 @@ jobs:
         run: node tests/moved.mjs $((GITHUB_RUN_NUMBER * 10000)) 5000
       - name: Code blocks in the documents
         run: node tests/docs.mjs
+      - name: Mistakes in an editor, while somebody types
+        run: node tests/lsp.mjs
       - name: Programs called from C and C++, and 40 random ones with the same answers as in JavaScript
         run: node tests/lib.mjs $((GITHUB_RUN_NUMBER * 1000)) 40
       - name: A library called from programs made with Visual C++

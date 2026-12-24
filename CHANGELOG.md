@@ -10,6 +10,7 @@ Versions count in hundredths now, because 0.6 sounded closer to finished than it
 * **A key can't lose its link any more.** With `k: Other? key`, deleting two rows of `Other` left two rows with the key `none`, and lookups found only one of them. Such a key is refused now if the program ever deletes rows of that table. `Other key`, without the `?`, is fine: there the row goes along.
 * **A function can end with an `attempt`** whose block always rejects and whose `else` always returns. The compiler used to say that the function can reach its end.
 * **A loop over a very wide range is as fast as any other** in a browser. From `-5e18` to `5e18` are more numbers than an `int` can count, and such a loop in the main program never got its fast code.
+* **Mistakes show while you type.** `relva lsp` is a language server for any editor that can talk to one, such as Neovim, Helix or Zed. It shows every mistake with its hint, also in the other files a program uses, and counts what is not saved yet.
 
 ## 0.09
 

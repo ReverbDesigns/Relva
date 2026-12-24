@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // relva: the Relva command line.   relva run|build|check|effects|c file.rv
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import { spawnSync, execFileSync } from 'node:child_process'; import { fileURLToPath } from 'node:url';
-import { check, compile, formatError, describeEffects, effectText } from '../src/relva.js'; import { gccOptions } from '../src/emit_c.js'; import { emitJs } from '../src/emit_js.js'; import { asLib, libName } from '../src/emit_lib.js'; import { fileLoader } from '../src/disk.js'; import { runWasm } from '../src/run.js';
+import { check, compile, formatError, describeEffects, effectText } from '../src/relva.js'; import { gccOptions } from '../src/emit_c.js'; import { emitJs } from '../src/emit_js.js'; import { asLib, libName } from '../src/emit_lib.js'; import { fileLoader } from '../src/disk.js'; import { runWasm } from '../src/run.js'; import { serve } from '../src/lsp.js';
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), rtc = path.join(root, 'runtime/rt.c');
 let args = process.argv.slice(2); const dd = args.indexOf('--'), given = dd < 0 ? [] : args.splice(dd).slice(1), at = args.indexOf('-o'), out0 = at < 0 ? null : args.splice(at, 2)[1];
 const flags = args.filter(a => a.startsWith('--')), [cmd, file, ...more] = args.filter(a => !a.startsWith('--')), flag = f => flags.includes(f);
+if (cmd === 'lsp' && !file) { serve(); await new Promise(() => {}); } // it runs until the editor ends it. Some editors add `--stdio`, which is how it talks anyway
 const odd = flags.find(f => !['--wasm', '--checked', '--paranoid', '--js', '--lib'].includes(f)); if (odd) { console.error(`I don't know the option ${odd}`); process.exit(2); }
 const HELP = `Relva 0.09
 
@@ -17,6 +18,7 @@ const HELP = `Relva 0.09
   relva check file.rv          look for mistakes only
   relva effects file.rv        show what every function reads and changes, and what deletions take along
   relva c file.rv              print the generated C
+  relva lsp                    a language server, for editors: it shows mistakes while you type
 
   --checked   stop when a whole number overflows (off by default, like Rust's release mode)
   --paranoid  native build with every memory detector on, and a leak check at exit`;
