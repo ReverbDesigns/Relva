@@ -439,8 +439,8 @@ export class Checker {
   sAttempt(s) {
     const st = this.save(); this.fx.loops.push({ attempt: true });
     const a = this.block(s.body, null, false); this.fx.loops.pop();
-    const after = this.save(); after.dead = false; this.load(st);
-    const b = s.els ? this.block(s.els, null, false) : null; this.join(after, this.save());
+    const after = this.save(), ends = after.dead; after.dead = false; this.load(st);
+    const b = s.els ? this.block(s.els, null, false) : null, dead = ends && this.fx.dead; this.join(after, this.save()); this.fx.dead = dead; // the program only goes on after it if one of the two blocks does
     return { s: 'Attempt', a, b };
   }
   // `attempt { ... reject value }` as a value: takes everything back, and only the answer comes out
@@ -1038,6 +1038,12 @@ export class Checker {
     return fn.via = out;
   }
   contracts() {
+    // a link that may be missing is emptied when its row goes. In a key, that would change the key, and two rows could end up with the same one
+    const gone = [...new Set([...this.deleted, ...this.cascading])];
+    for (const t of this.tables) for (const f of t.fields) if (f.key) this.guard(() => {
+      const of = gone.find(g => this.loosens(f.t, new Set([g]))); if (!of) return;
+      this.err(`\`${f.name}\` is a key, but it would lose its link when a row of \`${of.name}\` goes`, f.pos, `then two rows could end up with the same key. ${f.t.k === 'opt' && f.t.of.k === 'link' ? `Make it \`${of.name} key\`, and the row goes along` : 'Leave the `?` out, and the row goes along'}, or use something else as the key, such as a number`);
+    });
     for (const i of this.insts.values()) this.guard(() => {
       if (i.decl.pure) {
         const e = i.eff, w = [...e.last.writes.keys()][0], d = [...e.last.dels.keys()][0], n = [...e.last.news][0];

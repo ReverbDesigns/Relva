@@ -67,9 +67,11 @@ for (let seed = from; seed < from + n; seed++) {
 let bad = 0; const batches = [good, trials].flatMap(g => Array.from({ length: Math.ceil(g.length / BATCH) }, (_, i) => g.slice(i * BATCH, (i + 1) * BATCH)));
 for (let i = 0; i < batches.length && bad < 5; i++) {
   const part = batches[i], src = WORLD + part.map(p => p[1]).join('') + part.map(p => `work${p[0]}()`).join('\n') + '\n', r = compile(src); let want = ''; instantiate(rt, r.bytes, r.data, { write: s => { want += s; } }).main(); want = want.trimEnd().split('\n');
-  const f = path.join(tmp, 'p' + i); fs.writeFileSync(f + '.c', compile(src, { target: 'c', runtime: rtc }).c); const g = spawnSync('gcc', [...gccOptions(false).map(o => o === '-O3' ? '-O1' : o), '-DRELVA_SPLIT_NOW=omp_get_max_threads()', '-o', f, f + '.c', '-lm'], { encoding: 'utf8' }); if (g.status) { console.log(g.stderr.slice(0, 800)); process.exit(1); }
+  const f = path.join(tmp, 'p' + i); const c = compile(src, { target: 'c', runtime: rtc }).c, often = re => c.split(re).length; fs.writeFileSync(f + '.c', c);
+  if (often(/#pragma omp ordered/) !== often(/#pragma omp parallel for .*\) ordered/)) { bad++; console.log(`${part.length} programs from seed ${part[0][0]}: an \`omp ordered\` outside a loop that has an order`); break; } // each such loop has one
+  const g = spawnSync('gcc', [...gccOptions(false).map(o => o === '-O3' ? '-O1' : o), '-DRELVA_SPLIT_NOW=omp_get_max_threads()', '-o', f, f + '.c', '-lm'], { encoding: 'utf8' }); if (g.status) { console.log(g.stderr.slice(0, 800)); process.exit(1); }
   for (const threads of [1, 2, 3, 4, 2, 4]) { const got = spawnSync(f, [], { encoding: 'utf8', env: { ...process.env, OMP_NUM_THREADS: String(threads) } }).stdout.trimEnd().split('\n'); part.forEach(([seed, s], k) => { if (got[k] !== want[k] && bad < 5) { bad++; console.log(`seed ${seed}, ${threads} threads: ${got[k]}\n  one row at a time: ${want[k]}\n${s}`); } }); if (bad) break; }
-  fs.rmSync(f); fs.rmSync(f + '.c');
+  fs.rmSync(f, { force: true }); fs.rmSync(f + '.c'); // on Windows, gcc calls it p0.exe
 }
 fs.rmSync(tmp, { recursive: true, force: true }); if (process.argv[4]) console.log([...why].sort((a, b) => b[1] - a[1]).map(([k, c]) => `${c} ${k}`).join('\n'));
 console.log(`${good.length + trials.length} of ${n} random parallel loops were accepted, ${trials.length} of them with trials, ${bad ? `and at least ${bad} of them depend on the threads` : 'and all of them give the same answer on 1, 2, 3 and 4 threads and in WebAssembly'}`); process.exit(bad ? 1 : 0);

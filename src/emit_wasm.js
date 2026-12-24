@@ -12,7 +12,7 @@ export const RTSIG = {
   rt_draw_clear: S('i64'), rt_draw_fade: S('f64'), rt_draw_dot: S('f64 f64 i64'), rt_draw_circle: S('f64 f64 f64 i64'), rt_draw_glow: S('f64 f64 f64 i64 f64'), rt_draw_ring: S('f64 f64 f64 i64 f64'), rt_draw_line: S('f64 f64 f64 f64 i64'), rt_screen_w: S('', 'f64'), rt_screen_h: S('', 'f64'), rt_touch_x: S('', 'f64'), rt_touch_y: S('', 'f64'), rt_touching: S('', 'i32'),
   rt_sin: S('f64', 'f64'), rt_cos: S('f64', 'f64'), rt_tan: S('f64', 'f64'), rt_exp: S('f64', 'f64'), rt_ln: S('f64', 'f64'), rt_pow: S('f64 f64', 'f64'), rt_atan2: S('f64 f64', 'f64'),
 };
-const I = { add: 0x6a, sub: 0x6b, mul: 0x6c, and: 0x71, or: 0x72, xor: 0x73, shl: 0x74, shr: 0x75, shru: 0x76, eq: 0x46, ne: 0x47, lt: 0x48, gt: 0x4a, le: 0x4c, ge: 0x4e }, Lg = { add: 0x7c, sub: 0x7d, mul: 0x7e, and: 0x83, or: 0x84, xor: 0x85, shl: 0x86, shr: 0x87, shru: 0x88, eq: 0x51, ne: 0x52, lt: 0x53, gt: 0x55, le: 0x57, ge: 0x59 };
+const I = { add: 0x6a, sub: 0x6b, mul: 0x6c, and: 0x71, or: 0x72, xor: 0x73, shl: 0x74, shr: 0x75, shru: 0x76, eq: 0x46, ne: 0x47, lt: 0x48, ltu: 0x49, gt: 0x4a, le: 0x4c, ge: 0x4e }, Lg = { add: 0x7c, sub: 0x7d, mul: 0x7e, and: 0x83, or: 0x84, xor: 0x85, shl: 0x86, shr: 0x87, shru: 0x88, eq: 0x51, ne: 0x52, lt: 0x53, ltu: 0x54, gt: 0x55, le: 0x57, ge: 0x59 };
 const F = { add: 0x92, sub: 0x93, mul: 0x94, div: 0x95, eq: 0x5b, ne: 0x5c, lt: 0x5d, gt: 0x5e, le: 0x5f, ge: 0x60 }, D = { add: 0xa0, sub: 0xa1, mul: 0xa2, div: 0xa3, eq: 0x61, ne: 0x62, lt: 0x63, gt: 0x64, le: 0x65, ge: 0x66 };
 const OPS = { i32: I, r: I, p: I, i64: Lg, f32: F, f64: D };
 const LOAD = { u8: [0x2d, 0], i32: [0x28, 2], r: [0x28, 2], p: [0x28, 2], i64: [0x29, 3], f32: [0x2a, 2], f64: [0x2b, 3] }, STORE = { u8: [0x3a, 0], i32: [0x36, 2], r: [0x36, 2], p: [0x36, 2], i64: [0x37, 3], f32: [0x38, 2], f64: [0x39, 3] };
@@ -47,8 +47,9 @@ function enterAgain(prog) {
       made.push(g);
       const call = { s: 'call', f: g.name, args: g.params.map(mine), rets: [...outs, why.id] }, jumps = ways.map((lb, i) => when(B('i32', 'eq', why, C('i32', i + 2)), lb === 'ret' ? ret(result) : br(lb)));
       const grow = [set(size, sel(B('i32', 'lt', size, C(t, 2 ** 28)), B(t, 'add', size, size), size)), br(go)], start = set(size, C(t, s.step || 1));
+      // `ltu`: what is left may be more than the largest `int`, but it is never negative
       return { s: 'blk', lb: over, body: ranged
-        ? [set(at, s.lo), start, { s: 'loop', lb: go, body: s.last ? [when(B('i32', 'gt', at, s.hi), br(over)), set(to, sel(B('i32', 'lt', B(t, 'sub', size, C(t, 1n)), B(t, 'sub', s.hi, at)), B(t, 'add', at, B(t, 'sub', size, C(t, 1n))), s.hi)), call, ...jumps, when(B('i32', 'eq', to, s.hi), br(over)), set(at, B(t, 'add', to, C(t, 1n))), ...grow] : [when(B('i32', 'ge', at, s.hi), br(over)), set(to, sel(B('i32', 'lt', size, B(t, 'sub', s.hi, at)), B(t, 'add', at, size), s.hi)), call, set(at, to), ...jumps, ...grow] }]
+        ? [set(at, s.lo), start, { s: 'loop', lb: go, body: s.last ? [when(B('i32', 'gt', at, s.hi), br(over)), set(to, sel(B('i32', 'ltu', B(t, 'sub', size, C(t, 1n)), B(t, 'sub', s.hi, at)), B(t, 'add', at, B(t, 'sub', size, C(t, 1n))), s.hi)), call, ...jumps, when(B('i32', 'eq', to, s.hi), br(over)), set(at, B(t, 'add', to, C(t, 1n))), ...grow] : [when(B('i32', 'ge', at, s.hi), br(over)), set(to, sel(B('i32', 'ltu', size, B(t, 'sub', s.hi, at)), B(t, 'add', at, size), s.hi)), call, set(at, to), ...jumps, ...grow] }]
         : [start, { s: 'loop', lb: go, body: [call, when(none(why), br(over)), ...jumps, ...grow] }] };
     };
     f.body = walk(f.body); prog.funcs.push(...made); const left = count(f.body); f.locals = f.locals.map((t, i) => left.has(i) || f.params.includes(i) ? t : null);

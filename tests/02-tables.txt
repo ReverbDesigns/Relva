@@ -567,3 +567,37 @@ print(count(e for e in Edge where Edge[e.id] != e), Edge[top - 1000 - 7], Edge[-
 //> [true, true, false, false, true, true, false, true, true, false]
 //> [true, false, false, false, true, true, false, true, true, false]
 //> 0 none true
+=== a key that would lose its link
+table Other { n: int }
+table T { k: Other? key, name: text }
+let a = new Other(1)
+new T(a, "first")
+new T(none, "second")
+delete a
+commit
+//! `k` is a key, but it would lose its link when a row of `Other` goes
+//! then two rows could end up with the same key
+=== a key that would lose a link inside it, through a row that goes along
+table Team { n: int }
+table Player { team: Team }
+struct Spot { who: Player?, x: int }
+enum Holder { Nobody, By(s: Spot) }
+table Seat { at: Holder key }
+new Seat(By(Spot(none, 1)))
+let t = new Team(1)
+new Seat(By(Spot(new Player(t), 1)))
+delete t
+//! `at` is a key, but it would lose its link when a row of `Player` goes
+=== keys that keep their links
+table Kind { n: int }
+table Other { n: int }
+table T { k: Kind? key, name: text }
+table S { o: Other key, i: int? key }
+let a = new Kind(1)
+new T(a, "one"); new T(none, "none")
+let o = new Other(1); let p = new Other(2)
+new S(o, none); new S(o, 1); new S(p, none)
+delete o
+commit
+print(T[a]!.name, T[none]!.name, len(S), S[p!, none] != none)
+//> one none 1 true

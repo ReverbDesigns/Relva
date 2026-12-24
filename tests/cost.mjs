@@ -117,6 +117,14 @@ for i in 0..3000 { step() }
 let t1 = clock()
 for i in 0..3000 { for p in P { p.x += p.v * 0.01 } }
 print((clock() - t1) / (t1 - t0) * 100.0)`, '%'],
+  ['a loop over more numbers than an `int` can count, next to a shorter one', 125, 0, `
+var h = 1; var g = 1
+let t0 = clock()
+for i in 0..5_000_000_000_000_000_000 { h = h * 31 + (i & 7) * h + 1; if i == 200_000_000 { break } }
+let t1 = clock()
+for i in -5_000_000_000_000_000_000..5_000_000_000_000_000_000 { g = g * 31 + (i & 7) * g + 1; if i == -4_999_999_999_800_000_000 { break } }
+print((clock() - t1) / (t1 - t0) * 100.0)
+assert(g == h)`, '%'],
 ];
 for (const [name, limit, mb, src, unit = 'ms'] of CASES) {
   let best = Infinity, mem = 0; for (let k = 0; k < 3 && best > limit; k++) {

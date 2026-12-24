@@ -674,8 +674,48 @@ This changes every call from C. A call that chooses the current world would have
 
 ### 45. `tests/parallel.mjs` can't clean up on Windows
 
-**Status:** open. The file belongs to another session. Until it changes, the Windows job in `.github/workflows/tests.yml` changes the line itself.
+**Status:** fixed. The Windows job in `.github/workflows/tests.yml` no longer changes the line itself.
 
 **Happened:** `gcc -o p0` makes `p0.exe` on Windows, so `fs.rmSync(f)` stops the test because there is no `p0`.
 
 **Expected:** `fs.rmSync(f, { force: true })`. The folder with everything in it is removed at the end anyway.
+
+### 46. Two rows with the same key
+
+**Status:** fixed. An outside review of the code found it. The tests are in `tests/02-tables.txt`.
+
+**Tried:** `table T { k: Other? key }`, two rows with different keys, and then `delete` for both rows of `Other`.
+
+**Happened:** the `commit` emptied both links, so both rows had the key `none`. `T[none]` found only the first one, and nothing was said. The same happened with an `Other?` inside a struct or an enum.
+
+**Expected:** a key never changes, and no two rows share one.
+
+**Now:** the compiler refuses such a key if the program ever deletes rows of `Other`, or if they can go along with something else. Programs that never do keep working.
+
+### 47. A function that ends with an `attempt`
+
+**Status:** fixed. The same review found it. The tests are in `tests/08-undo.txt`.
+
+**Tried:** `fn f() -> int { attempt { ...; reject } else { return 1 } }`.
+
+**Happened:** "`f` promises `int` but can reach the end without returning one", although the block always rejects and `else` always returns.
+
+**Now:** the program goes on after an `attempt` only if one of its two blocks reaches its end. A line that can never run after it is an error, as it is after an `if`.
+
+### 48. A very wide loop never got its fast code
+
+**Status:** fixed. The same review found it. The test is in `tests/cost.mjs`.
+
+**Tried:** `for i in -5_000_000_000_000_000_000..5_000_000_000_000_000_000 { ... }` with a `break`, in the main program, as WebAssembly.
+
+**Happened:** the answer was right, but 600 million rounds took 1,500 ms instead of 900. Such a loop runs in pieces that grow, so that the browser can swap in fast code between two of them. The number of rounds left was more than an `int` can hold, looked negative, and so the first piece was the whole loop.
+
+**Now:** that number is compared without a sign.
+
+### 49. An `omp ordered` without a loop around it
+
+**Status:** fixed. The same review found it. `tests/parallel.mjs` checks the C code for it.
+
+**Happened:** a `par for` with trials copies the process and uses no OpenMP, but the C code had an `#pragma omp ordered` where the first process adds up the sums. gcc ignores that there. The rules of OpenMP don't allow it.
+
+**Looked at as well, and left alone:** the process is copied after OpenMP has started its threads, and a trial can run a `par for` of its own. OpenMP doesn't promise that this works. With gcc it does: each copy uses one thread, and 40 of 40 runs with four copies gave the right answer. It would have to be tested again before another compiler or macOS is supported.
