@@ -3,3 +3,4 @@
 *.rv linguist-language=Rust linguist-detectable=false
 docs/index.html linguist-generated=true
 src/runtime.js linguist-generated=true
+editors/vscode/package-lock.json linguist-generated=true

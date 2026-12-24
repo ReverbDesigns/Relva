@@ -572,6 +572,7 @@ What you get for it: links half the size of a pointer, no counting or checking w
 | `tests/run.mjs` | every program in `tests/*.txt`, four ways: as WebAssembly, with overflow checks, as native code, and as native code under memory detectors |
 | `tests/disk.mjs` | the `relva` command with real files, full disks, links and deep recursion |
 | `tests/cost.mjs` | costs follow the size of a change and not the size of the tables, and a busy loop is as fast in the main program as in a function |
+| `tests/lsp.mjs` | the language server, as an editor talks to it; every test program that has to be refused shows the same mistakes as `relva check` |
 | `tests/docs.mjs` | every code block in the README and in this guide |
 | `tests/console.mjs`, `tests/visualc.mjs` | only on Windows: letters in a real console, and a library called from programs made with Visual C++ |
 | `tests/maths.mjs` | `sin` and the others: how far they are off, special values, and the same bits natively and as WebAssembly |

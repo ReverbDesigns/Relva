@@ -1,0 +1,30 @@
+{
+  "name": "relva",
+  "displayName": "Relva",
+  "description": "Shows mistakes while you type, and colours, for Relva, a programming language with undo built in",
+  "version": "0.0.9",
+  "publisher": "ReverbDesigns",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "https://github.com/ReverbDesigns/Relva.git", "directory": "editors/vscode" },
+  "homepage": "https://reverbdesigns.github.io/Relva/",
+  "bugs": "https://github.com/ReverbDesigns/Relva/issues",
+  "categories": ["Programming Languages", "Linters"],
+  "keywords": ["relva", "rv", "webassembly", "undo", "simulation"],
+  "icon": "icon.png",
+  "engines": { "vscode": "^1.91.0" },
+  "main": "./out/extension.cjs",
+  "activationEvents": [],
+  "capabilities": { "untrustedWorkspaces": { "supported": true }, "virtualWorkspaces": { "supported": "limited", "description": "Colours work everywhere. Mistakes show only in files on a disk." } },
+  "contributes": {
+    "languages": [{ "id": "relva", "aliases": ["Relva"], "extensions": [".rv"], "configuration": "./language-configuration.json" }],
+    "grammars": [{ "language": "relva", "scopeName": "source.relva", "path": "./syntaxes/relva.tmLanguage.json" }]
+  },
+  "scripts": { "test": "node test.mjs", "build": "node build.mjs" },
+  "devDependencies": {
+    "@vscode/vsce": "4.1.1",
+    "esbuild": "0.25.12",
+    "vscode-languageclient": "12.0.0",
+    "vscode-oniguruma": "2.0.1",
+    "vscode-textmate": "9.4.1"
+  }
+}

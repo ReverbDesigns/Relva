@@ -388,6 +388,19 @@ leave(text)
   commits
 ```
 
+### In your editor
+
+The extension for VS Code in [`editors/vscode`](editors/vscode) colours `.rv` files and shows every mistake while you type. This makes it and installs it:
+
+```sh
+cd editors/vscode
+npm install
+npm run build
+code --install-extension relva-*.vsix
+```
+
+Other editors can start `npx relva lsp`, which is the same language server.
+
 ## How far to trust it
 
 This is version 0.09, a prototype. Please don't build anything important on it yet. If you have an older version, please update. All of them had [bugs](CHANGELOG.md) that could give wrong answers without any error.
