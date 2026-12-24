@@ -387,8 +387,8 @@ export class Checker {
       if (g.vars.length > 1) this.err('`order by` works with a single loop variable', g.pos);
       const [o] = g.order; if (g.order.length === 1 && g.src.k === 'Range' && o.e.k === 'Name' && o.e.n === g.vars[0] && this.calm(g.where, o.e.n)) g = { ...g, order: [], down: o.desc }; // no need to collect and sort the numbers: count
       else {
-        const named = Array.isArray(g.where) ? [...new Set([g.vars[0], ...g.where.filter(c => c.name).map(c => c.name)])] : null;
-        g = { vars: named ? ['_'] : g.vars, src: { k: 'Comp', body: named ? { k: 'Kept', names: named, pos: g.pos } : { k: 'Name', n: g.vars[0], pos: g.pos }, gens: [g], pos: g.pos }, where: null, order: [], pos: g.pos, named };
+        const named = Array.isArray(g.where) ? [...new Set([g.vars[0], ...g.where.filter(c => c.name).map(c => c.name)])].filter(n => n !== '_') : null;
+        g = { vars: named ? ['_'] : g.vars, src: { k: 'Comp', body: named ? { k: 'Kept', names: named, pos: g.pos } : g.vars[0] === '_' ? { k: 'Int', v: 0n, pos: g.pos } : { k: 'Name', n: g.vars[0], pos: g.pos }, gens: [g], pos: g.pos }, where: null, order: [], pos: g.pos, named };
       }
     }
     const src = this.source(g, !s.par); src.down = !!g.down;
@@ -397,7 +397,7 @@ export class Checker {
       src.v.loopVar = true;
       if (g.where) src.where = this.filter(g.where);
       if (s.par && src.kind !== 'table') this.err('`par for` works on tables', s.pos, 'for example: `par for p in Particle { ... }`');
-      const kept = (g.named || []).map((n, i) => { const f = src.vt.d.fields[i], v = this.declare(n, f.t, g.pos); v.loopVar = i === 0; return { s: 'Let', view: true, v, e: { h: 'Fld', e: { h: 'Var', v: src.v, t: src.vt, pos: g.pos }, f, t: f.t, pos: g.pos } }; });
+      const kept = (g.named || []).map((n, i) => { const f = src.vt.d.fields[i], v = this.declare(n, f.t, g.pos); v.loopVar = n === g.vars[0]; return { s: 'Let', view: true, v, e: { h: 'Fld', e: { h: 'Var', v: src.v, t: src.vt, pos: g.pos }, f, t: f.t, pos: g.pos } }; });
       const b = this.block(s.body, null, false); b.ss.unshift(...kept); return { s: 'For', par: s.par, g: src, b };
     }));
   }
