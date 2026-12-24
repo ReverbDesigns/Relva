@@ -164,6 +164,16 @@ print(len(Boss) + len(Arm) + len(Hand))
 //> 2 4
 //> 6
 //> 0
+=== a table that would go along, but never gets a row
+table City { id: int }
+table Road { a: City }
+let c = new City(1)
+delete c
+print(cascade(), doomed(c))
+commit
+print(len(City))
+//> 0 true
+//> 0
 === a program without any `delete`
 table A { id: int }
 table B { a: A }

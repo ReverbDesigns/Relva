@@ -3042,7 +3042,7 @@ class Lower {
     this.func(u ? 'relva_cascade$u' : 'relva_cascade', [], ['i32'], () => {
       this.trail = u; const sum = this.loc('i32'), ch = this.loc('i32'), left = this.loc('i32'), mark = (T, r) => { this.touch(T.dead, r); this.cst(T.dead, r, I(1)); this.gset(T.nd, B('add', 'i32', T.nd, I(1))); this.set(sum, B('add', 'i32', sum, I(1))); };
       this.set(sum, I(0)); this.set(left, I(this.sweeps));
-      this.iff(dead, () => {
+      if (casc.length) this.iff(dead, () => { // none, if no row is ever made in the tables that could go along
         this.blk(settled => {
           this.loop(top => {
             this.set(ch, I(0)); for (const [T, fs] of casc) this.forN(this.tmp(T.n), r => { this.iff(this.not(this.tmp(CO(T.dead, r))), () => { let bad = null; for (const f of fs) { const x = this.doomed(f.t, T.f.get(f).map(c => this.tmp(CO(c, r)))); if (x) bad = bad ? this.tmp(B('or', 'i32', bad, x)) : x; } this.iff(bad, () => { mark(T, r); this.set(ch, I(1)); }); }); });
