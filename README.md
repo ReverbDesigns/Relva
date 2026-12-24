@@ -442,7 +442,7 @@ We haven't found another language that puts all of this together. If you know of
 
 ## Who made it
 
-Relva was created by [Reverb Designs](https://github.com/ReverbDesigns), with assistance from Claude Opus (Anthropic) and Astra (OpenAI).
+Relva was created by [Jordan Bell] (https://github.com/ReverbDesigns), with assistance from Claude Opus (Anthropic) and Astra (OpenAI).
 
 The Rust programs it is compared with were written for this project too, not by outside experts, so corrections to them are especially welcome.
 
