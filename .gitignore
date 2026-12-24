@@ -8,3 +8,6 @@ bench/rust/target/
 /examples/rota/rota.d.ts
 /bench/whatif/airline.js
 /bench/whatif/airline.d.ts
+/editors/vscode/out/
+/editors/vscode/LICENSE
+*.vsix

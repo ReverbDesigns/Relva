@@ -39,6 +39,21 @@ jobs:
         run: node tests/parallel.mjs $((GITHUB_RUN_NUMBER * 1000)) 600
       - name: 1,000 random programs, new ones every time
         run: node tests/fuzz.mjs $((GITHUB_RUN_NUMBER * 1000)) 1000 50
+  editor:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: editors/vscode
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Every program in the repository, coloured as in VS Code
+        run: npm test
+      - name: The extension for VS Code
+        run: npm run build
   windows:
     runs-on: windows-latest
     defaults:
