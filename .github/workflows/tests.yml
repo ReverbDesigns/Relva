@@ -78,3 +78,10 @@ jobs:
           node tests/parallel.mjs $((GITHUB_RUN_NUMBER * 1000)) 600
       - name: 1,000 random programs, new ones every time
         run: node tests/fuzz.mjs $((GITHUB_RUN_NUMBER * 1000)) 1000 50
+      - name: The same with gcc 13, which comes with the Perl of this machine
+        run: |
+          export PATH=/c/Strawberry/c/bin:$PATH; gcc --version | head -1
+          node tests/run.mjs --quick
+          node tests/disk.mjs
+          node tests/console.mjs
+          node tests/maths.mjs $GITHUB_RUN_NUMBER

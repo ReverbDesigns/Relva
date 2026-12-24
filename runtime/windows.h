@@ -81,3 +81,6 @@ static __attribute__((noinline, unused)) void rt_windows(int *argc, char ***argv
   char **a = malloc((size_t)(n + 1) * sizeof *a); if (a) { for (int i = 0; i < n; i++) { int k = WideCharToMultiByte(UTF8, 0, w[i], -1, 0, 0, 0, 0); a[i] = malloc((size_t)k + 1); if (!a[i]) { n = i; break; } WideCharToMultiByte(UTF8, 0, w[i], -1, a[i], k, 0, 0); } a[n] = 0; *argc = n; *argv = a; }
   U4 m; if (GetConsoleMode(GetStdHandle((U4)-11), &m) || GetConsoleMode(GetStdHandle((U4)-12), &m)) { unsigned page = GetConsoleOutputCP(); if (page != UTF8 && SetConsoleOutputCP(UTF8)) { rt_page = page; atexit(rt_page_back); } }
 }
+#ifdef _OPENMP // some builds of gcc put code into every program with a parallel loop that can load drivers for graphics cards, and expect these from a library that not all of them have. Nothing here uses it
+void *dlopen(const char *f, int how) { return 0; } void *dlsym(void *h, const char *name) { return 0; } int dlclose(void *h) { return 0; } char *dlerror(void) { return 0; }
+#endif
