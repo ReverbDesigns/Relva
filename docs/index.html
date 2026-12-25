@@ -83,16 +83,65 @@ nav{background:var(--deep);color:#e4f2ee;display:flex;gap:4px;padding-inline:max
 #err{border-radius:16px;background:#7a2f12;color:#fff;padding:16px;margin-bottom:12px}#err p{margin:6px 0 0}#err p:first-child{margin-top:0}#err pre{overflow-x:auto;margin-top:8px;padding:8px 10px;background:#0003;border-radius:8px}#err section+section{margin-top:16px;padding-top:14px;border-top:1px solid #fff4}
 [hidden]{display:none!important}details{margin-top:12px;border-radius:16px;box-shadow:inset 0 0 0 1.5px #2a4f48;padding:4px 16px}summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:500}summary::before{content:"+";font:600 20px/1 var(--mono);margin-right:10px;color:#ff9f6b}details[open] summary::before{content:"\2212"}
 #facts{padding-bottom:14px;font-size:15px;line-height:1.5}#facts p{margin-top:10px}#facts dl{margin:10px 0 0;display:grid;gap:10px}#facts dt{font:600 16px var(--mono);color:#7fe3cf;overflow-wrap:anywhere}#facts dd{margin:0;color:#c9ded8}#facts mark{display:inline-block;background:#184a43;color:#e4f2ee;border-radius:6px;padding:1px 8px;margin:3px 5px 0 0;font:15px var(--mono)}
+#debug{background:#89deca;color:#082c26}
+#trace-line{background:#30bd9840;box-shadow:inset 4px 0 #7fe3cf}
+#trace{margin-top:12px;border:1px solid #46766d;background:#082520;border-radius:16px;padding:12px 16px;font-size:15px}
+.trace-head{display:flex;gap:6px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+#trace h3{font-size:19px}#trace button,#trace select{background:#1e4941;color:#ebfffa;border:0;border-radius:10px;min-height:40px;padding:6px 12px;font:500 15px system-ui,sans-serif}
+#trace button:hover:enabled{background:#326458}#trace button:disabled{opacity:.45;cursor:default}
+#trace #trace-close{background:transparent;font-size:23px}#trace #trace-play{width:72px}#trace #trace-back,#trace #trace-next{font-size:21px;line-height:1;width:42px;padding:5px}
+#trace select{flex:1 1 140px;max-width:100%}
+#trace input{accent-color:#7fe3cf}#trace-range{flex:1;min-height:32px;cursor:pointer}#trace-count{font:15px var(--mono);min-width:62px;text-align:right}
+#trace-phase{color:#ffd198;font-weight:600}#trace-phase[data-kind=Restore],#trace-phase[data-kind=Keep]{color:#80ebcc}
+#trace-answer{color:#8bf1e3}#trace-code,#trace-answer{white-space:pre-wrap;overflow-wrap:anywhere;margin:3px 0 8px;font:16px/1.4 var(--mono)}
+.trace-meta{color:#b2cec6;font-size:14px}.trace-meta label{cursor:pointer;padding:5px 0}
+#trace-data{max-height:42svh;overflow:auto;scrollbar-color:#4f8076 transparent;scrollbar-width:thin}
+.trace-table{overflow:auto;margin:8px 0 14px;border-radius:9px;border:1px solid #285149}
+.trace-table table{border-collapse:collapse;min-width:100%;text-align:left;font:15px/1.35 var(--mono);white-space:nowrap}
+.trace-table td.delta{white-space:normal;min-width:110px}.trace-table caption{text-align:left;font:600 16px system-ui,sans-serif;padding:8px 10px;background:#153d36}
+.trace-table caption span{font:14px var(--mono);color:#a9c6c0}
+.trace-table :is(td,th){padding:5px 10px;border-top:1px solid #285149}
+.trace-table th{font-weight:400;color:#b2cec6}.trace-table small{font:500 13px system-ui,sans-serif}
+.trace-table [data-status=New]>*{color:#9bf5c3;background:#124a34}
+.trace-table .delta,.trace-table [data-status=Changed] th{color:#ffda90;background:#4d381a}
+.trace-table [data-status=Restored]>*{color:#8bf1e3;background:#144640}
+.trace-table [data-status=Pending]>*{color:#ffb3af;background:#552927}
+.trace-table [data-status=Undone]>*{color:#efb9af;background:#412925}
+.trace-table [data-status=Undone] td{text-decoration:line-through}
+.trace-table del{opacity:.78}#trace-warning{color:#ffcf90}#trace-output{margin-top:14px;font-size:16px}
+@media(max-width:480px){#trace select{flex-basis:100%}.trace-table :is(td,th){padding:4px 7px}}
+@media(max-width:939px){#try:has(#trace:not([hidden])) .ed{max-height:26svh}}
 </style>
 <section class="band deep" id="try">
-  <h2>Try it</h2>
-  <p>The whole compiler runs inside this page. Change anything and press Run.</p>
+  <h2 id="debugger">Try it</h2>
+  <p>The whole compiler runs inside this page. Change anything and press Run. Use Debug to step through table changes and see what an <code>attempt</code> takes back.</p>
   <div class="chips scroll" id="chips" role="group" aria-label="Examples"></div>
   <div class="bench">
-    <div class="ed" id="ed"><div><i id="bad" hidden></i><textarea id="src" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-label="Relva code"></textarea><pre id="hl" aria-hidden="true"></pre></div></div>
+    <div class="ed" id="ed"><div><i id="trace-line" hidden></i><i id="bad" hidden></i><textarea id="src" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-label="Relva code"></textarea><pre id="hl" aria-hidden="true"></pre></div></div>
     <div>
-      <div class="tools"><button id="run" type="button">Run</button><button id="reset" class="quiet" type="button">Start over</button><button id="copy" class="quiet" type="button">Copy</button><span id="note" role="status"></span></div>
-      <div class="shown"><div id="err" hidden></div><canvas id="cv" hidden aria-label="Drawing made by the program"></canvas><pre id="out" tabindex="0" aria-label="What the program printed" hidden></pre></div>
+      <div class="tools"><button id="run" type="button">Run</button><button id="debug" type="button">Debug</button><button id="reset" class="quiet" type="button">Start over</button><button id="copy" class="quiet" type="button">Copy</button><span id="note" role="status"></span></div>
+      <div id="err" hidden></div>
+      <section id="trace" hidden aria-label="Speculative debugger">
+        <div class="trace-head"><h3>Speculative debugger</h3><button id="trace-close" aria-label="Close debugger">×</button></div>
+        <p id="trace-warning" role="status" hidden></p>
+        <div id="trace-controls">
+          <div class="trace-head">
+            <button id="trace-back" aria-label="Previous step">←</button>
+            <button id="trace-play">Play</button>
+            <button id="trace-next" aria-label="Next step">→</button>
+            <select id="trace-jump" aria-label="Jump to step"></select>
+          </div>
+          <div class="trace-head"><input id="trace-range" type="range" min="0" aria-label="Recorded step"><span id="trace-count"></span></div>
+          <div aria-live="polite">
+            <div id="trace-phase"></div>
+            <pre id="trace-code"></pre><pre id="trace-answer" hidden></pre>
+          </div>
+          <div class="trace-head trace-meta"><span id="trace-basis"></span><label><input id="trace-only" type="checkbox"> Changes only</label></div>
+        </div>
+        <div id="trace-data" tabindex="0" aria-label="Tables at this step"></div>
+      </section>
+      <h3 id="trace-output" hidden>Final program output</h3>
+      <div class="shown"><canvas id="cv" hidden aria-label="Drawing made by the program"></canvas><pre id="out" tabindex="0" aria-label="What the program printed" hidden></pre></div>
       <details id="more"><summary>What the compiler worked out</summary><div id="facts"></div></details>
     </div>
   </div>
@@ -275,7 +324,7 @@ class Stop extends Error {}
 // Without a real disk, files last as long as the program does.
 function memoryFiles() { const m = new Map(); return { read: p => m.get(p) ?? null, write: (p, b, append) => { const o = append && m.get(p); if (o) { const r = new Uint8Array(o.length + b.length); r.set(o); r.set(b, o.length); b = r; } m.set(p, b); return true; } }; }
 const WHY = { 1: (a, b) => `index ${a} is outside a list of length ${b}`, 2: () => '`!` was used on `none`', 3: () => 'division by zero', 5: () => 'this assert is false', 6: () => 'a row with this key already exists', 7: () => 'the number got too big for its type', 8: () => 'out of memory', 9: a => `a size or count of ${a} is not possible` };
-function instantiate(rtModule, bytes, data, { write, input = '', args = [], files = memoryFiles(), clock = () => performance.now() / 1000 }) {
+function instantiate(rtModule, bytes, data, { write, trace, input = '', args = [], files = memoryFiles(), clock = () => performance.now() / 1000 }) {
   let rt, opened = null; const dec = new TextDecoder(), inp = new TextEncoder().encode(input), argb = new TextEncoder().encode(args.map(a => a + '\0').join('')), text = (p, n) => new TextDecoder().decode(mem().slice(p, p + n)), mem = () => new Uint8Array(rt.exports.memory.buffer);
   rt = new WebAssembly.Instance(rtModule, { host: {
     write: (p, n) => write(dec.decode(mem().slice(p, p + n), { stream: true })), clock, input_len: () => inp.length, input_read: p => { mem().set(inp, p); }, args_len: () => argb.length, args_read: p => { mem().set(argb, p); },
@@ -284,28 +333,143 @@ function instantiate(rtModule, bytes, data, { write, input = '', args = [], file
     trap: (code, line, a, b) => { const e = new Stop(code === 4 ? dec.decode(mem().slice(Number(a) + 8, Number(a) + 8 + Number(b))) : WHY[code] ? WHY[code](a, b) : 'stopped'); e.line = line & 0xFFFFFF; e.file = line >> 24; throw e; },
   } });
   const x = rt.exports, db = data.length ? x.rt_alloc(BigInt(data.length)) : 0; if (data.length) mem().set(data, db); const live0 = data.length ? 1 : 0;
-  const prog = new WebAssembly.Instance(new WebAssembly.Module(bytes), { rt: x, env: { db } });
+  const prog = new WebAssembly.Instance(new WebAssembly.Module(bytes), { rt: x, env: { db, rt_trace: (id, ...parts) => trace(id, prog.exports, x.memory.buffer, parts) } });
   const run = f => { try { return f(); } catch (e) { if (e instanceof Stop) throw e; if (e instanceof RangeError || /stack|recursion/i.test(e.message)) throw Object.assign(new Stop('too much recursion: a function kept calling itself'), { line: 0 }); throw e; } finally { x.rt_flush(); } };
   return { main: () => run(() => prog.exports.main()), frame: prog.exports.frame && (t => run(() => prog.exports.frame(t))), fini: prog.exports.fini && (() => { prog.exports.fini(); return Number(x.rt_blocks()) - live0; }), screen: (w, h) => x.rt_screen(w, h), pixels: (p, w, h) => new Uint8ClampedArray(x.memory.buffer, p, w * h * 4), touch: (a, b, d) => x.rt_touch(a, b, d ? 1 : 0), memory: () => x.memory.buffer.byteLength };
 }
 
 return { Stop, instantiate, memoryFiles };
 })();
+// ===== src/trace.js
+const trace$ = (() => {
+// Snapshot the live Wasm columns synchronously. No pointers or memory views survive a
+// checkpoint: growth, compaction and rollback can all invalidate them.
+function traceRecorder({ sites, types, tables }) {
+  const steps = [], stack = [], decode = new TextDecoder();
+  const result = { tables: tables.map(t => ({ name: t.name, fields: t.fields.map(f => f.name) })), steps };
+  let probes = 0, budget = 100000, chars = 2000000, commitLine = 0, previous = JSON.stringify(tables.map(() => []));
+  const boundary = new Set(['Attempt', 'Keep', 'Reject', 'Restore', 'Commit', 'Cascade']);
+
+  function capture(id, globals, memory, parts) {
+    if (result.limit) return;
+    if (++probes > 10000 || steps.length >= 500) return limit();
+    const site = sites[id], view = new DataView(memory);
+    if (site.kind === 'BeforeCommit') {
+      commitLine = site.line;
+      return;
+    }
+    const base = name => globals[name].value >>> 0;
+    const read = (p, w) => {
+      switch (w) {
+        case 'i64': return view.getBigInt64(p, true);
+        case 'f64': return view.getFloat64(p, true);
+        case 'f32': return view.getFloat32(p, true);
+        case 'u8': return view.getUint8(p);
+        case 'p': return view.getUint32(p, true);
+        default: return view.getInt32(p, true);
+      }
+    };
+    const cell = (col, i) => read(base(col.base) + col.stride * i + col.offset, col.width);
+    const shorten = () => {
+      result.shortened = true;
+      return '…';
+    };
+    const link = (name, n) => n === -1 ? 'none' : name + ' #' + (n + 1);
+
+    function value(index, fields, depth = 0) {
+      if (depth > 6 || --budget < 0) return shorten();
+      const [kind, arg, layout, offsets, widths] = types[index], x = fields[0];
+      const nested = (i, parts) => value(i, parts, depth + 1);
+      switch (kind) {
+        case 'row': return link(arg, x);
+        case 'bool': return x ? 'true' : 'false';
+        case 'text': {
+          const n = read(x + 4, 'p');
+          return JSON.stringify(decode.decode(new Uint8Array(memory, x + 8, Math.min(n, 120))) + (n > 120 ? shorten() : ''));
+        }
+        case 'opt': return types[arg][0] === 'row' ? nested(arg, fields) : x ? nested(arg, fields.slice(1)) : 'none';
+        case 'list': {
+          const n = read(x, 'p'), items = [];
+          for (let i = 0; i < Math.min(n, 12); i++) {
+            items.push(nested(arg, offsets.map((off, j) => read(x + 8 + i * layout + off, widths[j]))));
+          }
+          if (n > 12) items.push(shorten() + ' (' + n + ')');
+          return '[' + items.join(', ') + ']';
+        }
+        case 'struct': return arg + '(' + layout.map(([name, i, start, n]) =>
+          name + ': ' + nested(i, fields.slice(start, start + n))).join(', ') + ')';
+        case 'enum': {
+          const [name, args] = layout[x];
+          return name + (args.length ? '(' + args.map(([, i, slots]) => nested(i, slots.map(j => fields[j]))).join(', ') + ')' : '');
+        }
+        default: return String(x);
+      }
+    }
+
+    function field(f, i) {
+      if (!f.back) return value(f.type, f.columns.map(c => cell(c, i)));
+      // See Lower.eachIn. The low word holds the occupied span and a long-list bit.
+      const packed = cell(f.list, i), start = Number(packed >> 32n), used = Number(packed & 0x7fffffffn);
+      const items = [];
+      for (let j = 0; j < Math.min(used, 64); j++) {
+        const row = cell(f.pool, start + 1 + j);
+        if (row !== -1) items.push(link(f.back, row));
+      }
+      if (used > 64) items.push(shorten());
+      return '[' + items.join(', ') + ']';
+    }
+
+    const state = [];
+    for (const table of tables) {
+      const n = base(table.count), rows = [];
+      if (n > 100 || (budget -= 1 + n * (1 + table.fields.length)) < 0) return limit();
+      for (let i = 0; i < n; i++) {
+        rows.push({ pending: !!(table.dead && cell(table.dead, i)), cells: table.fields.map(f => field(f, i)) });
+      }
+      state.push(rows);
+    }
+    const answer = site.answer === undefined ? undefined : value(site.answer, parts);
+    const key = JSON.stringify(state);
+    if (budget < 0 || (chars -= key.length + (answer?.length || 0)) < 0) return limit();
+    if (!boundary.has(site.kind) && key === previous) return;
+    previous = key;
+    if (site.kind === 'Attempt') stack.push(steps.length);
+    const step = { kind: site.kind, line: site.line, state, answer, depth: stack.length, attempt: stack.at(-1) };
+    if (site.kind === 'Marked') { step.kind = 'Cascade'; step.line = commitLine; }
+    if (site.kind === 'Restore') {
+      step.line = steps.at(-1).line;
+      step.answer = steps.at(-1).answer;
+    }
+    if (site.kind === 'Keep' || site.kind === 'Restore') {
+      steps[stack.pop()].end = steps.length;
+    }
+    steps.push(step);
+  }
+  function limit() {
+    result.limit = 'Trace limit reached. Try fewer iterations or smaller tables.';
+  }
+  return { capture, result };
+}
+
+return { traceRecorder };
+})();
 
 const { instantiate, Stop } = host$; let P, fb, W, H, flush = () => {};
 onmessage = ({ data: m }) => {
+  const trace = m.trace && trace$.traceRecorder(m.trace);
+  const finishTrace = () => { if (trace) postMessage({ replay: trace.result }); };
   try {
     if (m.rt) { // a new program
       const bits = []; let size = 0, last = performance.now();
       flush = () => { if (bits.length) postMessage({ out: bits.splice(0).join('') }); last = performance.now(); };
       const write = s => { size += s.length; if (size > 300000) throw Object.assign(new Stop('it printed more than this page can show'), { line: 0 }); bits.push(s); if (performance.now() - last > 50) flush(); };
-      P = instantiate(new WebAssembly.Module(m.rt), m.bytes, m.data, { write }); if (m.w) { W = m.w; H = m.h; fb = P.screen(W, H); }
-      const t = performance.now(); P.main(); flush(); postMessage({ ms: performance.now() - t, frames: !!P.frame });
+      P = instantiate(new WebAssembly.Module(m.rt), m.bytes, m.data, { write, trace: trace?.capture }); if (m.w) { W = m.w; H = m.h; fb = P.screen(W, H); }
+      const t = performance.now(); P.main(); flush(); finishTrace(); postMessage({ ms: performance.now() - t, frames: !!P.frame });
     } else { // the next picture
       if (!m.still) { P.touch(m.x, m.y, m.down); P.frame(m.t); flush(); }
       const buf = m.buf || new ArrayBuffer(W * H * 4); new Uint8Array(buf).set(P.pixels(fb, W, H)); postMessage({ px: buf }, [buf]);
     }
-  } catch (e) { try { flush(); } catch {} postMessage({ stop: e instanceof Stop ? e.message : 'the program could not run here: ' + e.message, line: e.line || 0 }); }
+  } catch (e) { try { flush(); } catch {} finishTrace(); postMessage({ stop: e instanceof Stop ? e.message : 'the program could not run here: ' + e.message, line: e.line || 0 }); }
 };</script>
 <script>const Relva = (() => {
 // ===== src/syntax.js
@@ -2087,6 +2251,7 @@ class Lower {
   constructor(ck, files, opt) {
     this.ck = ck; this.ty = ck.ty; this.files = files; this.ptr = opt.ptr; this.checked = !!opt.checked; this.leaks = !!opt.leaks; this.sweeps = opt.sweeps ?? 16; this.tidy = opt.tidy ?? 1024; this.long = opt.long ?? 64; this.undos = []; this.cascades = new Set();
     this.funcs = new Map(); this.todo = []; this.texts = new Map(); this.globals = new Map(); this.cols = []; this.listIds = new Map(); this.rootKinds = new Map();
+    this.trace = opt.trace ? [] : null;
     this.lb = 0; this.vmap = new Map();
   }
   run() {
@@ -2099,7 +2264,7 @@ class Lower {
     while (this.todo.length) this.todo.shift()();
     if (this.usesCommit) this.genCommit(); for (const u of this.cascades) this.genCascade(u); if (this.tally) this.genDoomed(this.tally); while (this.todo.length) this.todo.shift()();
     if (this.leaks) { this.genFini(); while (this.todo.length) this.todo.shift()(); }
-    return { funcs: [...this.funcs.values()], globals: [...this.globals.values()], cols: this.cols, stores: this.stores, splits: !!this.splits, texts: [...this.texts.keys()], main: this.main, frame: this.frame, tables: this.tables, js };
+    return { trace: this.trace && this.traceLayout(), funcs: [...this.funcs.values()], globals: [...this.globals.values()], cols: this.cols, stores: this.stores, splits: !!this.splits, texts: [...this.texts.keys()], main: this.main, frame: this.frame, tables: this.tables, js };
   }
   line(pos) { if (pos === undefined) return 0; const i = fileAt(this.files, pos), f = this.files[i]; return i << 24 | lineCol(f.text, pos - f.base).line; } // the top byte says which file
   global(id, t, init = 0) { if (!this.globals.has(id)) this.globals.set(id, { id, t, init }); return G(t, id); }
@@ -2257,11 +2422,9 @@ class Lower {
     throw new Error(kind);
   }
 
-  // ---- the border to JavaScript: a door for every function it may call, and one for every field of the rows it can hold.
-  // Machine values go through; glue.js turns them into JavaScript values with the help of `types`. A `done` door frees a result after it was copied.
-  border(insts) {
-    const types = [], ids = new Map(), rows = [], rid = new Map(), doors = [], raw = l => l.kind === 'link' ? -1 : l.mt === 'i64' ? 0n : 0, mts = t => this.ty.leaves(t).map(l => l.mt);
-    const done = (name, t) => this.heap(t) ? this.func(name + '$done', mts(t), [], ls => this.drop(t, ls)) : null;
+  // The JS bridge and the debugger decode the same flattened tuples, including nested lists.
+  typeIndex(types, table) {
+    const ids = new Map(), raw = l => l.kind === 'link' ? -1 : l.mt === 'i64' ? 0n : 0;
     const type = t => {
       if (ids.has(t)) return ids.get(t); const i = types.length, lv = this.ty.leaves(t); ids.set(t, i); types.push(null);
       types[i] = t.k === 'link' ? ['row', table(t)] : t.k === 'opt' ? ['opt', type(t.of), lv.map(raw)] : t.k === 'list' ? (y => ['list', type(t.of), y.stride, y.off, y.lv.map(l => l.w)])(this.layout(t.of))
@@ -2269,6 +2432,30 @@ class Lower {
         : t.k === 'enum' ? ['enum', t.d.name, t.d.variants.map((v, k) => [v.name, v.fields.map((f, j) => [f.name, type(f.t), t.slots[k][j]])]), lv.map(raw)] : [t.k];
       return i;
     };
+    return type;
+  }
+  traceLayout() {
+    const types = [], type = this.typeIndex(types, link => link.table.label);
+    const column = c => ({ base: 'store' + c.store.id, stride: c.store.size, offset: c.off, width: c.w });
+    const tables = this.tables.map(t => ({
+      name: t.d.label, count: t.n.id, dead: t.dead && column(t.dead),
+      fields: t.d.fields.map(f => {
+        const data = t.f.get(f);
+        return f.back
+          ? { name: f.name, back: f.link.owner.label, pool: column(data.pool.row), list: column(data.list) }
+          : { name: f.name, type: type(f.t), columns: data.map(column) };
+      }),
+    }));
+    const sites = this.trace.map(({ kind, line, answer }) => ({ kind, line, answer: answer && type(answer) }));
+    return { sites, types, tables };
+  }
+
+  // ---- the border to JavaScript: a door for every function it may call, and one for every field of the rows it can hold.
+  // Machine values go through; glue.js turns them into JavaScript values with the help of `types`. A `done` door frees a result after it was copied.
+  border(insts) {
+    const types = [], rows = [], rid = new Map(), doors = [], mts = t => this.ty.leaves(t).map(l => l.mt);
+    const done = (name, t) => this.heap(t) ? this.func(name + '$done', mts(t), [], ls => this.drop(t, ls)) : null;
+    const type = this.typeIndex(types, link => table(link));
     const table = link => {
       const d = link.table; if (rid.has(d)) return rid.get(d); const T = this.tmap.get(d), i = rows.length, open = !!d.ast.pub, x = { name: d.name, kind: T.mortal ? this.rootKind(this.ty.leaves(link)[0]) : 0, fields: [], hidden: open ? [] : d.fields.map(f => f.name) };
       this.usesTable(T); rid.set(d, i); rows.push(x); if (open) for (const f of d.fields) {
@@ -2361,7 +2548,20 @@ class Lower {
     }; go(nodes); return s;
   }
   withMuts(nodes, f) { const s = this.smut; this.smut = this.mutsIn(nodes); const r = f(); this.smut = s; return r; }
-  stmt(s) { if (!this.dead) this['s' + s.s](s); }
+  // Debug builds only. A probe runs after a whole statement, never halfway through a column update.
+  traceStep(kind, pos, answer, parts = []) {
+    if (!this.trace || this.dead) return;
+    const id = this.trace.push({ kind, line: this.line(pos), answer }) - 1;
+    // One import signature per answer shape. Pass the already evaluated result.
+    const args = [I(id), ...parts];
+    this.callv('rt_trace$' + args.map(e => e.t).join('$'), args);
+  }
+  stmt(s) {
+    if (this.dead) return;
+    if (this.trace && s.s === 'Commit') this.traceStep('BeforeCommit', s.pos);
+    this['s' + s.s](s);
+    if (this.trace && s.pos !== undefined && s.s !== 'Attempt') this.traceStep(s.s, s.pos);
+  }
   bindVar(v, l, own, fr) { const m = { l: l.map(e => { const x = this.loc(e.t); this.set(x, e); return x; }), own }; this.vmap.set(v, m); this.weakFlag(v); if (own && this.heap(v.t)) this.hold(v.t, m.l, fr); return m; }
   sLet(s) { if (s.view) { this.vmap.set(s.v, { l: this.ev(s.e).l, own: false }); return this.weakFlag(s.v); } this.withMuts(s.e, () => { const fr = this.frames[this.frames.length - 1]; this.push(); const v = this.ev(s.e); if (!this.dead) this.bindVar(s.v, this.take(v), true, fr); this.pop(); }); }
   sLetElse(s) {
@@ -2407,7 +2607,13 @@ class Lower {
   sClear(s) { const T = this.tmap.get(s.table), d = G('i32', 'relva_dead'); this.usesTable(T); if (this.trail) this.callv(this.saveAll(T.dead), []); this.gset(d, B('add', 'i32', d, B('sub', 'i32', T.n, T.nd))); this.gset(T.nd, T.n); this.emit({ s: 'cfill', c: T.dead, v: 1, n: T.n }); }
   sCommit(s) { this.usesCommit = true; if (!this.mortal.size) return; const r = this.spill(s.roots); this.callv('relva_commit', []); this.unspill(r); }
   // marks what the next commit would take along. Inside an `attempt` every mark goes to the undo log as well
-  eCascade() { if (!this.ck.cascading.length) return { l: [J(0)] }; this.cascades.add(this.trail); return { l: [this.ext(this.tmp(this.call(this.trail ? 'relva_cascade$u' : 'relva_cascade', 'i32', [])))] }; }
+  eCascade(h) {
+    if (!this.ck.cascading.length) return { l: [J(0)] };
+    this.cascades.add(this.trail);
+    const count = this.tmp(this.call(this.trail ? 'relva_cascade$u' : 'relva_cascade', 'i32', []));
+    this.traceStep('Cascade', h.pos);
+    return { l: [this.ext(count)] };
+  }
   // how many rows of each table are marked, and which fields point at them. Which tables there are in the end is only known later
   eDoomeds(h) { if (!this.mortal.size) return { l: [NULL], own: true, fixed: true }; this.tally = h.t.of; return { l: [this.tmp(this.call('relva_doomed', 'p', []))], own: true }; }
   // links held in local variables ride along through a commit and come back renumbered, or gone
@@ -2528,10 +2734,11 @@ class Lower {
     if (v.t.k !== 'list') return false; let ok = true;
     const go = h => { if (!ok || !h || typeof h !== 'object') return; if (Array.isArray(h)) return h.forEach(go); const p = h.s === 'Assign' || h.h === 'B' ? h.place : h.arg && h.mut ? h.e : null; if (p && this.ck.root(p).v === v && !(h.h === 'B' && (h.f === 'push' || h.f === 'extend') && p.h === 'Var')) ok = false; for (const k in h) if (!LINKS.has(k)) go(h[k]); }; go(x); return ok;
   }
-  sAttempt(s) { this.tryOut(s.a, s.b); }
-  eAhead(h) { const l = this.dest(h.t); this.tryOut(h.b, null, l); return { l, own: true }; }
+  sAttempt(s) { this.tryOut(s.a, s.b, null, s.pos); }
+  eAhead(h) { const l = this.dest(h.t); this.tryOut(h.b, null, l, h.pos); return { l, own: true }; }
   // Runs the block `what`. If it is rejected, all it changed is put back, and then `els` runs. A `reject` with a value leaves it in the locals `answer`.
-  tryOut(what, els, answer) {
+  tryOut(what, els, answer, pos) {
+    this.traceStep('Attempt', pos);
     const eff = this.ck.effOf(what, this.inst), nested = this.trail, inner = this.declaredIn(what), vars = [...new Set(eff.sets)].filter(v => !inner.has(v)), news = [...eff.news].map(t => this.tmap.get(t)), dels = [...eff.dels.keys()].map(t => this.tmap.get(t));
     const pools = new Map(), cols = new Set([...[...eff.writes.keys()].flatMap(f => this.tmap.get(f.owner).f.get(f)), ...dels.map(T => T.dead)]);
     for (const R of this.tables) for (const f of R.d.fields) if (f.chain && (news.includes(R) || eff.writes.has(f))) { const b = this.tmap.get(f.chain.owner).f.get(f.chain); cols.add(b.list); cols.add(R.pos.get(f)); if (eff.writes.has(f)) cols.add(b.pool.row); pools.set(b.pool, f.chain); }
@@ -2548,7 +2755,8 @@ class Lower {
         this.rejects = [...(this.rejects || []), { lb: rej, depth: this.frames.length, answer }]; this.trail = true; this.block(what); this.trail = nested; this.rejects.pop();
         if (!this.dead) {
           leave(); for (const { c, u, m } of logs) this.iff(cmp('gt', LEN(u.log), m), () => { if (nested) this.callv(this.mergeFn(c), [m, outer]); else if (u.heap) this.callv(this.doneFn(c), []); else this.st('i32', u.log, 0, I(0)); });
-          for (const x of vs) if (x.l) this.drop(x.v.t, x.l); if (printed) this.callv('rt_unhold', [J(-1)]); this.br(done);
+          for (const x of vs) if (x.l) this.drop(x.v.t, x.l); if (printed) this.callv('rt_unhold', [J(-1)]);
+          this.traceStep('Keep', pos); this.br(done);
         }
       });
       for (const T of news) {
@@ -2563,6 +2771,7 @@ class Lower {
         else { const p = x.m.l[0], el = x.v.t.of; this.iff(cmp('gt', LEN(p), x.len), () => { if (this.heap(el)) { const i = this.loc('i32'), y = this.into(() => this.drop(el, this.loadAt(el, this.tmp(this.elem(p, i, el))))); this.emit({ s: 'for', id: i.id, t: 'i32', lo: x.len, hi: this.tmp(LEN(p)), body: y.r }); } this.st('i32', p, 0, x.len); }); }
         if (x.m.flag) this.set(x.m.flag, x.fl);
       }
+      this.traceStep('Restore', pos);
       if (els) this.block(els);
     });
     this.dead = false; this.pop();
@@ -2570,6 +2779,7 @@ class Lower {
   sReject(s) {
     const r = this.rejects[this.rejects.length - 1];
     if (s.val) { this.withMuts(s.val, () => { this.push(); const v = this.ev(s.val); if (!this.dead) this.take(v).forEach((e, i) => this.set(r.answer[i], e)); this.pop(); }); if (this.dead) return; } // while everything is still as the block made it
+    this.traceStep('Reject', s.pos, s.val?.t, r.answer || []);
     this.exitTo(r.lb, r.depth);
   }
 
@@ -3237,6 +3447,7 @@ class Lower {
       this.iff(this.not(dead), () => this.ret());
       // 1. a row that needs a deleted row goes too
       if (this.cascading().length) { this.cascades.add(false); this.tmp(this.call('relva_cascade', 'i32', [])); }
+      this.traceStep('Marked');
       // 2. list the holes and work out the new row numbers
       const holes = (T, f) => this.forN(this.tmp(T.nd), k => f(this.tmp({ k: 'ld', t: 'r', w: 'r', p: { k: 'ea', t: 'p', p: T.ho, i: k, st: 4 }, off: 0 })), 'i32');
       for (const T of M) this.iff(T.nd, () => { this.gset(T.ho, this.call('rt_holes', 'p', [{ k: 'cptr', t: 'p', c: T.dead }, T.n, T.nd])); this.gset(T.rm, this.call('rt_renumber', 'p', [T.ho, T.nd, T.n])); });
@@ -3524,7 +3735,13 @@ function emitWasm(prog) {
   const ex = e => { if (e.k === 'chkop') { calls.add('rt_trap'); if (e.op === 'mul') calls.add('rt_mul_ov'); } for (const k in e) if (k !== 'c' || e.k === 'sel') { if (e[k]?.k) ex(e[k]); } };
   prog.funcs.forEach(f => scan(f.body));
   const local = new Set(prog.funcs.map(f => f.name));
-  for (const c of calls) if (!local.has(c)) { const sg = RTSIG[c]; if (!sg) throw new Error('no signature for ' + c); fidx.set(c, imports.length); imports.push([c, type(sg[0], sg[1] ? [sg[1]] : [])]); }
+  for (const c of calls) if (!local.has(c)) {
+    const trace = c.startsWith('rt_trace$');
+    const sg = trace ? [c.split('$').slice(1)] : RTSIG[c];
+    if (!sg) throw new Error('no signature for ' + c);
+    fidx.set(c, imports.length);
+    imports.push([trace ? 'env' : 'rt', trace ? 'rt_trace' : c, type(sg[0], sg[1] ? [sg[1]] : [])]);
+  }
   prog.funcs.forEach((f, i) => { fidx.set(f.name, imports.length + i); f.ti = type(f.params.map(p => f.locals[p]), f.rets); });
   for (const c of prog.stores) { gidx.set(c, globals.length + 1); globals.push(0x7f); } for (const g of prog.globals) { gidx.set(g.id, globals.length + 1); globals.push(VT[g.t]); } // global 0 is the literal base
   // literals
@@ -3608,10 +3825,16 @@ function emitWasm(prog) {
   // assemble the module
   const out = [0, 0x61, 0x73, 0x6d, 1, 0, 0, 0], sec = (id, f) => { const b = []; f(b); out.push(id); u(out, b.length); for (const z of b) out.push(z); };
   sec(1, b => { u(b, types.length); for (const [ps, rs] of types) { b.push(0x60); u(b, ps.length); ps.forEach(t => b.push(VT[t])); u(b, rs.length); rs.forEach(t => b.push(VT[t])); } });
-  sec(2, b => { u(b, imports.length + 2); for (const [n, t] of imports) { name(b, 'rt'); name(b, n); b.push(0); u(b, t); } name(b, 'rt'); name(b, 'memory'); b.push(2, 0, 1); name(b, 'env'); name(b, 'db'); b.push(3, 0x7f, 0); });
+  sec(2, b => { u(b, imports.length + 2); for (const [mod, n, t] of imports) { name(b, mod); name(b, n); b.push(0); u(b, t); } name(b, 'rt'); name(b, 'memory'); b.push(2, 0, 1); name(b, 'env'); name(b, 'db'); b.push(3, 0x7f, 0); });
   sec(3, b => { u(b, prog.funcs.length); prog.funcs.forEach(f => u(b, f.ti)); });
   sec(6, b => { u(b, globals.length); globals.forEach(t => { b.push(t, 1); if (t === 0x7e) b.push(0x42, 0); else b.push(0x41, 0); b.push(0x0b); }); });
-  sec(7, b => { const e = [['main', prog.main]]; if (prog.frame) e.push(['frame', prog.frame]); if (local.has('relva_fini')) e.push(['fini', 'relva_fini']); for (const n of prog.js?.exports || []) e.push([n, n]); u(b, e.length); for (const [n, f] of e) { name(b, n); b.push(0); u(b, fidx.get(f)); } });
+  sec(7, b => { const e = [['main', prog.main]]; if (prog.frame) e.push(['frame', prog.frame]); if (local.has('relva_fini')) e.push(['fini', 'relva_fini']); for (const n of prog.js?.exports || []) e.push([n, n]);
+    // Only a traced program exposes the row counts and column bases to its host.
+    const watch = prog.trace ? [...prog.tables.map(t => [t.n.id, t.n.id]), ...prog.stores.map(s => ['store' + s.id, s])] : [];
+    u(b, e.length + watch.length);
+    for (const [n, f] of e) { name(b, n); b.push(0); u(b, fidx.get(f)); }
+    for (const [n, key] of watch) { name(b, n); b.push(3); u(b, gidx.get(key)); }
+  });
   const total = [], body = []; u(body, codes.length); for (const [h, a] of codes) { u(body, h.length + a.length); for (const z of h) body.push(z); for (const z of a) body.push(z); } out.push(10); u(out, body.length);
   const bytes = new Uint8Array(out.length + body.length); bytes.set(out); bytes.set(body, out.length); void total;
   return { bytes, data: new Uint8Array(data), recursive: prog.recursive };
@@ -3658,9 +3881,9 @@ function check(src, { name = 'main.rv', load = null, js = false } = {}) {
   }
 }
 // `js` keeps the functions that JavaScript (true) or C ('C') may call, and describes them in `prog.js` for emit_js.js. `lib` does the same for C. It comes from `asLib` in emit_lib.js, so that the page doesn't have to carry it
-function compile(src, { target = 'wasm', checked = false, leaks = false, runtime, name, load, sweeps, tidy, long, js, lib } = {}) {
+function compile(src, { target = 'wasm', trace = false, checked = false, leaks = false, runtime, name, load, sweeps, tidy, long, js, lib } = {}) {
   if (lib) { js = 'C'; target = 'c'; } const r = check(src, { name, load, js }); if (!r.ok) return r;
-  const prog = lower(r.ck, r.files, { ptr: target === 'c' ? 8 : 4, checked, leaks, sweeps, tidy, long });
+  const prog = lower(r.ck, r.files, { ptr: target === 'c' ? 8 : 4, trace: trace && target === 'wasm', checked, leaks, sweeps, tidy, long });
   if (lib) {
     if (!prog.js) return { ...r, prog, lib: null }; const files = r.files.map(f => f.name.split(/[\\/]/).pop()), x = lib(prog.js, files[0]);
     return { ...r, prog, lib: x, ...(x.error ? {} : { header: x.header, c: emitC(prog, { runtime, files, lib: x }) }) };
@@ -3700,6 +3923,12 @@ const EXAMPLES = [
   "id": "whatif",
   "name": "What if?",
   "src": "// Ada is ill on Friday. Who should take her shift?\n// Ask everybody first, and only then decide.\n\ntable Person {\n  name: text key\n  contract: int\n  price: int = 0\n  shifts: back Shift.who\n}\ntable Shift { day: text, hours: int, who: Person }\n\nfn load(p: Person) -> int = sum(s.hours for s in p.shifts)\n\n// 12 for an hour, and 20 for each hour over the contract\nfn cost(p: Person) -> int {\n  let over = max(0, load(p) - p.contract)\n  return (load(p) - over) * 12 + over * 20\n}\nfn week() -> int = sum(cost(p) for p in Person)\n\n// this changes the rota\nfn give(s: Shift, to: Person) { s.who = to }\n\n// and this only asks. It calls the same `give`, works out\n// the answer, and `reject` takes everything back\npure fn week_if(s: Shift, to: Person) -> int = attempt {\n  give(s, to)\n  reject week()\n}\n\nlet ada = new Person(\"Ada\", 24)\nlet ben = new Person(\"Ben\", 16)\nlet cleo = new Person(\"Cleo\", 20)\nlet dan = new Person(\"Dan\", 32)\nfor day in [\"Mon\", \"Tue\"] { new Shift(day, 8, ada); new Shift(day, 8, ben) }\nfor day in [\"Wed\", \"Thu\", \"Sat\"] { new Shift(day, 7, dan) }\nnew Shift(\"Wed\", 6, cleo)\nnew Shift(\"Sat\", 9, cleo)\nlet friday = new Shift(\"Fri\", 8, ada)\n\nprint(\"The week costs {week()}\")\npar for p in Person where p != ada { p.price = week_if(friday, p) }\nfor p in Person where p != ada order by p.price { print(\"  {p.name} takes Friday: {p.price}\") }\nprint(\"Nothing has changed yet: Friday is still {friday.who.name}'s\")\n\nlet best = argmin(p.price for p in Person where p != ada)!\ngive(friday, best)\nprint(\"{best.name} gets it, and the week costs {week()}, as promised\")\n",
+  "no": 0
+ },
+ {
+  "id": "rollback",
+  "name": "Trace a rollback",
+  "src": "// Preview a closure, then leave the map untouched.\ntable Station { name: text key }\ntable Train { name: text, stop: Station }\ntable Rider { name: text, train: Train? }\n\nlet park = new Station(\"Park\")\nlet hill = new Station(\"Hill\")\nlet local = new Train(\"Local\", park)\nlet fast = new Train(\"Express\", hill)\nlet ada = new Rider(\"Ada\", local)\n\nattempt {\n  ada.train = fast\n  new Rider(\"Ben\", local)\n  delete park\n  cascade()  // Local needs Park\n  reject\n}\n\nprint(ada.train!.name, len(Rider), len(Station))\n",
   "no": 0
  },
  {
@@ -3783,11 +4012,12 @@ function Runner(canvas, on) {
     me.onmessage = ({ data: m }) => {
       if (w !== me) return;
       if (m.out !== undefined) on.out(m.out);
+      else if (m.replay) on.replay(m.replay);
       else if (m.px) { busy = false; buf = m.px; if (warm > 0) { warm--; return send(1 / 60); } ctx.putImageData(new ImageData(new Uint8ClampedArray(m.px), W, H), 0, 0); }
       else if (m.stop !== undefined) { stop(); on.stopped(m.stop, m.line); }
       else { on.done(m.ms, m.frames); if (m.frames) { send(0); raf = requestAnimationFrame(tick); } else if (picture) me.postMessage({ still: true }); else stop(); }
     };
-    me.postMessage({ rt: RUNTIME, bytes: c.bytes, data: c.data, w: picture ? W : 0, h: H });
+    me.postMessage({ rt: RUNTIME, trace: c.prog.trace, bytes: c.bytes, data: c.data, w: picture ? W : 0, h: H });
   };
   if (canvas) {
     const at = e => { const r = canvas.getBoundingClientRect(); x = (e.clientX - r.left) * W / r.width; y = (e.clientY - r.top) * H / r.height; };
@@ -3853,36 +4083,158 @@ const facts = c => {
   $('facts').innerHTML = `<p>For every function, what it can touch, and what its deletions take along. You never write this down, and a promise such as <code>pure fn</code> is checked against it.</p><dl>` + describeEffects(c.ck).map(e => `<div><dt>${esc(e.name === 'program' ? 'the main program' : `${e.name}(${e.sig})`)}</dt><dd>${e.pure && !e.reads.length && !e.tries.length ? 'Touches nothing. The same input always gives the same answer.' : [e.pure && 'Changes nothing.', e.reads.length && `Reads ${join(e.reads)}`, e.tries.length && `Tries ${join(e.tries)} and takes it back`, e.writes.length && `Changes ${join(e.writes)}`, e.adds.length && `Adds rows to ${join(e.adds)}`, e.deletes.length && `Deletes from ${join(e.deletes)}`, e.along.length && `Takes along rows of ${join(e.along)}`, e.empties.length && `Empties links in ${join(e.empties)}`, e.commits && 'Commits.', e.loads && 'Reads files.', e.saves && 'Writes files.', e.prints && 'Prints or draws.', e.random && 'Uses random numbers.'].filter(Boolean).join('<br>') || 'Only its own variables.'}</dd></div>`).join('') + `</dl>`
     + (c.prog.stores.length ? `<p>How it laid the tables out in memory. Fields in one box sit side by side, because the program reads them together.</p><dl>` + describeLayout(c.prog).map(t => `<div><dt>${esc(t.table)}</dt><dd>${join(t.groups.map(g => g.join('  ')))}</dd></div>`).join('') + '</dl>' : '') + `<p>Compiled to ${c.bytes.length.toLocaleString('en-US')} bytes of WebAssembly.</p>`;
 };
+// Replay immutable snapshots. Moving the cursor never executes user code a second time.
+function debuggerPanel() {
+  const panel = $('trace'), slider = $('trace-range'), jump = $('trace-jump');
+  let recording, cursor, timer;
+  const names = { Attempt: 'Begin attempt', Reject: 'Before rollback', Restore: 'Rolled back',
+    Keep: 'Changes kept', Cascade: 'Cascade', Commit: 'Committed', Delete: 'Delete', Clear: 'Clear' };
+  const label = step => names[step.kind] || (step.depth ? 'Inside attempt' : 'Table change');
+  const pause = () => {
+    clearInterval(timer);
+    timer = null;
+    $('trace-play').textContent = 'Play';
+  };
+  function close() {
+    pause();
+    recording = null;
+    panel.hidden = true;
+    $('trace-line').hidden = true;
+    $('trace-data').replaceChildren();
+    $('trace-output').hidden = true;
+    $('out').hidden = !printed;
+  }
+  function open(result) {
+    recording = result;
+    panel.hidden = false;
+    const { steps, limit, shortened } = result;
+    $('trace-only').checked = false;
+    $('trace-data').scrollTop = 0;
+    $('trace-output').hidden = !printed;
+    $('trace-warning').textContent = limit || (shortened ? 'Long values are shortened. Only visible differences are highlighted.' : !steps.length ? 'No table changes or attempts to show. Choose “Trace a rollback” for an example.' : '');
+    $('trace-warning').hidden = !$('trace-warning').textContent;
+    $('trace-controls').hidden = !steps.length;
+    if (!steps.length) return;
+    slider.max = steps.length - 1;
+    jump.replaceChildren(...steps.map((s, i) => new Option(
+      (i + 1) + ' · ' + label(s) + ' · L' + s.line, i)));
+    const start = steps.findIndex(s => s.kind === 'Attempt');
+    seek(Math.max(0, start));
+  }
+  function seek(index) {
+    const { steps, tables } = recording;
+    cursor = Math.max(0, Math.min(index, steps.length - 1));
+    const step = steps[cursor], { line, kind, depth, state } = step;
+    if (cursor === steps.length - 1) pause();
+    $('trace-back').disabled = cursor === 0;
+    $('trace-next').disabled = cursor === steps.length - 1;
+    $('trace-play').disabled = steps.length === 1;
+    slider.value = jump.value = cursor;
+    $('trace-count').textContent = (cursor + 1) + ' / ' + steps.length;
+    $('trace-phase').textContent = label(step) + (depth ? ' · depth ' + depth : '');
+    $('trace-phase').dataset.kind = kind;
+    $('trace-code').textContent = 'L' + line + '  ' + (src.value.split('\n')[line - 1] || '').trim();
+    const y = 16 + (line - 1) * 23, editor = $('ed');
+    $('trace-line').hidden = !line;
+    $('trace-line').style.top = y + 'px';
+    if (y < editor.scrollTop || y + 23 > editor.scrollTop + editor.clientHeight)
+      editor.scrollTop = Math.max(0, y - editor.clientHeight / 3);
+
+    $('trace-answer').hidden = step.answer === undefined;
+    $('trace-answer').textContent = step.answer === undefined ? '' : 'Answer  ' + step.answer;
+    const undo = kind === 'Restore', commit = kind === 'Commit';
+    const prior = steps[undo || commit ? cursor - 1 : step.attempt ?? (cursor - 1)]?.state;
+    $('trace-basis').textContent = commit ? 'After compaction · rows renumbered' :
+      undo ? 'Compared with before rollback' : depth ? 'Since this attempt began' : 'Since the previous step';
+    const html = tables.map((table, t) => {
+      const rows = state[t], before = prior?.[t] || [];
+      // Commit preserves the order of survivors, but can change their row numbers.
+      const old = commit ? before.filter(row => !row.pending) : before;
+      const body = Array.from({ length: Math.max(rows.length, old.length) }, (_, i) => {
+        const now = rows[i], was = old[i];
+        const status = !now ? 'Undone' : now.pending && !was?.pending ? 'Pending' : !was ? 'New' :
+          was.pending && !now.pending ? 'Restored' : now.cells.some((v, j) => v !== was.cells[j]) ? (undo ? 'Restored' : 'Changed') : '';
+        if (!status && $('trace-only').checked) return '';
+        const cells = (now || was).cells.map((v, j) => {
+          const before = was?.cells[j];
+          return now && was && before !== v
+            ? '<td class="delta"><del>' + esc(before) + '</del> → ' + esc(v) + '</td>'
+            : '<td>' + esc(v) + '</td>';
+        });
+        return '<tr data-status="' + status + '"><th scope="row">#' + (i + 1) +
+          (status ? ' <small>' + status + '</small>' : '') + '</th>' + cells.join('') + '</tr>';
+      }).join('');
+      if (!body && $('trace-only').checked) return '';
+      return '<div class="trace-table"><table><caption>' + esc(table.name) + ' <span>' + rows.length +
+        '</span></caption><thead><tr><th>Row</th>' + table.fields.map(f => '<th>' + esc(f) + '</th>').join('') +
+        '</tr></thead><tbody>' + body + '</tbody></table></div>';
+    }).join('');
+    const data = $('trace-data');
+    data.innerHTML = html || (tables.length ? 'No changed rows here.' : 'This program has no tables.');
+    // Keep the first changed row in view without scrolling the entire page.
+    const first = data.querySelector('tr[data-status]:not([data-status=""])');
+    if (first) {
+      const frame = data.getBoundingClientRect(), row = first.getBoundingClientRect();
+      if (row.bottom > frame.bottom || row.top < frame.top) data.scrollTop += row.top - frame.top - 84;
+    } else data.scrollTop = 0;
+  }
+  const move = i => { pause(); seek(i); };
+  $('trace-back').onclick = () => move(cursor - 1);
+  $('trace-next').onclick = () => move(cursor + 1);
+  slider.oninput = () => move(+slider.value);
+  jump.onchange = () => move(+jump.value);
+  $('trace-only').onchange = () => seek(cursor);
+  $('trace-play').onclick = () => {
+    if (timer) return pause();
+    if (cursor === recording.steps.length - 1) seek(0);
+    $('trace-play').textContent = 'Pause';
+    timer = setInterval(() => seek(cursor + 1), 1100);
+  };
+  $('trace-close').onclick = close;
+  return { open, close };
+}
+
+const replay = debuggerPanel();
+let tracing = false;
 const player = Runner($('cv'), {
+  replay: result => { tracing = false; replay.open(result); },
   out: s => { printed += s; clearTimeout(waiting); waiting = setTimeout(show, 16); },
   done: (ms, frames) => { show(); $('note').textContent = frames ? 'Running. Touch the picture.' : `${speed}, ran in ${time(ms)}.`; if (!frames) idle(); },
   stopped: (m, line) => { show(); idle(); $('note').textContent = 'Stopped.'; complain('The program stopped', [{ msg: m, line }]); },
 });
 let speed = '';
 const show = () => { $('out').hidden = !printed; $('out').textContent = printed; };
-const idle = () => { $('run').textContent = 'Run'; };
-const go = () => {
-  player.stop(); clearTimeout(waiting); printed = ''; $('err').hidden = true; mark(0); show(); const text = src.value, t = performance.now(); let c;
-  try { c = compile(text); } catch (e) { $('cv').hidden = true; $('more').hidden = true; idle(); $('note').textContent = ''; return complain('The compiler itself broke. That is a bug in Relva, not in your program.', [{ msg: e.message }]); }
+const idle = () => { tracing = false; $('run').textContent = 'Run'; };
+const go = (debug = false) => {
+  player.stop(); replay.close(); tracing = debug; clearTimeout(waiting); printed = ''; $('err').hidden = true; mark(0); show(); const text = src.value, t = performance.now(); let c;
+  try { c = compile(text, { trace: debug }); } catch (e) { $('cv').hidden = true; $('more').hidden = true; idle(); $('note').textContent = ''; return complain('The compiler itself broke. That is a bug in Relva, not in your program.', [{ msg: e.message }]); }
   speed = `Compiled in ${time(performance.now() - t)}`; $('more').hidden = !c.ok;
   if (!c.ok) { $('cv').hidden = true; idle(); $('note').textContent = ''; return complain('The compiler refused this', c.errors.map(e => ({ msg: e.message, hint: e.hint, line: where(e.pos) }))); }
+  if (debug && c.prog.frame) {
+    idle(); $('cv').hidden = true; $('more').hidden = true;
+    $('note').textContent = 'Debug works on programs without a frame function. Use Run for animation.';
+    return;
+  }
   facts(c); const picture = draws(text); $('cv').hidden = !picture; $('run').textContent = 'Stop'; $('note').textContent = 'Running.'; player.start(c, picture);
 };
 const chips = () => { $('chips').innerHTML = EXAMPLES.map(e => `<button type="button" data-id="${e.id}" class="${e.no ? 'no' : ''}" aria-pressed="${e.id === S.cur}">${esc(e.name)}</button>`).join(''); };
-const pick = (id, text) => { S.cur = id; src.value = text ?? S.code[id] ?? example().src; if (text !== undefined) S.code[id] = text; save(); chips(); paint(); $('ed').scrollTo(0, 0); go(); };
+const pick = (id, text) => { S.cur = id; src.value = text ?? S.code[id] ?? example().src; if (text !== undefined) S.code[id] = text; save(); chips(); paint(); $('ed').scrollTo(0, 0); go(id === 'rollback'); };
 $('chips').addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (b) pick(b.dataset.id); });
+$('debug').addEventListener('click', () => go(true));
 $('run').addEventListener('click', () => { if (player.running) { player.stop(); idle(); $('note').textContent = 'Stopped.'; } else go(); });
 $('reset').addEventListener('click', () => { delete S.code[S.cur]; pick(S.cur); });
 $('copy').addEventListener('click', () => { navigator.clipboard.writeText(src.value).then(() => { $('note').textContent = 'Copied.'; }, () => { src.select(); $('note').textContent = 'Selected. Copy it from here.'; }); });
 $('pondcode').addEventListener('click', () => { pick('koi'); $('try').scrollIntoView({ behavior: calm ? 'auto' : 'smooth' }); });
-src.addEventListener('input', () => { S.code[S.cur] = src.value; paint(); mark(0); save(); });
+src.addEventListener('input', () => {
+  if (tracing) { player.stop(); idle(); $('note').textContent = 'Stopped.'; }
+  replay.close(); S.code[S.cur] = src.value; paint(); mark(0); save(); });
 src.addEventListener('keydown', e => {
   if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); go(); }
   else if (e.key === 'Tab' && !e.shiftKey && !e.altKey && !e.ctrlKey) { e.preventDefault(); src.setRangeText('  ', src.selectionStart, src.selectionEnd, 'end'); src.dispatchEvent(new Event('input')); }
   else if (e.key === 'Escape') src.blur();
 });
 $('cards').addEventListener('click', e => { const b = e.target.closest('[data-n]'); if (b) { const p = b.closest('article').querySelector('pre'); pick('guide', p.textContent); $('try').scrollIntoView({ behavior: calm ? 'auto' : 'smooth' }); } });
-const begin = kept => { try { S = { ...S, ...JSON.parse(localStorage.getItem(KEEP) || localStorage.getItem('verdigris-1') || '{}') }; } catch {} if (kept?.cur) S = kept; if (!EXAMPLES.some(e => e.id === S.cur)) S.cur = 'whatif'; pick(S.cur); };
+const begin = kept => { try { S = { ...S, ...JSON.parse(localStorage.getItem(KEEP) || localStorage.getItem('verdigris-1') || '{}') }; } catch {} if (kept?.cur) S = kept; else if (location.hash === '#debugger') S.cur = 'rollback'; if (!EXAMPLES.some(e => e.id === S.cur)) S.cur = 'whatif'; pick(S.cur); };
 begin();
 }
 </script>

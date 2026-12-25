@@ -1,0 +1,20 @@
+// Preview a closure, then leave the map untouched.
+table Station { name: text key }
+table Train { name: text, stop: Station }
+table Rider { name: text, train: Train? }
+
+let park = new Station("Park")
+let hill = new Station("Hill")
+let local = new Train("Local", park)
+let fast = new Train("Express", hill)
+let ada = new Rider("Ada", local)
+
+attempt {
+  ada.train = fast
+  new Rider("Ben", local)
+  delete park
+  cascade()  // Local needs Park
+  reject
+}
+
+print(ada.train!.name, len(Rider), len(Station))

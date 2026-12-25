@@ -23,6 +23,7 @@ export class Lower {
   constructor(ck, files, opt) {
     this.ck = ck; this.ty = ck.ty; this.files = files; this.ptr = opt.ptr; this.checked = !!opt.checked; this.leaks = !!opt.leaks; this.sweeps = opt.sweeps ?? 16; this.tidy = opt.tidy ?? 1024; this.long = opt.long ?? 64; this.undos = []; this.cascades = new Set();
     this.funcs = new Map(); this.todo = []; this.texts = new Map(); this.globals = new Map(); this.cols = []; this.listIds = new Map(); this.rootKinds = new Map();
+    this.trace = opt.trace ? [] : null;
     this.lb = 0; this.vmap = new Map();
   }
   run() {
@@ -35,7 +36,7 @@ export class Lower {
     while (this.todo.length) this.todo.shift()();
     if (this.usesCommit) this.genCommit(); for (const u of this.cascades) this.genCascade(u); if (this.tally) this.genDoomed(this.tally); while (this.todo.length) this.todo.shift()();
     if (this.leaks) { this.genFini(); while (this.todo.length) this.todo.shift()(); }
-    return { funcs: [...this.funcs.values()], globals: [...this.globals.values()], cols: this.cols, stores: this.stores, splits: !!this.splits, texts: [...this.texts.keys()], main: this.main, frame: this.frame, tables: this.tables, js };
+    return { trace: this.trace && this.traceLayout(), funcs: [...this.funcs.values()], globals: [...this.globals.values()], cols: this.cols, stores: this.stores, splits: !!this.splits, texts: [...this.texts.keys()], main: this.main, frame: this.frame, tables: this.tables, js };
   }
   line(pos) { if (pos === undefined) return 0; const i = fileAt(this.files, pos), f = this.files[i]; return i << 24 | lineCol(f.text, pos - f.base).line; } // the top byte says which file
   global(id, t, init = 0) { if (!this.globals.has(id)) this.globals.set(id, { id, t, init }); return G(t, id); }
@@ -193,11 +194,9 @@ export class Lower {
     throw new Error(kind);
   }
 
-  // ---- the border to JavaScript: a door for every function it may call, and one for every field of the rows it can hold.
-  // Machine values go through; glue.js turns them into JavaScript values with the help of `types`. A `done` door frees a result after it was copied.
-  border(insts) {
-    const types = [], ids = new Map(), rows = [], rid = new Map(), doors = [], raw = l => l.kind === 'link' ? -1 : l.mt === 'i64' ? 0n : 0, mts = t => this.ty.leaves(t).map(l => l.mt);
-    const done = (name, t) => this.heap(t) ? this.func(name + '$done', mts(t), [], ls => this.drop(t, ls)) : null;
+  // The JS bridge and the debugger decode the same flattened tuples, including nested lists.
+  typeIndex(types, table) {
+    const ids = new Map(), raw = l => l.kind === 'link' ? -1 : l.mt === 'i64' ? 0n : 0;
     const type = t => {
       if (ids.has(t)) return ids.get(t); const i = types.length, lv = this.ty.leaves(t); ids.set(t, i); types.push(null);
       types[i] = t.k === 'link' ? ['row', table(t)] : t.k === 'opt' ? ['opt', type(t.of), lv.map(raw)] : t.k === 'list' ? (y => ['list', type(t.of), y.stride, y.off, y.lv.map(l => l.w)])(this.layout(t.of))
@@ -205,6 +204,30 @@ export class Lower {
         : t.k === 'enum' ? ['enum', t.d.name, t.d.variants.map((v, k) => [v.name, v.fields.map((f, j) => [f.name, type(f.t), t.slots[k][j]])]), lv.map(raw)] : [t.k];
       return i;
     };
+    return type;
+  }
+  traceLayout() {
+    const types = [], type = this.typeIndex(types, link => link.table.label);
+    const column = c => ({ base: 'store' + c.store.id, stride: c.store.size, offset: c.off, width: c.w });
+    const tables = this.tables.map(t => ({
+      name: t.d.label, count: t.n.id, dead: t.dead && column(t.dead),
+      fields: t.d.fields.map(f => {
+        const data = t.f.get(f);
+        return f.back
+          ? { name: f.name, back: f.link.owner.label, pool: column(data.pool.row), list: column(data.list) }
+          : { name: f.name, type: type(f.t), columns: data.map(column) };
+      }),
+    }));
+    const sites = this.trace.map(({ kind, line, answer }) => ({ kind, line, answer: answer && type(answer) }));
+    return { sites, types, tables };
+  }
+
+  // ---- the border to JavaScript: a door for every function it may call, and one for every field of the rows it can hold.
+  // Machine values go through; glue.js turns them into JavaScript values with the help of `types`. A `done` door frees a result after it was copied.
+  border(insts) {
+    const types = [], rows = [], rid = new Map(), doors = [], mts = t => this.ty.leaves(t).map(l => l.mt);
+    const done = (name, t) => this.heap(t) ? this.func(name + '$done', mts(t), [], ls => this.drop(t, ls)) : null;
+    const type = this.typeIndex(types, link => table(link));
     const table = link => {
       const d = link.table; if (rid.has(d)) return rid.get(d); const T = this.tmap.get(d), i = rows.length, open = !!d.ast.pub, x = { name: d.name, kind: T.mortal ? this.rootKind(this.ty.leaves(link)[0]) : 0, fields: [], hidden: open ? [] : d.fields.map(f => f.name) };
       this.usesTable(T); rid.set(d, i); rows.push(x); if (open) for (const f of d.fields) {
@@ -297,7 +320,20 @@ export class Lower {
     }; go(nodes); return s;
   }
   withMuts(nodes, f) { const s = this.smut; this.smut = this.mutsIn(nodes); const r = f(); this.smut = s; return r; }
-  stmt(s) { if (!this.dead) this['s' + s.s](s); }
+  // Debug builds only. A probe runs after a whole statement, never halfway through a column update.
+  traceStep(kind, pos, answer, parts = []) {
+    if (!this.trace || this.dead) return;
+    const id = this.trace.push({ kind, line: this.line(pos), answer }) - 1;
+    // One import signature per answer shape. Pass the already evaluated result.
+    const args = [I(id), ...parts];
+    this.callv('rt_trace$' + args.map(e => e.t).join('$'), args);
+  }
+  stmt(s) {
+    if (this.dead) return;
+    if (this.trace && s.s === 'Commit') this.traceStep('BeforeCommit', s.pos);
+    this['s' + s.s](s);
+    if (this.trace && s.pos !== undefined && s.s !== 'Attempt') this.traceStep(s.s, s.pos);
+  }
   bindVar(v, l, own, fr) { const m = { l: l.map(e => { const x = this.loc(e.t); this.set(x, e); return x; }), own }; this.vmap.set(v, m); this.weakFlag(v); if (own && this.heap(v.t)) this.hold(v.t, m.l, fr); return m; }
   sLet(s) { if (s.view) { this.vmap.set(s.v, { l: this.ev(s.e).l, own: false }); return this.weakFlag(s.v); } this.withMuts(s.e, () => { const fr = this.frames[this.frames.length - 1]; this.push(); const v = this.ev(s.e); if (!this.dead) this.bindVar(s.v, this.take(v), true, fr); this.pop(); }); }
   sLetElse(s) {
@@ -343,7 +379,13 @@ export class Lower {
   sClear(s) { const T = this.tmap.get(s.table), d = G('i32', 'relva_dead'); this.usesTable(T); if (this.trail) this.callv(this.saveAll(T.dead), []); this.gset(d, B('add', 'i32', d, B('sub', 'i32', T.n, T.nd))); this.gset(T.nd, T.n); this.emit({ s: 'cfill', c: T.dead, v: 1, n: T.n }); }
   sCommit(s) { this.usesCommit = true; if (!this.mortal.size) return; const r = this.spill(s.roots); this.callv('relva_commit', []); this.unspill(r); }
   // marks what the next commit would take along. Inside an `attempt` every mark goes to the undo log as well
-  eCascade() { if (!this.ck.cascading.length) return { l: [J(0)] }; this.cascades.add(this.trail); return { l: [this.ext(this.tmp(this.call(this.trail ? 'relva_cascade$u' : 'relva_cascade', 'i32', [])))] }; }
+  eCascade(h) {
+    if (!this.ck.cascading.length) return { l: [J(0)] };
+    this.cascades.add(this.trail);
+    const count = this.tmp(this.call(this.trail ? 'relva_cascade$u' : 'relva_cascade', 'i32', []));
+    this.traceStep('Cascade', h.pos);
+    return { l: [this.ext(count)] };
+  }
   // how many rows of each table are marked, and which fields point at them. Which tables there are in the end is only known later
   eDoomeds(h) { if (!this.mortal.size) return { l: [NULL], own: true, fixed: true }; this.tally = h.t.of; return { l: [this.tmp(this.call('relva_doomed', 'p', []))], own: true }; }
   // links held in local variables ride along through a commit and come back renumbered, or gone
@@ -464,10 +506,11 @@ export class Lower {
     if (v.t.k !== 'list') return false; let ok = true;
     const go = h => { if (!ok || !h || typeof h !== 'object') return; if (Array.isArray(h)) return h.forEach(go); const p = h.s === 'Assign' || h.h === 'B' ? h.place : h.arg && h.mut ? h.e : null; if (p && this.ck.root(p).v === v && !(h.h === 'B' && (h.f === 'push' || h.f === 'extend') && p.h === 'Var')) ok = false; for (const k in h) if (!LINKS.has(k)) go(h[k]); }; go(x); return ok;
   }
-  sAttempt(s) { this.tryOut(s.a, s.b); }
-  eAhead(h) { const l = this.dest(h.t); this.tryOut(h.b, null, l); return { l, own: true }; }
+  sAttempt(s) { this.tryOut(s.a, s.b, null, s.pos); }
+  eAhead(h) { const l = this.dest(h.t); this.tryOut(h.b, null, l, h.pos); return { l, own: true }; }
   // Runs the block `what`. If it is rejected, all it changed is put back, and then `els` runs. A `reject` with a value leaves it in the locals `answer`.
-  tryOut(what, els, answer) {
+  tryOut(what, els, answer, pos) {
+    this.traceStep('Attempt', pos);
     const eff = this.ck.effOf(what, this.inst), nested = this.trail, inner = this.declaredIn(what), vars = [...new Set(eff.sets)].filter(v => !inner.has(v)), news = [...eff.news].map(t => this.tmap.get(t)), dels = [...eff.dels.keys()].map(t => this.tmap.get(t));
     const pools = new Map(), cols = new Set([...[...eff.writes.keys()].flatMap(f => this.tmap.get(f.owner).f.get(f)), ...dels.map(T => T.dead)]);
     for (const R of this.tables) for (const f of R.d.fields) if (f.chain && (news.includes(R) || eff.writes.has(f))) { const b = this.tmap.get(f.chain.owner).f.get(f.chain); cols.add(b.list); cols.add(R.pos.get(f)); if (eff.writes.has(f)) cols.add(b.pool.row); pools.set(b.pool, f.chain); }
@@ -484,7 +527,8 @@ export class Lower {
         this.rejects = [...(this.rejects || []), { lb: rej, depth: this.frames.length, answer }]; this.trail = true; this.block(what); this.trail = nested; this.rejects.pop();
         if (!this.dead) {
           leave(); for (const { c, u, m } of logs) this.iff(cmp('gt', LEN(u.log), m), () => { if (nested) this.callv(this.mergeFn(c), [m, outer]); else if (u.heap) this.callv(this.doneFn(c), []); else this.st('i32', u.log, 0, I(0)); });
-          for (const x of vs) if (x.l) this.drop(x.v.t, x.l); if (printed) this.callv('rt_unhold', [J(-1)]); this.br(done);
+          for (const x of vs) if (x.l) this.drop(x.v.t, x.l); if (printed) this.callv('rt_unhold', [J(-1)]);
+          this.traceStep('Keep', pos); this.br(done);
         }
       });
       for (const T of news) {
@@ -499,6 +543,7 @@ export class Lower {
         else { const p = x.m.l[0], el = x.v.t.of; this.iff(cmp('gt', LEN(p), x.len), () => { if (this.heap(el)) { const i = this.loc('i32'), y = this.into(() => this.drop(el, this.loadAt(el, this.tmp(this.elem(p, i, el))))); this.emit({ s: 'for', id: i.id, t: 'i32', lo: x.len, hi: this.tmp(LEN(p)), body: y.r }); } this.st('i32', p, 0, x.len); }); }
         if (x.m.flag) this.set(x.m.flag, x.fl);
       }
+      this.traceStep('Restore', pos);
       if (els) this.block(els);
     });
     this.dead = false; this.pop();
@@ -506,6 +551,7 @@ export class Lower {
   sReject(s) {
     const r = this.rejects[this.rejects.length - 1];
     if (s.val) { this.withMuts(s.val, () => { this.push(); const v = this.ev(s.val); if (!this.dead) this.take(v).forEach((e, i) => this.set(r.answer[i], e)); this.pop(); }); if (this.dead) return; } // while everything is still as the block made it
+    this.traceStep('Reject', s.pos, s.val?.t, r.answer || []);
     this.exitTo(r.lb, r.depth);
   }
 
@@ -1173,6 +1219,7 @@ export class Lower {
       this.iff(this.not(dead), () => this.ret());
       // 1. a row that needs a deleted row goes too
       if (this.cascading().length) { this.cascades.add(false); this.tmp(this.call('relva_cascade', 'i32', [])); }
+      this.traceStep('Marked');
       // 2. list the holes and work out the new row numbers
       const holes = (T, f) => this.forN(this.tmp(T.nd), k => f(this.tmp({ k: 'ld', t: 'r', w: 'r', p: { k: 'ea', t: 'p', p: T.ho, i: k, st: 4 }, off: 0 })), 'i32');
       for (const T of M) this.iff(T.nd, () => { this.gset(T.ho, this.call('rt_holes', 'p', [{ k: 'cptr', t: 'p', c: T.dead }, T.n, T.nd])); this.gset(T.rm, this.call('rt_renumber', 'p', [T.ho, T.nd, T.n])); });

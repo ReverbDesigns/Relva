@@ -83,16 +83,65 @@ nav{background:var(--deep);color:#e4f2ee;display:flex;gap:4px;padding-inline:max
 #err{border-radius:16px;background:#7a2f12;color:#fff;padding:16px;margin-bottom:12px}#err p{margin:6px 0 0}#err p:first-child{margin-top:0}#err pre{overflow-x:auto;margin-top:8px;padding:8px 10px;background:#0003;border-radius:8px}#err section+section{margin-top:16px;padding-top:14px;border-top:1px solid #fff4}
 [hidden]{display:none!important}details{margin-top:12px;border-radius:16px;box-shadow:inset 0 0 0 1.5px #2a4f48;padding:4px 16px}summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:500}summary::before{content:"+";font:600 20px/1 var(--mono);margin-right:10px;color:#ff9f6b}details[open] summary::before{content:"\2212"}
 #facts{padding-bottom:14px;font-size:15px;line-height:1.5}#facts p{margin-top:10px}#facts dl{margin:10px 0 0;display:grid;gap:10px}#facts dt{font:600 16px var(--mono);color:#7fe3cf;overflow-wrap:anywhere}#facts dd{margin:0;color:#c9ded8}#facts mark{display:inline-block;background:#184a43;color:#e4f2ee;border-radius:6px;padding:1px 8px;margin:3px 5px 0 0;font:15px var(--mono)}
+#debug{background:#89deca;color:#082c26}
+#trace-line{background:#30bd9840;box-shadow:inset 4px 0 #7fe3cf}
+#trace{margin-top:12px;border:1px solid #46766d;background:#082520;border-radius:16px;padding:12px 16px;font-size:15px}
+.trace-head{display:flex;gap:6px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+#trace h3{font-size:19px}#trace button,#trace select{background:#1e4941;color:#ebfffa;border:0;border-radius:10px;min-height:40px;padding:6px 12px;font:500 15px system-ui,sans-serif}
+#trace button:hover:enabled{background:#326458}#trace button:disabled{opacity:.45;cursor:default}
+#trace #trace-close{background:transparent;font-size:23px}#trace #trace-play{width:72px}#trace #trace-back,#trace #trace-next{font-size:21px;line-height:1;width:42px;padding:5px}
+#trace select{flex:1 1 140px;max-width:100%}
+#trace input{accent-color:#7fe3cf}#trace-range{flex:1;min-height:32px;cursor:pointer}#trace-count{font:15px var(--mono);min-width:62px;text-align:right}
+#trace-phase{color:#ffd198;font-weight:600}#trace-phase[data-kind=Restore],#trace-phase[data-kind=Keep]{color:#80ebcc}
+#trace-answer{color:#8bf1e3}#trace-code,#trace-answer{white-space:pre-wrap;overflow-wrap:anywhere;margin:3px 0 8px;font:16px/1.4 var(--mono)}
+.trace-meta{color:#b2cec6;font-size:14px}.trace-meta label{cursor:pointer;padding:5px 0}
+#trace-data{max-height:42svh;overflow:auto;scrollbar-color:#4f8076 transparent;scrollbar-width:thin}
+.trace-table{overflow:auto;margin:8px 0 14px;border-radius:9px;border:1px solid #285149}
+.trace-table table{border-collapse:collapse;min-width:100%;text-align:left;font:15px/1.35 var(--mono);white-space:nowrap}
+.trace-table td.delta{white-space:normal;min-width:110px}.trace-table caption{text-align:left;font:600 16px system-ui,sans-serif;padding:8px 10px;background:#153d36}
+.trace-table caption span{font:14px var(--mono);color:#a9c6c0}
+.trace-table :is(td,th){padding:5px 10px;border-top:1px solid #285149}
+.trace-table th{font-weight:400;color:#b2cec6}.trace-table small{font:500 13px system-ui,sans-serif}
+.trace-table [data-status=New]>*{color:#9bf5c3;background:#124a34}
+.trace-table .delta,.trace-table [data-status=Changed] th{color:#ffda90;background:#4d381a}
+.trace-table [data-status=Restored]>*{color:#8bf1e3;background:#144640}
+.trace-table [data-status=Pending]>*{color:#ffb3af;background:#552927}
+.trace-table [data-status=Undone]>*{color:#efb9af;background:#412925}
+.trace-table [data-status=Undone] td{text-decoration:line-through}
+.trace-table del{opacity:.78}#trace-warning{color:#ffcf90}#trace-output{margin-top:14px;font-size:16px}
+@media(max-width:480px){#trace select{flex-basis:100%}.trace-table :is(td,th){padding:4px 7px}}
+@media(max-width:939px){#try:has(#trace:not([hidden])) .ed{max-height:26svh}}
 </style>
 <section class="band deep" id="try">
-  <h2>Try it</h2>
-  <p>The whole compiler runs inside this page. Change anything and press Run.</p>
+  <h2 id="debugger">Try it</h2>
+  <p>The whole compiler runs inside this page. Change anything and press Run. Use Debug to step through table changes and see what an <code>attempt</code> takes back.</p>
   <div class="chips scroll" id="chips" role="group" aria-label="Examples"></div>
   <div class="bench">
-    <div class="ed" id="ed"><div><i id="bad" hidden></i><textarea id="src" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-label="Relva code"></textarea><pre id="hl" aria-hidden="true"></pre></div></div>
+    <div class="ed" id="ed"><div><i id="trace-line" hidden></i><i id="bad" hidden></i><textarea id="src" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-label="Relva code"></textarea><pre id="hl" aria-hidden="true"></pre></div></div>
     <div>
-      <div class="tools"><button id="run" type="button">Run</button><button id="reset" class="quiet" type="button">Start over</button><button id="copy" class="quiet" type="button">Copy</button><span id="note" role="status"></span></div>
-      <div class="shown"><div id="err" hidden></div><canvas id="cv" hidden aria-label="Drawing made by the program"></canvas><pre id="out" tabindex="0" aria-label="What the program printed" hidden></pre></div>
+      <div class="tools"><button id="run" type="button">Run</button><button id="debug" type="button">Debug</button><button id="reset" class="quiet" type="button">Start over</button><button id="copy" class="quiet" type="button">Copy</button><span id="note" role="status"></span></div>
+      <div id="err" hidden></div>
+      <section id="trace" hidden aria-label="Speculative debugger">
+        <div class="trace-head"><h3>Speculative debugger</h3><button id="trace-close" aria-label="Close debugger">×</button></div>
+        <p id="trace-warning" role="status" hidden></p>
+        <div id="trace-controls">
+          <div class="trace-head">
+            <button id="trace-back" aria-label="Previous step">←</button>
+            <button id="trace-play">Play</button>
+            <button id="trace-next" aria-label="Next step">→</button>
+            <select id="trace-jump" aria-label="Jump to step"></select>
+          </div>
+          <div class="trace-head"><input id="trace-range" type="range" min="0" aria-label="Recorded step"><span id="trace-count"></span></div>
+          <div aria-live="polite">
+            <div id="trace-phase"></div>
+            <pre id="trace-code"></pre><pre id="trace-answer" hidden></pre>
+          </div>
+          <div class="trace-head trace-meta"><span id="trace-basis"></span><label><input id="trace-only" type="checkbox"> Changes only</label></div>
+        </div>
+        <div id="trace-data" tabindex="0" aria-label="Tables at this step"></div>
+      </section>
+      <h3 id="trace-output" hidden>Final program output</h3>
+      <div class="shown"><canvas id="cv" hidden aria-label="Drawing made by the program"></canvas><pre id="out" tabindex="0" aria-label="What the program printed" hidden></pre></div>
       <details id="more"><summary>What the compiler worked out</summary><div id="facts"></div></details>
     </div>
   </div>
@@ -193,11 +242,12 @@ function Runner(canvas, on) {
     me.onmessage = ({ data: m }) => {
       if (w !== me) return;
       if (m.out !== undefined) on.out(m.out);
+      else if (m.replay) on.replay(m.replay);
       else if (m.px) { busy = false; buf = m.px; if (warm > 0) { warm--; return send(1 / 60); } ctx.putImageData(new ImageData(new Uint8ClampedArray(m.px), W, H), 0, 0); }
       else if (m.stop !== undefined) { stop(); on.stopped(m.stop, m.line); }
       else { on.done(m.ms, m.frames); if (m.frames) { send(0); raf = requestAnimationFrame(tick); } else if (picture) me.postMessage({ still: true }); else stop(); }
     };
-    me.postMessage({ rt: RUNTIME, bytes: c.bytes, data: c.data, w: picture ? W : 0, h: H });
+    me.postMessage({ rt: RUNTIME, trace: c.prog.trace, bytes: c.bytes, data: c.data, w: picture ? W : 0, h: H });
   };
   if (canvas) {
     const at = e => { const r = canvas.getBoundingClientRect(); x = (e.clientX - r.left) * W / r.width; y = (e.clientY - r.top) * H / r.height; };
@@ -263,36 +313,48 @@ const facts = c => {
   $('facts').innerHTML = `<p>For every function, what it can touch, and what its deletions take along. You never write this down, and a promise such as <code>pure fn</code> is checked against it.</p><dl>` + describeEffects(c.ck).map(e => `<div><dt>${esc(e.name === 'program' ? 'the main program' : `${e.name}(${e.sig})`)}</dt><dd>${e.pure && !e.reads.length && !e.tries.length ? 'Touches nothing. The same input always gives the same answer.' : [e.pure && 'Changes nothing.', e.reads.length && `Reads ${join(e.reads)}`, e.tries.length && `Tries ${join(e.tries)} and takes it back`, e.writes.length && `Changes ${join(e.writes)}`, e.adds.length && `Adds rows to ${join(e.adds)}`, e.deletes.length && `Deletes from ${join(e.deletes)}`, e.along.length && `Takes along rows of ${join(e.along)}`, e.empties.length && `Empties links in ${join(e.empties)}`, e.commits && 'Commits.', e.loads && 'Reads files.', e.saves && 'Writes files.', e.prints && 'Prints or draws.', e.random && 'Uses random numbers.'].filter(Boolean).join('<br>') || 'Only its own variables.'}</dd></div>`).join('') + `</dl>`
     + (c.prog.stores.length ? `<p>How it laid the tables out in memory. Fields in one box sit side by side, because the program reads them together.</p><dl>` + describeLayout(c.prog).map(t => `<div><dt>${esc(t.table)}</dt><dd>${join(t.groups.map(g => g.join('  ')))}</dd></div>`).join('') + '</dl>' : '') + `<p>Compiled to ${c.bytes.length.toLocaleString('en-US')} bytes of WebAssembly.</p>`;
 };
+<!--DEBUGGER-->
+const replay = debuggerPanel();
+let tracing = false;
 const player = Runner($('cv'), {
+  replay: result => { tracing = false; replay.open(result); },
   out: s => { printed += s; clearTimeout(waiting); waiting = setTimeout(show, 16); },
   done: (ms, frames) => { show(); $('note').textContent = frames ? 'Running. Touch the picture.' : `${speed}, ran in ${time(ms)}.`; if (!frames) idle(); },
   stopped: (m, line) => { show(); idle(); $('note').textContent = 'Stopped.'; complain('The program stopped', [{ msg: m, line }]); },
 });
 let speed = '';
 const show = () => { $('out').hidden = !printed; $('out').textContent = printed; };
-const idle = () => { $('run').textContent = 'Run'; };
-const go = () => {
-  player.stop(); clearTimeout(waiting); printed = ''; $('err').hidden = true; mark(0); show(); const text = src.value, t = performance.now(); let c;
-  try { c = compile(text); } catch (e) { $('cv').hidden = true; $('more').hidden = true; idle(); $('note').textContent = ''; return complain('The compiler itself broke. That is a bug in Relva, not in your program.', [{ msg: e.message }]); }
+const idle = () => { tracing = false; $('run').textContent = 'Run'; };
+const go = (debug = false) => {
+  player.stop(); replay.close(); tracing = debug; clearTimeout(waiting); printed = ''; $('err').hidden = true; mark(0); show(); const text = src.value, t = performance.now(); let c;
+  try { c = compile(text, { trace: debug }); } catch (e) { $('cv').hidden = true; $('more').hidden = true; idle(); $('note').textContent = ''; return complain('The compiler itself broke. That is a bug in Relva, not in your program.', [{ msg: e.message }]); }
   speed = `Compiled in ${time(performance.now() - t)}`; $('more').hidden = !c.ok;
   if (!c.ok) { $('cv').hidden = true; idle(); $('note').textContent = ''; return complain('The compiler refused this', c.errors.map(e => ({ msg: e.message, hint: e.hint, line: where(e.pos) }))); }
+  if (debug && c.prog.frame) {
+    idle(); $('cv').hidden = true; $('more').hidden = true;
+    $('note').textContent = 'Debug works on programs without a frame function. Use Run for animation.';
+    return;
+  }
   facts(c); const picture = draws(text); $('cv').hidden = !picture; $('run').textContent = 'Stop'; $('note').textContent = 'Running.'; player.start(c, picture);
 };
 const chips = () => { $('chips').innerHTML = EXAMPLES.map(e => `<button type="button" data-id="${e.id}" class="${e.no ? 'no' : ''}" aria-pressed="${e.id === S.cur}">${esc(e.name)}</button>`).join(''); };
-const pick = (id, text) => { S.cur = id; src.value = text ?? S.code[id] ?? example().src; if (text !== undefined) S.code[id] = text; save(); chips(); paint(); $('ed').scrollTo(0, 0); go(); };
+const pick = (id, text) => { S.cur = id; src.value = text ?? S.code[id] ?? example().src; if (text !== undefined) S.code[id] = text; save(); chips(); paint(); $('ed').scrollTo(0, 0); go(id === 'rollback'); };
 $('chips').addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (b) pick(b.dataset.id); });
+$('debug').addEventListener('click', () => go(true));
 $('run').addEventListener('click', () => { if (player.running) { player.stop(); idle(); $('note').textContent = 'Stopped.'; } else go(); });
 $('reset').addEventListener('click', () => { delete S.code[S.cur]; pick(S.cur); });
 $('copy').addEventListener('click', () => { navigator.clipboard.writeText(src.value).then(() => { $('note').textContent = 'Copied.'; }, () => { src.select(); $('note').textContent = 'Selected. Copy it from here.'; }); });
 $('pondcode').addEventListener('click', () => { pick('koi'); $('try').scrollIntoView({ behavior: calm ? 'auto' : 'smooth' }); });
-src.addEventListener('input', () => { S.code[S.cur] = src.value; paint(); mark(0); save(); });
+src.addEventListener('input', () => {
+  if (tracing) { player.stop(); idle(); $('note').textContent = 'Stopped.'; }
+  replay.close(); S.code[S.cur] = src.value; paint(); mark(0); save(); });
 src.addEventListener('keydown', e => {
   if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); go(); }
   else if (e.key === 'Tab' && !e.shiftKey && !e.altKey && !e.ctrlKey) { e.preventDefault(); src.setRangeText('  ', src.selectionStart, src.selectionEnd, 'end'); src.dispatchEvent(new Event('input')); }
   else if (e.key === 'Escape') src.blur();
 });
 $('cards').addEventListener('click', e => { const b = e.target.closest('[data-n]'); if (b) { const p = b.closest('article').querySelector('pre'); pick('guide', p.textContent); $('try').scrollIntoView({ behavior: calm ? 'auto' : 'smooth' }); } });
-const begin = kept => { try { S = { ...S, ...JSON.parse(localStorage.getItem(KEEP) || localStorage.getItem('verdigris-1') || '{}') }; } catch {} if (kept?.cur) S = kept; if (!EXAMPLES.some(e => e.id === S.cur)) S.cur = 'whatif'; pick(S.cur); };
+const begin = kept => { try { S = { ...S, ...JSON.parse(localStorage.getItem(KEEP) || localStorage.getItem('verdigris-1') || '{}') }; } catch {} if (kept?.cur) S = kept; else if (location.hash === '#debugger') S.cur = 'rollback'; if (!EXAMPLES.some(e => e.id === S.cur)) S.cur = 'whatif'; pick(S.cur); };
 begin();
 }
 </script>

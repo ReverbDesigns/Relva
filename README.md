@@ -24,6 +24,8 @@ Under all three lies one promise: nothing can point at something that is gone. D
   <a href="https://reverbdesigns.github.io/Relva/"><img src="assets/pond.gif" width="560" alt="Copper and white koi chasing crumbs in a green pond, drawn by a Relva program"></a>
 </p>
 
+In the playground, choose **Trace a rollback** and press **Play**. Watch a rider switch trains, a new rider appear and a station closure mark a train for deletion. Step back and forth across `reject` to see what comes back. Or press **Debug** on your own program. [How the debugger works](docs/debugger.md).
+
 ## What if?
 
 ```rust relva

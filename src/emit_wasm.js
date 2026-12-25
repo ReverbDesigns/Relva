@@ -87,7 +87,13 @@ export function emitWasm(prog) {
   const ex = e => { if (e.k === 'chkop') { calls.add('rt_trap'); if (e.op === 'mul') calls.add('rt_mul_ov'); } for (const k in e) if (k !== 'c' || e.k === 'sel') { if (e[k]?.k) ex(e[k]); } };
   prog.funcs.forEach(f => scan(f.body));
   const local = new Set(prog.funcs.map(f => f.name));
-  for (const c of calls) if (!local.has(c)) { const sg = RTSIG[c]; if (!sg) throw new Error('no signature for ' + c); fidx.set(c, imports.length); imports.push([c, type(sg[0], sg[1] ? [sg[1]] : [])]); }
+  for (const c of calls) if (!local.has(c)) {
+    const trace = c.startsWith('rt_trace$');
+    const sg = trace ? [c.split('$').slice(1)] : RTSIG[c];
+    if (!sg) throw new Error('no signature for ' + c);
+    fidx.set(c, imports.length);
+    imports.push([trace ? 'env' : 'rt', trace ? 'rt_trace' : c, type(sg[0], sg[1] ? [sg[1]] : [])]);
+  }
   prog.funcs.forEach((f, i) => { fidx.set(f.name, imports.length + i); f.ti = type(f.params.map(p => f.locals[p]), f.rets); });
   for (const c of prog.stores) { gidx.set(c, globals.length + 1); globals.push(0x7f); } for (const g of prog.globals) { gidx.set(g.id, globals.length + 1); globals.push(VT[g.t]); } // global 0 is the literal base
   // literals
@@ -171,10 +177,16 @@ export function emitWasm(prog) {
   // assemble the module
   const out = [0, 0x61, 0x73, 0x6d, 1, 0, 0, 0], sec = (id, f) => { const b = []; f(b); out.push(id); u(out, b.length); for (const z of b) out.push(z); };
   sec(1, b => { u(b, types.length); for (const [ps, rs] of types) { b.push(0x60); u(b, ps.length); ps.forEach(t => b.push(VT[t])); u(b, rs.length); rs.forEach(t => b.push(VT[t])); } });
-  sec(2, b => { u(b, imports.length + 2); for (const [n, t] of imports) { name(b, 'rt'); name(b, n); b.push(0); u(b, t); } name(b, 'rt'); name(b, 'memory'); b.push(2, 0, 1); name(b, 'env'); name(b, 'db'); b.push(3, 0x7f, 0); });
+  sec(2, b => { u(b, imports.length + 2); for (const [mod, n, t] of imports) { name(b, mod); name(b, n); b.push(0); u(b, t); } name(b, 'rt'); name(b, 'memory'); b.push(2, 0, 1); name(b, 'env'); name(b, 'db'); b.push(3, 0x7f, 0); });
   sec(3, b => { u(b, prog.funcs.length); prog.funcs.forEach(f => u(b, f.ti)); });
   sec(6, b => { u(b, globals.length); globals.forEach(t => { b.push(t, 1); if (t === 0x7e) b.push(0x42, 0); else b.push(0x41, 0); b.push(0x0b); }); });
-  sec(7, b => { const e = [['main', prog.main]]; if (prog.frame) e.push(['frame', prog.frame]); if (local.has('relva_fini')) e.push(['fini', 'relva_fini']); for (const n of prog.js?.exports || []) e.push([n, n]); u(b, e.length); for (const [n, f] of e) { name(b, n); b.push(0); u(b, fidx.get(f)); } });
+  sec(7, b => { const e = [['main', prog.main]]; if (prog.frame) e.push(['frame', prog.frame]); if (local.has('relva_fini')) e.push(['fini', 'relva_fini']); for (const n of prog.js?.exports || []) e.push([n, n]);
+    // Only a traced program exposes the row counts and column bases to its host.
+    const watch = prog.trace ? [...prog.tables.map(t => [t.n.id, t.n.id]), ...prog.stores.map(s => ['store' + s.id, s])] : [];
+    u(b, e.length + watch.length);
+    for (const [n, f] of e) { name(b, n); b.push(0); u(b, fidx.get(f)); }
+    for (const [n, key] of watch) { name(b, n); b.push(3); u(b, gidx.get(key)); }
+  });
   const total = [], body = []; u(body, codes.length); for (const [h, a] of codes) { u(body, h.length + a.length); for (const z of h) body.push(z); for (const z of a) body.push(z); } out.push(10); u(out, body.length);
   const bytes = new Uint8Array(out.length + body.length); bytes.set(out); bytes.set(body, out.length); void total;
   return { bytes, data: new Uint8Array(data), recursive: prog.recursive };
