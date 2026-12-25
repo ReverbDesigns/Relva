@@ -95,19 +95,18 @@ nav{background:var(--deep);color:#e4f2ee;display:flex;gap:4px;padding-inline:max
 #trace-phase{color:#ffd198;font-weight:600}#trace-phase[data-kind=Restore],#trace-phase[data-kind=Keep]{color:#80ebcc}
 #trace-answer{color:#8bf1e3}#trace-code,#trace-answer{white-space:pre-wrap;overflow-wrap:anywhere;margin:3px 0 8px;font:16px/1.4 var(--mono)}
 .trace-meta{color:#b2cec6;font-size:14px}.trace-meta label{cursor:pointer;padding:5px 0}
-#trace-data{max-height:42svh;overflow:auto;scrollbar-color:#4f8076 transparent;scrollbar-width:thin}
+#trace-data{max-height:max(42svh,400px);overflow:auto;scrollbar-color:#4f8076 transparent;scrollbar-width:thin}
 .trace-table{overflow:auto;margin:8px 0 14px;border-radius:9px;border:1px solid #285149}
 .trace-table table{border-collapse:collapse;min-width:100%;text-align:left;font:15px/1.35 var(--mono);white-space:nowrap}
-.trace-table td.delta{white-space:normal;min-width:110px}.trace-table caption{text-align:left;font:600 16px system-ui,sans-serif;padding:8px 10px;background:#153d36}
-.trace-table caption span{font:14px var(--mono);color:#a9c6c0}
+.trace-table td.delta{white-space:normal;min-width:110px}.trace-table thead th{background:#153d36;border:0}.trace-table thead b{font:600 16px system-ui,sans-serif;color:#e4f2ee}
 .trace-table :is(td,th){padding:5px 10px;border-top:1px solid #285149}
 .trace-table th{font-weight:400;color:#b2cec6}.trace-table small{font:500 13px system-ui,sans-serif}
 .trace-table [data-status=New]>*{color:#9bf5c3;background:#124a34}
 .trace-table .delta,.trace-table [data-status=Changed] th{color:#ffda90;background:#4d381a}
-.trace-table [data-status=Restored]>*{color:#8bf1e3;background:#144640}
-.trace-table [data-status=Pending]>*{color:#ffb3af;background:#552927}
-.trace-table [data-status=Undone]>*{color:#efb9af;background:#412925}
-.trace-table [data-status=Undone] td{text-decoration:line-through}
+.trace-table [data-status=Restored]>*{color:#8bf1e3;background:#144640;animation:back .7s}@keyframes back{from{background:#4fc7b0;color:#062420}}
+.trace-table [data-status=Deleted]>*{color:#ffb3af;background:#552927}
+.trace-table :is([data-status=Undone],[data-status=Gone])>*{color:#efb9af;background:#412925}
+.trace-table :is([data-status=Undone],[data-status=Gone]) td{text-decoration:line-through}
 .trace-table del{opacity:.78}#trace-warning{color:#ffcf90}#trace-output{margin-top:14px;font-size:16px}
 @media(max-width:480px){#trace select{flex-basis:100%}.trace-table :is(td,th){padding:4px 7px}}
 @media(max-width:939px){#try:has(#trace:not([hidden])) .ed{max-height:26svh}}
@@ -346,7 +345,21 @@ const trace$ = (() => {
 // checkpoint: growth, compaction and rollback can all invalidate them.
 function traceRecorder({ sites, types, tables }) {
   const steps = [], stack = [], decode = new TextDecoder();
-  const result = { tables: tables.map(t => ({ name: t.name, fields: t.fields.map(f => f.name) })), steps };
+  const at = new Map(tables.map((t, i) => [t.name, i]));
+  // Does a field hold nothing but links? Then the page can show the names of their rows.
+  const links = f => {
+    if (f.back) return true;
+    let type = types[f.type];
+    while (type[0] === 'opt' || type[0] === 'list') type = types[type[1]];
+    return type[0] === 'row';
+  };
+  const result = { steps, tables: tables.map(t => ({
+    name: t.name, fields: t.fields.map(f => ({ name: f.name, links: links(f) })),
+    title: t.fields.findIndex(f => !f.back && types[f.type][0] === 'text'), // the field that names a row
+  })) };
+  // A commit moves rows up. Here every row keeps the number it got first, so that only real changes show.
+  let ids = tables.map(() => []), next = tables.map(() => 1), dead = tables.map(() => []), why = tables.map(() => new Map());
+  const starts = []; // `next` as it was when each open attempt began
   let probes = 0, budget = 100000, chars = 2000000, commitLine = 0, previous = JSON.stringify(tables.map(() => []));
   const boundary = new Set(['Attempt', 'Keep', 'Reject', 'Restore', 'Commit', 'Cascade']);
 
@@ -374,7 +387,7 @@ function traceRecorder({ sites, types, tables }) {
       result.shortened = true;
       return '…';
     };
-    const link = (name, n) => n === -1 ? 'none' : name + ' #' + (n + 1);
+    const link = (name, n) => n === -1 ? 'none' : name + ' #' + ids[at.get(name)][n];
 
     function value(index, fields, depth = 0) {
       if (depth > 6 || --budget < 0) return shorten();
@@ -419,12 +432,45 @@ function traceRecorder({ sites, types, tables }) {
       return '[' + items.join(', ') + ']';
     }
 
+    // Which required link of this value points at a row that is going?
+    function lost(index, fields) {
+      const [kind, arg, layout] = types[index], x = fields[0];
+      if (kind === 'row') return dead[at.get(arg)][x] ? link(arg, x) : undefined;
+      const inside = kind === 'struct' ? layout.map(([, i, start, n]) => [i, fields.slice(start, start + n)]) :
+        kind === 'enum' ? layout[x][1].map(([, i, slots]) => [i, slots.map(j => fields[j])]) : [];
+      for (const [i, parts] of inside) {
+        const found = lost(i, parts);
+        if (found) return found;
+      }
+    }
+
+    const counts = tables.map(t => base(t.count));
+    if (counts.some(n => n > 100)) return limit();
+    if (site.kind === 'Commit') ids = ids.map((list, t) => list.filter((_, i) => !dead[t][i]));
+    if (site.kind === 'Restore') next = starts.at(-1);
+    ids = ids.map((list, t) => {
+      list = list.slice(0, counts[t]);
+      while (list.length < counts[t]) list.push(next[t]++);
+      return list;
+    });
+    const before = dead.map((flags, t) => new Set(ids[t].filter((_, i) => flags[i])));
+    dead = tables.map((t, k) => ids[k].map((_, i) => !!(t.dead && cell(t.dead, i))));
+
     const state = [];
-    for (const table of tables) {
-      const n = base(table.count), rows = [];
-      if (n > 100 || (budget -= 1 + n * (1 + table.fields.length)) < 0) return limit();
-      for (let i = 0; i < n; i++) {
-        rows.push({ pending: !!(table.dead && cell(table.dead, i)), cells: table.fields.map(f => field(f, i)) });
+    for (const [t, table] of tables.entries()) {
+      const rows = [];
+      if ((budget -= 1 + counts[t] * (1 + table.fields.length)) < 0) return limit();
+      for (const [i, id] of ids[t].entries()) {
+        const row = { id, pending: dead[t][i], cells: table.fields.map(f => field(f, i)) };
+        if (row.pending && !before[t].has(id)) {
+          let cause;
+          if (site.kind === 'Cascade' || site.kind === 'Marked') for (const f of table.fields) {
+            if (!f.back) cause ??= lost(f.type, f.columns.map(c => cell(c, i)));
+          }
+          why[t].set(id, cause);
+        }
+        if (row.pending && why[t].get(id)) row.why = why[t].get(id);
+        rows.push(row);
       }
       state.push(rows);
     }
@@ -433,7 +479,7 @@ function traceRecorder({ sites, types, tables }) {
     if (budget < 0 || (chars -= key.length + (answer?.length || 0)) < 0) return limit();
     if (!boundary.has(site.kind) && key === previous) return;
     previous = key;
-    if (site.kind === 'Attempt') stack.push(steps.length);
+    if (site.kind === 'Attempt') { stack.push(steps.length); starts.push([...next]); }
     const step = { kind: site.kind, line: site.line, state, answer, depth: stack.length, attempt: stack.at(-1) };
     if (site.kind === 'Marked') { step.kind = 'Cascade'; step.line = commitLine; }
     if (site.kind === 'Keep') step.line = steps[step.attempt].line;
@@ -443,6 +489,7 @@ function traceRecorder({ sites, types, tables }) {
     }
     if (site.kind === 'Keep' || site.kind === 'Restore') {
       steps[stack.pop()].end = steps.length;
+      starts.pop();
     }
     steps.push(step);
   }
@@ -458,13 +505,14 @@ return { traceRecorder };
 const { instantiate, Stop } = host$; let P, fb, W, H, flush = () => {};
 onmessage = ({ data: m }) => {
   const trace = m.trace && trace$.traceRecorder(m.trace);
-  const finishTrace = () => { if (trace) postMessage({ replay: trace.result }); };
+  let sent = false; const finishTrace = () => { if (trace && !sent) { sent = true; postMessage({ replay: trace.result }); } };
+  const capture = trace && ((...site) => { if (sent) return; trace.capture(...site); if (trace.result.limit) finishTrace(); }); // a program that never ends has a recording too
   try {
     if (m.rt) { // a new program
       const bits = []; let size = 0, last = performance.now();
       flush = () => { if (bits.length) postMessage({ out: bits.splice(0).join('') }); last = performance.now(); };
       const write = s => { size += s.length; if (size > 300000) throw Object.assign(new Stop('it printed more than this page can show'), { line: 0 }); bits.push(s); if (performance.now() - last > 50) flush(); };
-      P = instantiate(new WebAssembly.Module(m.rt), m.bytes, m.data, { write, trace: trace?.capture }); if (m.w) { W = m.w; H = m.h; fb = P.screen(W, H); }
+      P = instantiate(new WebAssembly.Module(m.rt), m.bytes, m.data, { write, trace: capture }); if (m.w) { W = m.w; H = m.h; fb = P.screen(W, H); }
       const t = performance.now(); P.main(); flush(); finishTrace(); postMessage({ ms: performance.now() - t, frames: !!P.frame });
     } else { // the next picture
       if (!m.still) { P.touch(m.x, m.y, m.down); P.frame(m.t); flush(); }
@@ -4198,29 +4246,34 @@ function debuggerPanel() {
     $('trace-answer').textContent = step.answer === undefined ? '' : 'Answer  ' + step.answer;
     const undo = kind === 'Restore', commit = kind === 'Commit';
     const prior = steps[undo || commit ? cursor - 1 : step.attempt ?? (cursor - 1)]?.state;
-    $('trace-basis').textContent = commit ? 'After compaction · rows renumbered' :
+    $('trace-basis').textContent = commit ? 'Compared with before the commit' :
       undo ? 'Compared with before rollback' : depth ? 'Since this attempt began' : 'Since the previous step';
+    // A link shows the name of its row, or else its table and number.
+    const named = (cell, places) => cell.replace(/(\w+) #(\d+)/g, (plain, name, id) => {
+      const t = tables.findIndex(x => x.name === name), title = tables[t]?.title;
+      const row = title >= 0 && places.map(s => s?.[t].find(r => r.id === +id)).find(Boolean);
+      return row ? row.cells[title].replace(/^"|"$/g, '') + ' #' + id : plain;
+    });
     const html = tables.map((table, t) => {
-      const rows = state[t], before = prior?.[t] || [];
-      // Commit preserves the order of survivors, but can change their row numbers.
-      const old = commit ? before.filter(row => !row.pending) : before;
-      const body = Array.from({ length: Math.max(rows.length, old.length) }, (_, i) => {
-        const now = rows[i], was = old[i];
-        const status = !now ? 'Undone' : now.pending && !was?.pending ? 'Pending' : !was ? 'New' :
+      const rows = state[t], old = prior?.[t] || [], first = new Map(old.map(r => [r.id, r])), here = new Set(rows.map(r => r.id));
+      const show = (v, j, places) => esc(table.fields[j].links ? named(v, places) : v);
+      const body = [...rows.map(r => [r, first.get(r.id)]), ...old.filter(r => !here.has(r.id)).map(r => [undefined, r])]
+        .sort((a, b) => (a[0] || a[1]).id - (b[0] || b[1]).id).map(([now, was]) => {
+        const status = !now ? commit ? 'Gone' : 'Undone' : now.pending && !was?.pending ? 'Deleted' : !was ? 'New' :
           was.pending && !now.pending ? 'Restored' : now.cells.some((v, j) => v !== was.cells[j]) ? (undo ? 'Restored' : 'Changed') : '';
         if (!status && $('trace-only').checked) return '';
         const cells = (now || was).cells.map((v, j) => {
           const before = was?.cells[j];
           return now && was && before !== v
-            ? '<td class="delta"><del>' + esc(before) + '</del> → ' + esc(v) + '</td>'
-            : '<td>' + esc(v) + '</td>';
+            ? '<td class="delta"><del>' + show(before, j, [prior, state]) + '</del> → ' + show(v, j, [state, prior]) + '</td>'
+            : '<td>' + show(v, j, now ? [state, prior] : [prior, state]) + '</td>';
         });
-        return '<tr data-status="' + status + '"><th scope="row">#' + (i + 1) +
-          (status ? ' <small>' + status + '</small>' : '') + '</th>' + cells.join('') + '</tr>';
+        return '<tr data-status="' + status + '"><th scope="row">#' + (now || was).id +
+          (status ? ' <small>' + (status === 'Deleted' && now.why ? 'Goes with ' + esc(named(now.why, [state])) : status) + '</small>' : '') + '</th>' + cells.join('') + '</tr>';
       }).join('');
       if (!body && $('trace-only').checked) return '';
-      return '<div class="trace-table"><table><caption>' + esc(table.name) + ' <span>' + rows.length +
-        '</span></caption><thead><tr><th>Row</th>' + table.fields.map(f => '<th>' + esc(f) + '</th>').join('') +
+      return '<div class="trace-table"><table><thead><tr><th><b>' + esc(table.name) + '</b> ' + rows.length +
+        '</th>' + table.fields.map(f => '<th>' + esc(f.name) + '</th>').join('') +
         '</tr></thead><tbody>' + body + '</tbody></table></div>';
     }).join('');
     const data = $('trace-data');
@@ -4229,7 +4282,7 @@ function debuggerPanel() {
     const first = data.querySelector('tr[data-status]:not([data-status=""])');
     if (first) {
       const frame = data.getBoundingClientRect(), row = first.getBoundingClientRect();
-      if (row.bottom > frame.bottom || row.top < frame.top) data.scrollTop += row.top - frame.top - 84;
+      if (row.bottom > frame.bottom || row.top < frame.top) data.scrollTop += row.top - frame.top - 44;
     } else data.scrollTop = 0;
   }
   const move = i => { pause(); seek(i); };

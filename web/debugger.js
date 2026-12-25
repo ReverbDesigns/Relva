@@ -59,29 +59,34 @@ function debuggerPanel() {
     $('trace-answer').textContent = step.answer === undefined ? '' : 'Answer  ' + step.answer;
     const undo = kind === 'Restore', commit = kind === 'Commit';
     const prior = steps[undo || commit ? cursor - 1 : step.attempt ?? (cursor - 1)]?.state;
-    $('trace-basis').textContent = commit ? 'After compaction · rows renumbered' :
+    $('trace-basis').textContent = commit ? 'Compared with before the commit' :
       undo ? 'Compared with before rollback' : depth ? 'Since this attempt began' : 'Since the previous step';
+    // A link shows the name of its row, or else its table and number.
+    const named = (cell, places) => cell.replace(/(\w+) #(\d+)/g, (plain, name, id) => {
+      const t = tables.findIndex(x => x.name === name), title = tables[t]?.title;
+      const row = title >= 0 && places.map(s => s?.[t].find(r => r.id === +id)).find(Boolean);
+      return row ? row.cells[title].replace(/^"|"$/g, '') + ' #' + id : plain;
+    });
     const html = tables.map((table, t) => {
-      const rows = state[t], before = prior?.[t] || [];
-      // Commit preserves the order of survivors, but can change their row numbers.
-      const old = commit ? before.filter(row => !row.pending) : before;
-      const body = Array.from({ length: Math.max(rows.length, old.length) }, (_, i) => {
-        const now = rows[i], was = old[i];
-        const status = !now ? 'Undone' : now.pending && !was?.pending ? 'Pending' : !was ? 'New' :
+      const rows = state[t], old = prior?.[t] || [], first = new Map(old.map(r => [r.id, r])), here = new Set(rows.map(r => r.id));
+      const show = (v, j, places) => esc(table.fields[j].links ? named(v, places) : v);
+      const body = [...rows.map(r => [r, first.get(r.id)]), ...old.filter(r => !here.has(r.id)).map(r => [undefined, r])]
+        .sort((a, b) => (a[0] || a[1]).id - (b[0] || b[1]).id).map(([now, was]) => {
+        const status = !now ? commit ? 'Gone' : 'Undone' : now.pending && !was?.pending ? 'Deleted' : !was ? 'New' :
           was.pending && !now.pending ? 'Restored' : now.cells.some((v, j) => v !== was.cells[j]) ? (undo ? 'Restored' : 'Changed') : '';
         if (!status && $('trace-only').checked) return '';
         const cells = (now || was).cells.map((v, j) => {
           const before = was?.cells[j];
           return now && was && before !== v
-            ? '<td class="delta"><del>' + esc(before) + '</del> → ' + esc(v) + '</td>'
-            : '<td>' + esc(v) + '</td>';
+            ? '<td class="delta"><del>' + show(before, j, [prior, state]) + '</del> → ' + show(v, j, [state, prior]) + '</td>'
+            : '<td>' + show(v, j, now ? [state, prior] : [prior, state]) + '</td>';
         });
-        return '<tr data-status="' + status + '"><th scope="row">#' + (i + 1) +
-          (status ? ' <small>' + status + '</small>' : '') + '</th>' + cells.join('') + '</tr>';
+        return '<tr data-status="' + status + '"><th scope="row">#' + (now || was).id +
+          (status ? ' <small>' + (status === 'Deleted' && now.why ? 'Goes with ' + esc(named(now.why, [state])) : status) + '</small>' : '') + '</th>' + cells.join('') + '</tr>';
       }).join('');
       if (!body && $('trace-only').checked) return '';
-      return '<div class="trace-table"><table><caption>' + esc(table.name) + ' <span>' + rows.length +
-        '</span></caption><thead><tr><th>Row</th>' + table.fields.map(f => '<th>' + esc(f) + '</th>').join('') +
+      return '<div class="trace-table"><table><thead><tr><th><b>' + esc(table.name) + '</b> ' + rows.length +
+        '</th>' + table.fields.map(f => '<th>' + esc(f.name) + '</th>').join('') +
         '</tr></thead><tbody>' + body + '</tbody></table></div>';
     }).join('');
     const data = $('trace-data');
@@ -90,7 +95,7 @@ function debuggerPanel() {
     const first = data.querySelector('tr[data-status]:not([data-status=""])');
     if (first) {
       const frame = data.getBoundingClientRect(), row = first.getBoundingClientRect();
-      if (row.bottom > frame.bottom || row.top < frame.top) data.scrollTop += row.top - frame.top - 84;
+      if (row.bottom > frame.bottom || row.top < frame.top) data.scrollTop += row.top - frame.top - 44;
     } else data.scrollTop = 0;
   }
   const move = i => { pause(); seek(i); };

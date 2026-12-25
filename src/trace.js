@@ -2,7 +2,21 @@
 // checkpoint: growth, compaction and rollback can all invalidate them.
 export function traceRecorder({ sites, types, tables }) {
   const steps = [], stack = [], decode = new TextDecoder();
-  const result = { tables: tables.map(t => ({ name: t.name, fields: t.fields.map(f => f.name) })), steps };
+  const at = new Map(tables.map((t, i) => [t.name, i]));
+  // Does a field hold nothing but links? Then the page can show the names of their rows.
+  const links = f => {
+    if (f.back) return true;
+    let type = types[f.type];
+    while (type[0] === 'opt' || type[0] === 'list') type = types[type[1]];
+    return type[0] === 'row';
+  };
+  const result = { steps, tables: tables.map(t => ({
+    name: t.name, fields: t.fields.map(f => ({ name: f.name, links: links(f) })),
+    title: t.fields.findIndex(f => !f.back && types[f.type][0] === 'text'), // the field that names a row
+  })) };
+  // A commit moves rows up. Here every row keeps the number it got first, so that only real changes show.
+  let ids = tables.map(() => []), next = tables.map(() => 1), dead = tables.map(() => []), why = tables.map(() => new Map());
+  const starts = []; // `next` as it was when each open attempt began
   let probes = 0, budget = 100000, chars = 2000000, commitLine = 0, previous = JSON.stringify(tables.map(() => []));
   const boundary = new Set(['Attempt', 'Keep', 'Reject', 'Restore', 'Commit', 'Cascade']);
 
@@ -30,7 +44,7 @@ export function traceRecorder({ sites, types, tables }) {
       result.shortened = true;
       return '…';
     };
-    const link = (name, n) => n === -1 ? 'none' : name + ' #' + (n + 1);
+    const link = (name, n) => n === -1 ? 'none' : name + ' #' + ids[at.get(name)][n];
 
     function value(index, fields, depth = 0) {
       if (depth > 6 || --budget < 0) return shorten();
@@ -75,12 +89,45 @@ export function traceRecorder({ sites, types, tables }) {
       return '[' + items.join(', ') + ']';
     }
 
+    // Which required link of this value points at a row that is going?
+    function lost(index, fields) {
+      const [kind, arg, layout] = types[index], x = fields[0];
+      if (kind === 'row') return dead[at.get(arg)][x] ? link(arg, x) : undefined;
+      const inside = kind === 'struct' ? layout.map(([, i, start, n]) => [i, fields.slice(start, start + n)]) :
+        kind === 'enum' ? layout[x][1].map(([, i, slots]) => [i, slots.map(j => fields[j])]) : [];
+      for (const [i, parts] of inside) {
+        const found = lost(i, parts);
+        if (found) return found;
+      }
+    }
+
+    const counts = tables.map(t => base(t.count));
+    if (counts.some(n => n > 100)) return limit();
+    if (site.kind === 'Commit') ids = ids.map((list, t) => list.filter((_, i) => !dead[t][i]));
+    if (site.kind === 'Restore') next = starts.at(-1);
+    ids = ids.map((list, t) => {
+      list = list.slice(0, counts[t]);
+      while (list.length < counts[t]) list.push(next[t]++);
+      return list;
+    });
+    const before = dead.map((flags, t) => new Set(ids[t].filter((_, i) => flags[i])));
+    dead = tables.map((t, k) => ids[k].map((_, i) => !!(t.dead && cell(t.dead, i))));
+
     const state = [];
-    for (const table of tables) {
-      const n = base(table.count), rows = [];
-      if (n > 100 || (budget -= 1 + n * (1 + table.fields.length)) < 0) return limit();
-      for (let i = 0; i < n; i++) {
-        rows.push({ pending: !!(table.dead && cell(table.dead, i)), cells: table.fields.map(f => field(f, i)) });
+    for (const [t, table] of tables.entries()) {
+      const rows = [];
+      if ((budget -= 1 + counts[t] * (1 + table.fields.length)) < 0) return limit();
+      for (const [i, id] of ids[t].entries()) {
+        const row = { id, pending: dead[t][i], cells: table.fields.map(f => field(f, i)) };
+        if (row.pending && !before[t].has(id)) {
+          let cause;
+          if (site.kind === 'Cascade' || site.kind === 'Marked') for (const f of table.fields) {
+            if (!f.back) cause ??= lost(f.type, f.columns.map(c => cell(c, i)));
+          }
+          why[t].set(id, cause);
+        }
+        if (row.pending && why[t].get(id)) row.why = why[t].get(id);
+        rows.push(row);
       }
       state.push(rows);
     }
@@ -89,7 +136,7 @@ export function traceRecorder({ sites, types, tables }) {
     if (budget < 0 || (chars -= key.length + (answer?.length || 0)) < 0) return limit();
     if (!boundary.has(site.kind) && key === previous) return;
     previous = key;
-    if (site.kind === 'Attempt') stack.push(steps.length);
+    if (site.kind === 'Attempt') { stack.push(steps.length); starts.push([...next]); }
     const step = { kind: site.kind, line: site.line, state, answer, depth: stack.length, attempt: stack.at(-1) };
     if (site.kind === 'Marked') { step.kind = 'Cascade'; step.line = commitLine; }
     if (site.kind === 'Keep') step.line = steps[step.attempt].line;
@@ -99,6 +146,7 @@ export function traceRecorder({ sites, types, tables }) {
     }
     if (site.kind === 'Keep' || site.kind === 'Restore') {
       steps[stack.pop()].end = steps.length;
+      starts.pop();
     }
     steps.push(step);
   }

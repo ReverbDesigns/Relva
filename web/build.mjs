@@ -18,13 +18,14 @@ const worker = await wrap('host') + await wrap('trace') + `
 const { instantiate, Stop } = host$; let P, fb, W, H, flush = () => {};
 onmessage = ({ data: m }) => {
   const trace = m.trace && trace$.traceRecorder(m.trace);
-  const finishTrace = () => { if (trace) postMessage({ replay: trace.result }); };
+  let sent = false; const finishTrace = () => { if (trace && !sent) { sent = true; postMessage({ replay: trace.result }); } };
+  const capture = trace && ((...site) => { if (sent) return; trace.capture(...site); if (trace.result.limit) finishTrace(); }); // a program that never ends has a recording too
   try {
     if (m.rt) { // a new program
       const bits = []; let size = 0, last = performance.now();
       flush = () => { if (bits.length) postMessage({ out: bits.splice(0).join('') }); last = performance.now(); };
       const write = s => { size += s.length; if (size > 300000) throw Object.assign(new Stop('it printed more than this page can show'), { line: 0 }); bits.push(s); if (performance.now() - last > 50) flush(); };
-      P = instantiate(new WebAssembly.Module(m.rt), m.bytes, m.data, { write, trace: trace?.capture }); if (m.w) { W = m.w; H = m.h; fb = P.screen(W, H); }
+      P = instantiate(new WebAssembly.Module(m.rt), m.bytes, m.data, { write, trace: capture }); if (m.w) { W = m.w; H = m.h; fb = P.screen(W, H); }
       const t = performance.now(); P.main(); flush(); finishTrace(); postMessage({ ms: performance.now() - t, frames: !!P.frame });
     } else { // the next picture
       if (!m.still) { P.touch(m.x, m.y, m.down); P.frame(m.t); flush(); }

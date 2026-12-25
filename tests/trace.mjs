@@ -55,7 +55,9 @@ assert.equal(cities.at(-2).kind, 'Cascade');
 assert.equal(cities.at(-2).state[1].filter(r => r.pending).length, 2);
 assert.equal(cities.at(-1).kind, 'Commit');
 assert.equal(cities.at(-1).state[2][0].cells[1], 'none');
-assert.equal(cities.at(-1).state[2][1].cells[1], 'City #2');
+assert.equal(cities.at(-1).state[2][1].cells[1], 'City #3'); // the same number as before the commit
+assert.deepEqual(cities.at(-2).state[1].map(r => r.why), ['City #1', undefined, 'City #1']);
+assert.equal(cities.at(-2).state[0][0].why, undefined); // deleted by the program itself
 
 const nested = run(`
 table A { n: int }
@@ -92,4 +94,47 @@ assert.match(holes.at(-1).state[0][0].cells[0], /^\[J #1, J #2,/);
 const large = run('table A { x: int }\nfor i in 0..1000 { new A(i) }\nprint(len(A))');
 assert.ok(large.limit);
 assert.ok(large.steps.length <= 100);
+
+// Why a row goes: through a struct, along a chain, and with a second deletion that has its own reason.
+const chain = run(`
+struct Seat { train: Train, n: int }
+table Station { name: text }
+table Train { stop: Station }
+table Rider { seat: Seat, friend: Rider? = none }
+let a = new Station("a")
+let t = new Train(a)
+let r = new Rider(Seat(t, 1))
+let lone = new Rider(Seat(new Train(new Station("b")), 2), r)
+attempt { delete a; cascade(); delete lone; reject }`).steps.at(-2);
+assert.deepEqual(chain.state.map(t => t.map(r => r.pending ? r.why ?? 'deleted' : 'stays')),
+  [['deleted', 'stays'], ['Station #1', 'stays'], ['Train #1', 'deleted']]);
+
+// A row keeps its number through many deletions, commits and attempts, and a link keeps showing the same row.
+const moves = run(`
+table A { n: int, next: A? = none }
+var made = 0
+seed(7)
+for round in 0..25 {
+  for i in 0..4 { made += 1; let old = first(a for a in A); new A(made, next: old) }
+  attempt { new A(-1); for a in A { if rand_int(2) == 0 { delete a } }; cascade(); reject }
+  for a in A { if rand_int(3) == 0 { delete a } }
+  commit
+}`);
+let commits = 0;
+for (const [i, s] of moves.steps.entries()) {
+  for (const row of s.state[0]) assert.ok(row.cells[0] === String(row.id) || row.cells[0] === '-1');
+  if (s.kind !== 'Commit') continue;
+  commits++;
+  const before = new Map(moves.steps[i - 1].state[0].map(r => [r.id, r])), here = new Set(s.state[0].map(r => 'A #' + r.id));
+  for (const row of s.state[0]) {
+    const link = before.get(row.id).cells[1];
+    assert.equal(row.cells[1], here.has(link) ? link : 'none');
+  }
+}
+assert.ok(commits > 5);
+const again = run(`
+table A { n: int }
+attempt { new A(1); attempt { new A(2); reject }; attempt { new A(2) }; reject }
+new A(1)`).steps.at(-1);
+assert.deepEqual(again.state[0].map(r => r.id), [1]);
 console.log('Speculative debugger checks passed');

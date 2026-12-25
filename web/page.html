@@ -95,19 +95,18 @@ nav{background:var(--deep);color:#e4f2ee;display:flex;gap:4px;padding-inline:max
 #trace-phase{color:#ffd198;font-weight:600}#trace-phase[data-kind=Restore],#trace-phase[data-kind=Keep]{color:#80ebcc}
 #trace-answer{color:#8bf1e3}#trace-code,#trace-answer{white-space:pre-wrap;overflow-wrap:anywhere;margin:3px 0 8px;font:16px/1.4 var(--mono)}
 .trace-meta{color:#b2cec6;font-size:14px}.trace-meta label{cursor:pointer;padding:5px 0}
-#trace-data{max-height:42svh;overflow:auto;scrollbar-color:#4f8076 transparent;scrollbar-width:thin}
+#trace-data{max-height:max(42svh,400px);overflow:auto;scrollbar-color:#4f8076 transparent;scrollbar-width:thin}
 .trace-table{overflow:auto;margin:8px 0 14px;border-radius:9px;border:1px solid #285149}
 .trace-table table{border-collapse:collapse;min-width:100%;text-align:left;font:15px/1.35 var(--mono);white-space:nowrap}
-.trace-table td.delta{white-space:normal;min-width:110px}.trace-table caption{text-align:left;font:600 16px system-ui,sans-serif;padding:8px 10px;background:#153d36}
-.trace-table caption span{font:14px var(--mono);color:#a9c6c0}
+.trace-table td.delta{white-space:normal;min-width:110px}.trace-table thead th{background:#153d36;border:0}.trace-table thead b{font:600 16px system-ui,sans-serif;color:#e4f2ee}
 .trace-table :is(td,th){padding:5px 10px;border-top:1px solid #285149}
 .trace-table th{font-weight:400;color:#b2cec6}.trace-table small{font:500 13px system-ui,sans-serif}
 .trace-table [data-status=New]>*{color:#9bf5c3;background:#124a34}
 .trace-table .delta,.trace-table [data-status=Changed] th{color:#ffda90;background:#4d381a}
-.trace-table [data-status=Restored]>*{color:#8bf1e3;background:#144640}
-.trace-table [data-status=Pending]>*{color:#ffb3af;background:#552927}
-.trace-table [data-status=Undone]>*{color:#efb9af;background:#412925}
-.trace-table [data-status=Undone] td{text-decoration:line-through}
+.trace-table [data-status=Restored]>*{color:#8bf1e3;background:#144640;animation:back .7s}@keyframes back{from{background:#4fc7b0;color:#062420}}
+.trace-table [data-status=Deleted]>*{color:#ffb3af;background:#552927}
+.trace-table :is([data-status=Undone],[data-status=Gone])>*{color:#efb9af;background:#412925}
+.trace-table :is([data-status=Undone],[data-status=Gone]) td{text-decoration:line-through}
 .trace-table del{opacity:.78}#trace-warning{color:#ffcf90}#trace-output{margin-top:14px;font-size:16px}
 @media(max-width:480px){#trace select{flex-basis:100%}.trace-table :is(td,th){padding:4px 7px}}
 @media(max-width:939px){#try:has(#trace:not([hidden])) .ed{max-height:26svh}}

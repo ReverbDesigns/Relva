@@ -4,6 +4,7 @@ Versions count in hundredths now, because 0.6 sounded closer to finished than it
 
 ## After 0.10
 
+* **Watch an `attempt` in the playground.** Press **Debug** to record a program, then step through it in both directions. New rows are green, changed fields amber and deleted rows red, and a row that goes along says why. At `reject` you see everything come back. [How it works](https://github.com/ReverbDesigns/Relva/blob/main/docs/debugger.md).
 * **An empty list in one half of an `if` learns its type from the other half.** `let tags = if let p = to { [t for t in p.tags] } else { [] }` needed a variable with a type before. It works for `else if` and the arms of a `match` too.
 * **Choosing between two `back` lists no longer crashes the compiler.** `len(if c { a.jobs } else { b.jobs })` stopped it with an exception, and so did a loop, `sum` or `first` over such a choice, a `match`, and a function that returns a `back` list. Now each of them gets a message with its line, and the message says what to write: `(if c { a } else { b }).jobs`.
 * **A mistake inside a block that is a default value,** as in `id: int = attempt { ... }`, gets its message now. It made the compiler itself break down.
