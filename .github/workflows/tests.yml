@@ -1,3 +1,5 @@
+# Every job has a machine of its own, and all of them start at once. A new version goes to npm only after every one of them has passed, see publish.yml.
+# The two longest things on each system are far apart. When you add a test, put it on the machine that is done first.
 name: tests
 on:
   push:
@@ -5,69 +7,104 @@ on:
   workflow_call:
 permissions:
   contents: read
+defaults:
+  run:
+    shell: bash
 jobs:
-  tests:
+  linux-programs:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - &code
+        uses: actions/checkout@v5
+      - &node
+        uses: actions/setup-node@v5
         with:
           node-version: 22
       - name: Test programs, four ways each
         run: node tests/run.mjs
+      - name: 1,000 random programs, new ones every time
+        run: node tests/fuzz.mjs $((GITHUB_RUN_NUMBER * 1000)) 1000 50
+  linux-calls:
+    runs-on: ubuntu-latest
+    steps:
+      - *code
+      - *node
+      - name: Programs called from C and C++, and 60 random ones with the same answers as in JavaScript
+        run: node tests/lib.mjs $((GITHUB_RUN_NUMBER * 1000)) 60
+      - name: Programs called from JavaScript, and 300 random ones
+        run: node tests/js.mjs $((GITHUB_RUN_NUMBER * 1000)) 300
       - name: Speculative debugger
         run: node tests/trace.mjs
       - name: Real files on a real disk
         run: node tests/disk.mjs
-      - name: Costs that follow the size of a change
-        run: node tests/cost.mjs
       - name: Code blocks in the documents
         run: node tests/docs.mjs
       - name: Mistakes in an editor, while somebody types
         run: node tests/lsp.mjs
       - name: Installed into an empty project
         run: node tests/install.mjs
+  linux-parallel:
+    runs-on: ubuntu-latest
+    steps:
+      - *code
+      - *node
+      - name: Costs that follow the size of a change
+        run: node tests/cost.mjs
       - name: Three ways to ask what if, with the same answers
         run: node bench/whatif/run.mjs 1
       - name: sin, cos, tan, exp, ln, pow and atan2, the same bits everywhere
         run: node tests/maths.mjs $GITHUB_RUN_NUMBER 100000
-      - name: Programs called from JavaScript, and 300 random ones
-        run: node tests/js.mjs $((GITHUB_RUN_NUMBER * 1000)) 300
-      - name: Programs called from C and C++, and 60 random ones with the same answers as in JavaScript
-        run: node tests/lib.mjs $((GITHUB_RUN_NUMBER * 1000)) 60
       - name: Loops that move into functions of their own, in 5,000 random pieces of code
         run: node tests/moved.mjs $((GITHUB_RUN_NUMBER * 10000)) 5000
       - name: 600 random parallel loops, on 1 to 4 threads
         run: node tests/parallel.mjs $((GITHUB_RUN_NUMBER * 1000)) 600
       - name: What would go along? 12 random programs whose rows all ask at once, compared with a model
         run: node tests/along.mjs $((GITHUB_RUN_NUMBER * 1000)) 12
-      - name: 1,000 random programs, new ones every time
-        run: node tests/fuzz.mjs $((GITHUB_RUN_NUMBER * 1000)) 1000 50
   editor:
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: editors/vscode
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
+      - *code
+      - *node
       - run: npm ci
       - name: Every program in the repository, coloured as in VS Code
         run: npm test
       - name: The extension for VS Code
         run: npm run build
-  windows:
+  windows-programs:
     runs-on: windows-latest
-    defaults:
-      run:
-        shell: bash
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
+      - *code
+      - *node
+      - name: Test programs, four ways each
+        run: node tests/run.mjs
+      - name: Real files on a real disk
+        run: node tests/disk.mjs
+  windows-calls:
+    runs-on: windows-latest
+    steps:
+      - *code
+      - *node
+      - name: Programs called from C and C++, and 40 random ones with the same answers as in JavaScript
+        run: node tests/lib.mjs $((GITHUB_RUN_NUMBER * 1000)) 40
+      - name: A library called from programs made with Visual C++
+        run: node tests/visualc.mjs
+  windows-parallel:
+    runs-on: windows-latest
+    steps:
+      - *code
+      - *node
+      - name: Costs that follow the size of a change
+        run: node tests/cost.mjs
+      - name: 600 random parallel loops, on 1 to 4 threads
+        run: node tests/parallel.mjs $((GITHUB_RUN_NUMBER * 1000)) 600
+  windows-random:
+    runs-on: windows-latest
+    steps:
+      - *code
+      - *node
       - name: "Without gcc: installed into an empty project, and run as WebAssembly"
         run: |
           export PATH=$(echo "$PATH" | tr ':' '\n' | while read d; do [ -e "$d/gcc.exe" ] || echo "$d"; done | paste -sd:)
@@ -76,41 +113,34 @@ jobs:
           node bin/relva.js check examples/cities.rv
           node bin/relva.js effects examples/cities.rv
           node bin/relva.js run examples/cities.rv
-      - name: Costs that follow the size of a change
-        run: node tests/cost.mjs
+      - name: Installed into an empty project, with gcc
+        run: node tests/install.mjs
       - name: Three ways to ask what if, with the same answers
         run: node bench/whatif/run.mjs 1
-      - name: Programs called from JavaScript, and 300 random ones
-        run: node tests/js.mjs $((GITHUB_RUN_NUMBER * 1000)) 300
-      - name: Loops that move into functions of their own, in 5,000 random pieces of code
-        run: node tests/moved.mjs $((GITHUB_RUN_NUMBER * 10000)) 5000
+      - name: Speculative debugger
+        run: node tests/trace.mjs
       - name: Code blocks in the documents
         run: node tests/docs.mjs
       - name: Mistakes in an editor, while somebody types
         run: node tests/lsp.mjs
-      - name: Programs called from C and C++, and 40 random ones with the same answers as in JavaScript
-        run: node tests/lib.mjs $((GITHUB_RUN_NUMBER * 1000)) 40
-      - name: A library called from programs made with Visual C++
-        run: node tests/visualc.mjs
-      - name: Test programs, four ways each
-        run: node tests/run.mjs
-      - name: Speculative debugger
-        run: node tests/trace.mjs
-      - name: Real files on a real disk
-        run: node tests/disk.mjs
       - name: Letters in a console, printed and typed
         run: node tests/console.mjs
-      - name: Installed into an empty project, with gcc
-        run: node tests/install.mjs
       - name: sin, cos, tan, exp, ln, pow and atan2, the same bits everywhere
         run: node tests/maths.mjs $GITHUB_RUN_NUMBER 100000
-      - name: 600 random parallel loops, on 1 to 4 threads
-        run: node tests/parallel.mjs $((GITHUB_RUN_NUMBER * 1000)) 600
+      - name: Programs called from JavaScript, and 300 random ones
+        run: node tests/js.mjs $((GITHUB_RUN_NUMBER * 1000)) 300
+      - name: Loops that move into functions of their own, in 5,000 random pieces of code
+        run: node tests/moved.mjs $((GITHUB_RUN_NUMBER * 10000)) 5000
       - name: What would go along? 12 random programs whose rows all ask at once, compared with a model
         run: node tests/along.mjs $((GITHUB_RUN_NUMBER * 1000)) 12
       - name: 1,000 random programs, new ones every time
         run: node tests/fuzz.mjs $((GITHUB_RUN_NUMBER * 1000)) 1000 50
-      - name: The same with gcc 13, which comes with the Perl of this machine
+  windows-gcc13: # it comes with the Perl of this machine
+    runs-on: windows-latest
+    steps:
+      - *code
+      - *node
+      - name: Test programs, files, letters, maths and programs called from C, with gcc 13
         run: |
           export PATH=/c/Strawberry/c/bin:$PATH; gcc --version | head -1
           node tests/run.mjs --quick
