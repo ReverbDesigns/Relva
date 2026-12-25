@@ -3,11 +3,12 @@ import json, os, subprocess, sys, tempfile, venv
 
 here = os.path.dirname(os.path.abspath(__file__)); version = json.load(open(os.path.join(here, "../package.json"), encoding="utf8"))["version"]
 with tempfile.TemporaryDirectory() as tmp:
+    tmp = os.path.realpath(tmp) # Windows may give a short name, such as RUNNER~1
     def sh(*args, code=0, **more):
         r = subprocess.run(args, cwd=tmp, capture_output=True, text=True, **more)
         assert r.returncode == code, (args, r.returncode, r.stdout, r.stderr); return r.stdout.replace("\r\n", "\n") + r.stderr
     sh(sys.executable, os.path.join(here, "pack.py"), os.path.join(tmp, "dist")); wheel = os.path.join(tmp, "dist", f"relva-{version}-py3-none-any.whl") # pip and setuptools may have said something too
-    venv.create(os.path.join(tmp, "env"), with_pip=False); bin = os.path.join(tmp, "env", "Scripts" if os.name == "nt" else "bin"); python, relva = os.path.join(bin, "python"), os.path.join(bin, "relva")
+    venv.create(os.path.join(tmp, "env"), with_pip=False); bin = os.path.join(tmp, "env", "Scripts" if os.name == "nt" else "bin"); exe = ".exe" if os.name == "nt" else ""; python, relva = os.path.join(bin, "python" + exe), os.path.join(bin, "relva" + exe)
     sh(sys.executable, "-m", "pip", "--python", python, "install", "--quiet", "--no-index", wheel)
     game = "table T { n: int }\nlet t = new T(1)\npure fn ask(t: T) -> int = attempt { t.n = 7; reject t.n }\nprint(ask(t), t.n, args())\npub fn twice(n: int) -> int = n * 2\n"
     with open(os.path.join(tmp, "game.rv"), "w") as f: f.write(game)
