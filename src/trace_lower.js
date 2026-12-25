@@ -39,6 +39,16 @@ class TraceLower extends Lower {
     return result;
   }
 
+  // A function that gets a field as `mut` works on a value of its own until it returns. Meanwhile the
+  // column holds an old one, whose memory may be used again. So the recorder keeps the cells it sees before the call.
+  traceLend(h, start) {
+    const fields = h.args.filter(a => a.mut && this.heap(a.e.t)).map(a => this.ck.root(a.e)).filter(p => p.h === 'Col').map(p => p.f);
+    if (!fields.length) return;
+    const id = this.sites.length;
+    this.sites.push({ kind: start ? 'Lend' : 'Return', line: this.line(h.pos), fields: [...new Set(fields)] });
+    this.callv('rt_trace$i32', [{ k: 'c', t: 'i32', v: id }]);
+  }
+
   // Describe only the fields and offsets needed to read the live Wasm columns.
   // Intern types before descending, since lists can refer back to their element type.
   traceLayout() {
@@ -79,7 +89,8 @@ class TraceLower extends Lower {
           : { name: f.name, type: type(f.t), columns: data.map(column) };
       }),
     }));
-    const sites = this.sites.map(({ kind, line, answer }) => ({ kind, line, answer: answer && type(answer) }));
+    const sites = this.sites.map(({ kind, line, answer, fields }) => ({ kind, line, answer: answer && type(answer),
+      fields: fields?.map(f => [this.tables.findIndex(t => t.d === f.owner), f.owner.fields.indexOf(f)]) }));
     return { sites, types, tables };
   }
 }

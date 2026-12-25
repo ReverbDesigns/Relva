@@ -790,8 +790,8 @@ export class Lower {
       args.push(...this.use(v));
     });
     const r = this.ty.leaves(f.ret).map(l => this.loc(l.mt)), br = back.map(p => this.ty.leaves(p.t).map(l => this.loc(l.mt))), sp = f.commits && this.mortal.size && h.roots ? this.spill(h.roots) : null;
-    this.emit({ s: 'call', f: name, args, rets: [...r, ...br.flat()].map(l => l.id) }); if (sp) this.unspill(sp);
-    back.forEach((p, i) => { this.storeRaw(p, br[i]); if (p.pk === 'var' && this.vmap.get(p.v)?.flag) this.set(this.vmap.get(p.v).flag, I(1)); }); return { l: r, own: true };
+    this.traceLend?.(h, true); this.emit({ s: 'call', f: name, args, rets: [...r, ...br.flat()].map(l => l.id) }); if (sp) this.unspill(sp);
+    back.forEach((p, i) => { this.storeRaw(p, br[i]); if (p.pk === 'var' && this.vmap.get(p.v)?.flag) this.set(this.vmap.get(p.v).flag, I(1)); }); this.traceLend?.(h, false); return { l: r, own: true };
   }
 
   // ---- lists

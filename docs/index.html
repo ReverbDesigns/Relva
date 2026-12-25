@@ -341,6 +341,18 @@ return { Stop, instantiate, memoryFiles };
 })();
 // ===== src/trace.js
 const trace$ = (() => {
+// A number as `print` shows it: 2.0 and not 2, and an `f32` with no more digits than it needs
+function decimal(x, single) {
+  if (x !== x) return 'nan';
+  if (Math.abs(x) === Infinity) return x < 0 ? '-inf' : 'inf';
+  if (single) for (let digits = 1; digits <= 9; digits++) {
+    const y = +x.toPrecision(digits);
+    if (Math.fround(y) === x) { x = y; break; }
+  }
+  const s = Object.is(x, -0) ? '-0' : String(x);
+  return /^-?\d+$/.test(s) ? s + '.0' : s;
+}
+
 // Snapshot the live Wasm columns synchronously. No pointers or memory views survive a
 // checkpoint: growth, compaction and rollback can all invalidate them.
 function traceRecorder({ sites, types, tables }) {
@@ -359,6 +371,7 @@ function traceRecorder({ sites, types, tables }) {
   })) };
   // A commit moves rows up. Here every row keeps the number it got first, so that only real changes show.
   let ids = tables.map(() => []), next = tables.map(() => 1), dead = tables.map(() => []), why = tables.map(() => new Map());
+  const lent = []; // the cells of fields that a running function has as `mut`, as they were before the call
   const starts = []; // `next` as it was when each open attempt began
   let probes = 0, budget = 100000, chars = 2000000, commitLine = 0, previous = JSON.stringify(tables.map(() => []));
   const boundary = new Set(['Attempt', 'Keep', 'Reject', 'Restore', 'Commit', 'Cascade']);
@@ -369,6 +382,10 @@ function traceRecorder({ sites, types, tables }) {
     const site = sites[id], view = new DataView(memory);
     if (site.kind === 'BeforeCommit') {
       commitLine = site.line;
+      return;
+    }
+    if (site.kind === 'Return') {
+      lent.pop();
       return;
     }
     const base = name => globals[name].value >>> 0;
@@ -396,6 +413,7 @@ function traceRecorder({ sites, types, tables }) {
       switch (kind) {
         case 'row': return link(arg, x);
         case 'bool': return x ? 'true' : 'false';
+        case 'float': case 'f32': return decimal(x, kind === 'f32');
         case 'text': {
           const n = read(x + 4, 'p');
           return JSON.stringify(decode.decode(new Uint8Array(memory, x + 8, Math.min(n, 120))) + (n > 120 ? shorten() : ''));
@@ -419,7 +437,8 @@ function traceRecorder({ sites, types, tables }) {
       }
     }
 
-    function field(f, i) {
+    function field(f, i, id) {
+      for (const cells of lent) if (cells.get(f)?.has(id)) return cells.get(f).get(id);
       if (!f.back) return value(f.type, f.columns.map(c => cell(c, i)));
       // See Lower.eachIn. The low word holds the occupied span and a long-list bit.
       const packed = cell(f.list, i), start = Number(packed >> 32n), used = Number(packed & 0x7fffffffn);
@@ -456,12 +475,20 @@ function traceRecorder({ sites, types, tables }) {
     const before = dead.map((flags, t) => new Set(ids[t].filter((_, i) => flags[i])));
     dead = tables.map((t, k) => ids[k].map((_, i) => !!(t.dead && cell(t.dead, i))));
 
+    if (site.kind === 'Lend') {
+      lent.push(new Map(site.fields.map(([t, f]) => {
+        const it = tables[t].fields[f];
+        return [it, new Map(ids[t].map((id, i) => [id, field(it, i, id)]))];
+      })));
+      return;
+    }
+
     const state = [];
     for (const [t, table] of tables.entries()) {
       const rows = [];
       if ((budget -= 1 + counts[t] * (1 + table.fields.length)) < 0) return limit();
       for (const [i, id] of ids[t].entries()) {
-        const row = { id, pending: dead[t][i], cells: table.fields.map(f => field(f, i)) };
+        const row = { id, pending: dead[t][i], cells: table.fields.map(f => field(f, i, id)) };
         if (row.pending && !before[t].has(id)) {
           let cause;
           if (site.kind === 'Cascade' || site.kind === 'Marked') for (const f of table.fields) {
@@ -3067,8 +3094,8 @@ class Lower {
       args.push(...this.use(v));
     });
     const r = this.ty.leaves(f.ret).map(l => this.loc(l.mt)), br = back.map(p => this.ty.leaves(p.t).map(l => this.loc(l.mt))), sp = f.commits && this.mortal.size && h.roots ? this.spill(h.roots) : null;
-    this.emit({ s: 'call', f: name, args, rets: [...r, ...br.flat()].map(l => l.id) }); if (sp) this.unspill(sp);
-    back.forEach((p, i) => { this.storeRaw(p, br[i]); if (p.pk === 'var' && this.vmap.get(p.v)?.flag) this.set(this.vmap.get(p.v).flag, I(1)); }); return { l: r, own: true };
+    this.traceLend?.(h, true); this.emit({ s: 'call', f: name, args, rets: [...r, ...br.flat()].map(l => l.id) }); if (sp) this.unspill(sp);
+    back.forEach((p, i) => { this.storeRaw(p, br[i]); if (p.pk === 'var' && this.vmap.get(p.v)?.flag) this.set(this.vmap.get(p.v).flag, I(1)); }); this.traceLend?.(h, false); return { l: r, own: true };
   }
 
   // ---- lists
@@ -3540,6 +3567,16 @@ class TraceLower extends Lower {
     return result;
   }
 
+  // A function that gets a field as `mut` works on a value of its own until it returns. Meanwhile the
+  // column holds an old one, whose memory may be used again. So the recorder keeps the cells it sees before the call.
+  traceLend(h, start) {
+    const fields = h.args.filter(a => a.mut && this.heap(a.e.t)).map(a => this.ck.root(a.e)).filter(p => p.h === 'Col').map(p => p.f);
+    if (!fields.length) return;
+    const id = this.sites.length;
+    this.sites.push({ kind: start ? 'Lend' : 'Return', line: this.line(h.pos), fields: [...new Set(fields)] });
+    this.callv('rt_trace$i32', [{ k: 'c', t: 'i32', v: id }]);
+  }
+
   // Describe only the fields and offsets needed to read the live Wasm columns.
   // Intern types before descending, since lists can refer back to their element type.
   traceLayout() {
@@ -3580,7 +3617,8 @@ class TraceLower extends Lower {
           : { name: f.name, type: type(f.t), columns: data.map(column) };
       }),
     }));
-    const sites = this.sites.map(({ kind, line, answer }) => ({ kind, line, answer: answer && type(answer) }));
+    const sites = this.sites.map(({ kind, line, answer, fields }) => ({ kind, line, answer: answer && type(answer),
+      fields: fields?.map(f => [this.tables.findIndex(t => t.d === f.owner), f.owner.fields.indexOf(f)]) }));
     return { sites, types, tables };
   }
 }

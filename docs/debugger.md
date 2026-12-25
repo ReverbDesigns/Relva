@@ -15,6 +15,8 @@ The highlighted line has run. The debugger records table changes and the boundar
 
 Every row keeps the number it got first. A `commit` moves the rows in memory, but that changes nothing for a program, so the debugger doesn't show it. A link shows the first text field of its row and the row's number, such as Park #1. A deleted row still belongs to the table until a commit removes it. If it wasn't deleted by the program itself, **Goes with** names a row that it needs and that is going too.
 
+While a function has a field as `mut`, the table shows what was there before the call. The new value arrives when the function returns.
+
 **Final program output** is the output of the entire run. Moving around the recording never runs the program again. Local variables, the call stack and intermediate printed text aren't recorded. The playground runs parallel loops in sequence and can't debug programs with a `frame` function.
 
 ## How it works

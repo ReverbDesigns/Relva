@@ -1,3 +1,15 @@
+// A number as `print` shows it: 2.0 and not 2, and an `f32` with no more digits than it needs
+function decimal(x, single) {
+  if (x !== x) return 'nan';
+  if (Math.abs(x) === Infinity) return x < 0 ? '-inf' : 'inf';
+  if (single) for (let digits = 1; digits <= 9; digits++) {
+    const y = +x.toPrecision(digits);
+    if (Math.fround(y) === x) { x = y; break; }
+  }
+  const s = Object.is(x, -0) ? '-0' : String(x);
+  return /^-?\d+$/.test(s) ? s + '.0' : s;
+}
+
 // Snapshot the live Wasm columns synchronously. No pointers or memory views survive a
 // checkpoint: growth, compaction and rollback can all invalidate them.
 export function traceRecorder({ sites, types, tables }) {
@@ -16,6 +28,7 @@ export function traceRecorder({ sites, types, tables }) {
   })) };
   // A commit moves rows up. Here every row keeps the number it got first, so that only real changes show.
   let ids = tables.map(() => []), next = tables.map(() => 1), dead = tables.map(() => []), why = tables.map(() => new Map());
+  const lent = []; // the cells of fields that a running function has as `mut`, as they were before the call
   const starts = []; // `next` as it was when each open attempt began
   let probes = 0, budget = 100000, chars = 2000000, commitLine = 0, previous = JSON.stringify(tables.map(() => []));
   const boundary = new Set(['Attempt', 'Keep', 'Reject', 'Restore', 'Commit', 'Cascade']);
@@ -26,6 +39,10 @@ export function traceRecorder({ sites, types, tables }) {
     const site = sites[id], view = new DataView(memory);
     if (site.kind === 'BeforeCommit') {
       commitLine = site.line;
+      return;
+    }
+    if (site.kind === 'Return') {
+      lent.pop();
       return;
     }
     const base = name => globals[name].value >>> 0;
@@ -53,6 +70,7 @@ export function traceRecorder({ sites, types, tables }) {
       switch (kind) {
         case 'row': return link(arg, x);
         case 'bool': return x ? 'true' : 'false';
+        case 'float': case 'f32': return decimal(x, kind === 'f32');
         case 'text': {
           const n = read(x + 4, 'p');
           return JSON.stringify(decode.decode(new Uint8Array(memory, x + 8, Math.min(n, 120))) + (n > 120 ? shorten() : ''));
@@ -76,7 +94,8 @@ export function traceRecorder({ sites, types, tables }) {
       }
     }
 
-    function field(f, i) {
+    function field(f, i, id) {
+      for (const cells of lent) if (cells.get(f)?.has(id)) return cells.get(f).get(id);
       if (!f.back) return value(f.type, f.columns.map(c => cell(c, i)));
       // See Lower.eachIn. The low word holds the occupied span and a long-list bit.
       const packed = cell(f.list, i), start = Number(packed >> 32n), used = Number(packed & 0x7fffffffn);
@@ -113,12 +132,20 @@ export function traceRecorder({ sites, types, tables }) {
     const before = dead.map((flags, t) => new Set(ids[t].filter((_, i) => flags[i])));
     dead = tables.map((t, k) => ids[k].map((_, i) => !!(t.dead && cell(t.dead, i))));
 
+    if (site.kind === 'Lend') {
+      lent.push(new Map(site.fields.map(([t, f]) => {
+        const it = tables[t].fields[f];
+        return [it, new Map(ids[t].map((id, i) => [id, field(it, i, id)]))];
+      })));
+      return;
+    }
+
     const state = [];
     for (const [t, table] of tables.entries()) {
       const rows = [];
       if ((budget -= 1 + counts[t] * (1 + table.fields.length)) < 0) return limit();
       for (const [i, id] of ids[t].entries()) {
-        const row = { id, pending: dead[t][i], cells: table.fields.map(f => field(f, i)) };
+        const row = { id, pending: dead[t][i], cells: table.fields.map(f => field(f, i, id)) };
         if (row.pending && !before[t].has(id)) {
           let cause;
           if (site.kind === 'Cascade' || site.kind === 'Marked') for (const f of table.fields) {
