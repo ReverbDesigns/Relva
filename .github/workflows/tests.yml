@@ -22,8 +22,6 @@ jobs:
           node-version: 22
       - name: Test programs, four ways each
         run: node tests/run.mjs
-      - name: 1,000 random programs, new ones every time
-        run: node tests/fuzz.mjs $((GITHUB_RUN_NUMBER * 1000)) 1000 50
   linux-calls:
     runs-on: ubuntu-latest
     steps:
@@ -60,6 +58,8 @@ jobs:
         run: node tests/parallel.mjs $((GITHUB_RUN_NUMBER * 1000)) 600
       - name: What would go along? 12 random programs whose rows all ask at once, compared with a model
         run: node tests/along.mjs $((GITHUB_RUN_NUMBER * 1000)) 12
+      - name: 1,000 random programs, new ones every time
+        run: node tests/fuzz.mjs $((GITHUB_RUN_NUMBER * 1000)) 1000 50
   editor:
     runs-on: ubuntu-latest
     defaults:
