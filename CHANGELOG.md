@@ -4,6 +4,8 @@ Versions count in hundredths now, because 0.6 sounded closer to finished than it
 
 ## After 0.10
 
+* **Asking what a deletion would take along no longer depends on the size of the tables.** `cascade()` and `doomed()` follow `back` lists where there are some. With a million rows, `attempt { delete a; cascade(); reject }` took 2.8 ms, and takes 0.03 ms now. Without `back` lists nothing changes.
+* **A `commit` of few rows is faster in large tables with a key.** The index is corrected and not built anew. With a million rows, taking one out of a table that nothing links to took 16 ms, and takes 2 ms now. In a browser the gain is smaller.
 * **Watch an `attempt` in the playground.** Press **Debug** to record a program, then step through it in both directions. New rows are green, changed fields amber and deleted rows red, and a row that goes along says why. At `reject` you see everything come back. [How it works](https://github.com/ReverbDesigns/Relva/blob/main/docs/debugger.md).
 * **Moving a row between many `back` lists is fast again.** 0.10 went through all lists each time it ran out of room. With a million places on a map and 200 units, 100,000 moves took 560 ms, and take 9 ms now, as in 0.09.
 * **One long `attempt` no longer piles up memory.** 16 million rows that moved from one `back` list to another inside a single `attempt` took 124 MB, and take 13 MB now.

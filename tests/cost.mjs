@@ -138,6 +138,35 @@ let was = [[j.n for j in t.js] for t in T]
 attempt { go(all, 300_000); reject }
 print((clock() - t) * 1000.0)
 assert(was == [[j.n for j in t.js] for t in T] and sum(j.n for t in T for j in t.js) == 12_497_500)`],
+  ['2,000 previews of a deletion among 300,000 rows with back lists', 200, 0, `
+table Team { no: int, jobs: back Job.team }
+table Job { team: Team, before: Job?, next: back Job.before }
+for i in 0..100_000 { new Team(i) }
+for t in Team { let a = new Job(t, none); new Job(t, a) }
+let teams = [t for t in Team where t.no % 50 == 7]
+fn ask(t: Team) -> int = attempt { delete t; let n = cascade(); reject n + sum(d.emptied for d in doomed()) }
+var c = 0
+let t = clock()
+for x in teams { c += ask(x) }
+print((clock() - t) * 1000.0)
+assert(len(teams) == 2000 and c == 4000)`],
+  ['a commit of one row in a table with a key, next to one that builds the index anew', 75, 0, `
+table A { no: int key, x: int }
+for i in 0..1_000_000 { new A(i * 7 + i % 3, i) }
+var few = 1e9
+var most = 1e9
+var s = 0
+for r in 0..8 {
+  delete A[(r * 100_000 + 5) * 7 + (r * 100_000 + 5) % 3]!
+  let t = clock(); commit; few = min(few, clock() - t)
+}
+for r in 0..4 {
+  for a in A { if a.x % 9 == r { delete a } }
+  let t = clock(); commit; most = min(most, clock() - t)
+}
+for a in A { if A[a.no] == a { s += 1 } }
+print(few * 100.0 / most)
+assert(s == len(A) and A[5 * 7 + 2] == none)`, '%'],
   ['200 rows move 100,000 times between 300,000 rows with a back list each', 100, 0, `
 table Place { no: int, units: back Unit.at }
 table Unit { at: Place }

@@ -1084,6 +1084,22 @@ export class Lower {
     });
   }
 
+  unindex(T, holes) { // take the deleted rows out of the index, and give the others the numbers they are about to get
+    const mask = this.tmp(B('sub', 'i32', T.hc, I(1))), next = i => B('and', 'i32', B('add', 'i32', i, I(1)), mask), far = (a, b) => B('and', 'i32', B('sub', 'i32', a, b), mask);
+    holes(r => {
+      const h = this.hash(T, this.keyCols(T).map(c => this.tmp(CO(c, r)))), want = this.tmp(this.packed(h, r)), i = this.loc('i32'), j = this.loc('i32'); this.set(i, B('and', 'i32', h, mask));
+      this.blk(found => this.loop(top => { this.brif(cmp('eq', this.entry(T, i), want), found); this.set(i, next(i)); this.br(top); })); this.set(j, i);
+      // whoever comes behind it and may stand here moves up, so that no search ends too early
+      this.blk(end => this.loop(top => { this.set(j, next(j)); const e = this.entry(T, j); this.brif(cmp('eq', e, J(-1)), end); this.iff(cmp('ge', this.tmp(B('and', 'i32', far(j, U('wrap', 'i32', B('shru', 'i64', e, J(32)))), mask)), this.tmp(far(j, i))), () => { this.st('i64', this.slotAt(T, i), 0, e); this.set(i, j); }); this.br(top); }));
+      this.st('i64', this.slotAt(T, i), 0, J(-1));
+    });
+    const row = e => B('and', 'i64', e, J(0xffffffff)), put = (k, e) => this.st('i64', this.slotAt(T, k), 0, e), all = f => this.forN(this.tmp(T.hc), k => f(k, this.entry(T, k)), 'i32', { indep: true });
+    this.iff(cmp('eq', T.nd, I(1)), () => { const gone = this.tmp(this.extu({ k: 'ld', t: 'r', w: 'r', p: T.ho, off: 0 })); all((k, e) => put(k, B('sub', 'i64', e, this.extu(B('and', 'i32', cmp('ne', e, J(-1)), cmp('gt', row(e), gone)))))); },
+      () => { const m = this.tmp(T.rm); all((k, e) => { // no question here: which slots are empty is nothing a processor could guess
+        const none = this.tmp(cmp('eq', e, J(-1))), i = this.tmp({ k: 'sel', t: 'i64', c: none, a: J(0), b: row(e) }), to = this.extu({ k: 'ld', t: 'r', w: 'r', p: { k: 'ea', t: 'p', p: m, i: U('i2r', 'r', i), st: 4 }, off: 0 });
+        put(k, { k: 'sel', t: 'i64', c: none, a: J(-1), b: B('or', 'i64', B('and', 'i64', e, J(-(2n ** 32n))), to) }); }); });
+  }
+
   // ---- commit: everything deleted disappears at once, and every link in the program is repaired
   dies(t) { return this.ck.dies(t); }
   doomed(t, ls) { // does this value name a deleted row (outside any optional or list)?
@@ -1136,23 +1152,56 @@ export class Lower {
   }
   // the tables whose rows can go because of others, with the fields that decide it
   cascading() { return this.tables.filter(t => t.mortal && t.used).map(T => [T, T.d.fields.filter(f => !f.back && this.dies(f.t))]).filter(x => x[1].length); }
+  // Tables that take rows of each other along, in groups that have nothing to do with one another. In a `listed` group each link that does it is a plain one with a back list
+  groups(casc) {
+    const G = []; for (const [T, fs] of casc) {
+      const near = new Set([T, ...fs.flatMap(f => this.needs(f.t).map(n => n.T))]), old = G.filter(g => [...g.near].some(x => near.has(x))), g = { near, casc: [[T, fs]] };
+      for (const o of old) { o.near.forEach(x => near.add(x)); g.casc.unshift(...o.casc); G.splice(G.indexOf(o), 1); } G.push(g);
+    }
+    for (const g of G) g.listed = g.casc.every(([, fs]) => fs.every(f => f.chain && f.t.k === 'link')); return G;
+  }
+  // Goes through the back lists of the rows that go, and of those that go with them. So it looks at nothing else, however large the tables are.
+  // It pays only while few rows go: `seen` counts, and after one in eight the sweeps take over. They can start from any state
+  along(g, mark) {
+    const D = [...g.near], all = this.tmp(D.map(T => T.n).reduce((a, b) => B('add', 'i64', a.t === 'i64' ? a : this.ext(a), this.ext(b)), J(0))), most = this.tidy ? this.tmp(B('shru', 'i64', all, J(3))) : J(2n ** 62n), seen = this.loc('i64'), p = this.loc('p'), done = this.loc('i32'); this.set(done, I(0)); this.set(p, NULL);
+    this.set(seen, D.map(T => T.nd).reduce((a, b) => B('add', 'i64', a, this.ext(b)), J(0)));
+    const into = T => g.casc.flatMap(([S, fs]) => fs.filter(f => f.t.table === T.d).map(f => [S, f])), open = D.filter(T => into(T).length), no = new Map(open.map((T, i) => [T, i]));
+    const push = (T, r) => { if (!no.has(T)) return; const n = this.tmp(LEN(p)); this.iff({ k: 'full', t: 'i32', p, n }, () => this.set(p, this.call('rt_list_grow', 'p', [p, J(8), B('add', 'i64', B('mul', 'i64', this.ext(n), J(2)), J(15))]))); this.st('i64', EA(p, n, 8), 8, B('or', 'i64', B('shl', 'i64', this.ext(I(no.get(T))), J(32)), this.extu(r))); this.st('i32', p, 0, B('add', 'i32', n, I(1))); };
+    const visit = (T, t) => { for (const [S, f] of into(T)) { const { list, pool } = T.f.get(f.chain), x = this.tmp(CO(list, t)); this.set(seen, B('add', 'i64', seen, this.extu(this.used(x)))); this.eachIn(pool, x, r => this.iff(this.not(this.tmp(CO(S.dead, r))), () => { mark(S, r); push(S, r); })); } };
+    this.blk(stop => {
+      this.brif(cmp('gt', seen, most), stop);
+      for (const T of open) this.iff(T.nd, () => this.marked(T, t => push(T, t)));
+      this.blk(empty => this.loop(top => {
+        const n = this.tmp(LEN(p)); this.brif(this.not(n), empty); this.brif(cmp('gt', seen, most), stop); const k = this.tmp(B('sub', 'i32', n, I(1))), e = this.tmp(LD('i64', EA(p, k, 8), 8)), t = this.tmp(U('i2r', 'r', e)); this.st('i32', p, 0, k);
+        if (open.length === 1) visit(open[0], t); else { const w = this.tmp(U('wrap', 'i32', B('shru', 'i64', e, J(32)))); for (const T of open) this.iff(cmp('eq', w, I(no.get(T))), () => visit(T, t)); }
+        this.br(top);
+      }));
+      this.set(done, I(1));
+    });
+    this.callv('rt_list_free', [p, J(8)]); return done;
+  }
   // A row that needs a deleted row is marked too, until nothing changes. The answer is how many rows that were. `u`: write the marks down, so that an `attempt` can take them back
   genCascade(u) {
     const casc = this.cascading(), dead = G('i32', 'relva_dead');
     this.func(u ? 'relva_cascade$u' : 'relva_cascade', [], ['i32'], () => {
       this.trail = u; const sum = this.loc('i32'), ch = this.loc('i32'), left = this.loc('i32'), mark = (T, r) => { this.touch(T.dead, r); this.cst(T.dead, r, I(1)); this.gset(T.nd, B('add', 'i32', T.nd, I(1))); this.set(sum, B('add', 'i32', sum, I(1))); };
-      this.set(sum, I(0)); this.set(left, I(this.sweeps));
-      if (casc.length) this.iff(dead, () => { // none, if no row is ever made in the tables that could go along
-        this.blk(settled => {
+      this.set(sum, I(0)); const sweep = casc => {
+        this.set(left, I(this.sweeps)); this.blk(settled => {
           this.loop(top => {
             this.set(ch, I(0)); for (const [T, fs] of casc) this.forN(this.tmp(T.n), r => { this.iff(this.not(this.tmp(CO(T.dead, r))), () => { let bad = null; for (const f of fs) { const x = this.doomed(f.t, T.f.get(f).map(c => this.tmp(CO(c, r)))); if (x) bad = bad ? this.tmp(B('or', 'i32', bad, x)) : x; } this.iff(bad, () => { mark(T, r); this.set(ch, I(1)); }); }); });
             this.brif(this.not(ch), settled); this.set(left, B('sub', 'i32', left, I(1))); this.brif(left, top);
           });
           this.follow(casc, mark);
         });
+      };
+      if (casc.length) this.iff(dead, () => { // none, if no row is ever made in the tables that could go along
+        for (const g of this.groups(casc)) if (g.listed) this.iff(g.near.size && [...g.near].map(T => T.nd).reduce((a, b) => B('or', 'i32', a, b)), () => this.iff(this.not(this.along(g, mark)), () => sweep(g.casc))); else sweep(g.casc);
       });
       this.ret([sum]);
     });
+  }
+  marked(T, f) { // goes through the rows of T that are marked, in order. At least one is
+    const nd = this.tmp(T.nd), h = this.tmp(this.call('rt_holes', 'p', [{ k: 'cptr', t: 'p', c: T.dead }, T.n, nd])); this.forN(nd, k => f(this.tmp({ k: 'ld', t: 'r', w: 'r', p: { k: 'ea', t: 'p', p: h, i: k, st: 4 }, off: 0 })), 'i32'); this.callv('rt_free', [h, B('mul', 'i64', this.ext(nd), J(4))]);
   }
   genDoomed(el) {
     this.func('relva_doomed', [], ['p'], () => {
@@ -1163,7 +1212,11 @@ export class Lower {
           const to = [...this.ty.rowsIn(f.t)].map(d => this.tmap.get(d)).filter(R => R.mortal && R.used); if (!to.length) continue;
           this.iff(to.map(R => R.nd).reduce((a, b) => this.tmp(B('or', 'i32', a, b))), () => {
             const n = this.loc('i32'), look = r => { const x = this.loses(f.t, T.f.get(f).map(c => this.tmp(CO(c, r)))); if (x) this.iff(x, () => this.set(n, B('add', 'i32', n, I(1)))); }; this.set(n, I(0));
-            this.forN(this.tmp(T.n), r => T.mortal ? this.iff(this.not(this.tmp(CO(T.dead, r))), () => look(r)) : look(r));
+            const all = () => this.forN(this.tmp(T.n), r => T.mortal ? this.iff(this.not(this.tmp(CO(T.dead, r))), () => look(r)) : look(r));
+            if (f.chain) { // the back lists of the rows that go hold just the rows that lose this link
+              const R = to[0], { list, pool } = R.f.get(f.chain), one = () => this.set(n, B('add', 'i32', n, I(1)));
+              this.iff(this.tidy ? cmp('lt', R.nd, B('shr', 'i32', R.n, I(3))) : R.nd, () => this.marked(R, t => this.eachIn(pool, this.tmp(CO(list, t)), r => T.mortal ? this.iff(this.not(this.tmp(CO(T.dead, r))), one) : one())), all);
+            } else all();
             this.iff(n, () => this.pushTo(el, p, [this.text(`${T.d.name}.${f.name}${of(T.d)}`), J(0), this.ext(n)]));
           });
         }
@@ -1190,6 +1243,9 @@ export class Lower {
       }
       // 4. repair links held in local variables of running functions
       if (this.rootKinds.size) this.forN(this.call('rt_root_count', 'i32', []), i => { const k = this.call('rt_root_kind', 'i32', [i]), v = this.call('rt_root_get', 'i64', [i]); for (const { id, l } of this.rootKinds.values()) this.iff(cmp('eq', k, I(id)), () => { if (l.kind === 'link') this.callv('rt_root_set', [i, this.extu(this.remap(this.tmap.get(l.table), U('i2r', 'r', v)))]); else this.callv(this.listFn('patch', l.elem), [U('i2p', 'p', v)]); }); }, 'i32');
+      // Few rows go? Then take them out of the key index while their keys are still there, and correct the row numbers in it. That is much less work than building it anew
+      const kept = new Map(), deps = T => new Set(T.d.keys.flatMap(k => this.ty.leaves(k.t)).filter(l => l.kind === 'link' && this.mortal.has(l.table)).map(l => this.tmap.get(l.table)).filter(x => x.used));
+      for (const T of M) if (T.d.keys.length && !deps(T).has(T)) { const k = this.loc('i32'); kept.set(T, k); this.set(k, [...deps(T)].reduce((a, x) => B('and', 'i32', a, this.not(x.nd)), this.tidy ? B('and', 'i32', cmp('lt', B('mul', 'i64', this.ext(T.nd), J(16)), this.ext(T.n)), cmp('lt', this.ext(T.hc), B('mul', 'i64', this.ext(T.n), J(16)))) : I(1))); this.iff(T.nd, () => this.iff(k, () => this.unindex(T, f => holes(T, f)))); }
       // 5. close the gaps, keeping the order of the survivors
       for (const T of M) this.iff(T.nd, () => {
         const n = this.tmp(T.n), heapy = T.cols.filter(c => c.kind === 'text' || c.kind === 'list');
@@ -1211,7 +1267,10 @@ export class Lower {
         }); }); });
       }
       // 7. rebuild key indexes that involve a table that changed
-      for (const T of all) if (T.d.keys.length) { const deps = new Set(T.mortal ? [T] : []); T.d.keys.forEach(k => this.ty.leaves(k.t).forEach(l => { if (l.kind === 'link' && this.mortal.has(l.table)) deps.add(this.tmap.get(l.table)); })); const ds = [...deps].filter(x => x.used); if (ds.length) this.iff(ds.map(x => cmp('ne', x.nd, I(0))).reduce((x, y) => B('or', 'i32', x, y)), () => { this.callv(`tb$${T.name}$rehash`, [T.n]); if (T.guess && T.usedFind) this.callv(`tb$${T.name}$guess`, [T.n]); }); }
+      for (const T of all) if (T.d.keys.length) {
+        const ds = [...new Set([...(T.mortal ? [T] : []), ...deps(T)])], anew = () => this.callv(`tb$${T.name}$rehash`, [T.n]); if (!ds.length) continue;
+        this.iff(ds.map(x => cmp('ne', x.nd, I(0))).reduce((x, y) => B('or', 'i32', x, y)), () => { if (kept.has(T)) this.iff(this.not(kept.get(T)), anew); else anew(); if (T.guess && T.usedFind) this.callv(`tb$${T.name}$guess`, [T.n]); });
+      }
       for (const T of M) this.iff(T.nd, () => { this.callv('rt_free', [T.ho, B('mul', 'i64', this.ext(T.nd), J(4))]); this.callv('rt_free', [T.rm, B('mul', 'i64', this.ext(B('add', 'i32', T.n, T.nd)), J(4))]); this.gset(T.rm, NULL); this.gset(T.nd, I(0)); });
       this.gset(dead, I(0));
     });

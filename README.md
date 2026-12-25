@@ -430,7 +430,7 @@ What it can't do yet:
 
 * It has no packages, and functions can't be stored in variables. It has no network of its own either, but JavaScript can bring one.
 * File access is basic: whole text files, with no way to ask why one could not be opened.
-* Deleting one row at a time from a very large table is slow, because each `commit` looks at every link that could point at it. Deleting many together is cheap.
+* Deleting one row at a time from a very large table is slow, because each `commit` looks at every link that could point at it. Deleting many together is cheap, and so is only asking what a deletion would take along, if the tables have `back` lists.
 * Native programs have been tried only on 64-bit Linux and Windows, on processors from Intel and AMD. In a browser and in a C library, the rows of a `par for` take turns. So they do on Windows, if the loop tries things with `attempt`.
 
 If you find a program that compiles and then crashes, that is a bug worth reporting.
