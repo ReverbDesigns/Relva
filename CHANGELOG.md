@@ -2,6 +2,10 @@
 
 Versions count in hundredths now, because 0.6 sounded closer to finished than it is. What was called 0.1 to 0.6 is 0.01 to 0.06 here. Older commits and branches keep the old names. npm allows no zero in front of a number, so there 0.06 is written 0.0.6.
 
+## After 0.10
+
+* **Choosing between two `back` lists no longer crashes the compiler.** `len(if c { a.jobs } else { b.jobs })` stopped it with an exception, and so did a loop, `sum` or `first` over such a choice, a `match`, and a function that returns a `back` list. Now each of them gets a message with its line, and the message says what to write: `(if c { a } else { b }).jobs`.
+
 ## 0.10
 
 * **`where let`.** `for u in Unit where let t = u.target { ... }` takes only the units that have a target, and names it. It works in lists, sums and `delete ... for` as well, together with other conditions, as in `where let t = u.target and t.hp > 0`.

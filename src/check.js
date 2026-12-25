@@ -202,7 +202,7 @@ export class Checker {
         this.fx.okCall = d.expr;
         const h = inst.ret ? this.fit(this.ex(d.expr, inst.ret), inst.ret, d.expr.pos) : this.ex(d.expr);
         if (h.t === NONE) this.err('I cannot tell what kind of optional this is', d.expr.pos, 'write the return type with `->`');
-        if (!inst.ret) inst.ret = h.t === NEVER ? UNIT : h.t;
+        if (!inst.ret) { this.returnable(h, d.expr.pos); inst.ret = h.t === NEVER ? UNIT : h.t; }
         inst.body = { blk: 1, ss: [], val: h, t: h.t, dead: false };
         this.mutsStrong(d.expr.pos);
       } else {
@@ -412,7 +412,7 @@ export class Checker {
     if (s.e) {
       this.fx.okCall = s.e; e = this.ex(s.e, inst.ret || undefined);
       if (inst.decl.top) this.err('top-level code has nobody to return a value to', s.pos);
-      if (!inst.ret) { if (e.t === NONE || e.t === UNIT) this.err('write the return type of this function with `->`', s.pos); inst.ret = e.t; }
+      if (!inst.ret) { if (e.t === NONE || e.t === UNIT) this.err('write the return type of this function with `->`', s.pos); this.returnable(e, s.e.pos); inst.ret = e.t; }
       if (inst.ret === UNIT) this.err(`\`${inst.name}\` does not return a value`, s.pos, `add \`-> ${tstr(e.t)}\` to its first line`);
       e = this.fit(e, inst.ret, s.e.pos);
     } else if (inst.ret && inst.ret !== UNIT) this.err(`\`return\` needs a value of type \`${tstr(inst.ret)}\``, s.pos);
@@ -713,12 +713,14 @@ export class Checker {
   }
   // if / match as statement or value
   merge(bs, want, poss) {
-    let t = null;
+    let t = null; bs.forEach((b, i) => { if (b.val) this.passable(b.val, b.val.pos ?? poss[i], 'a branch can\'t give', b.t.k === 'back' ? `choose the row first, and write \`.${b.val.f?.name}\` after that: \`(if ... { a } else { b }).${b.val.f?.name}\`` : 'use the table inside each branch'); });
     for (const b of bs) { if (b.t === NEVER) continue; if (!t) t = b.t; else if (t !== b.t) { if (t === NONE) t = b.t.k === 'opt' ? b.t : this.ty.opt(b.t); else if (b.t === NONE) t = t.k === 'opt' ? t : this.ty.opt(t); else if (b.t.k === 'opt' && b.t.of === t) t = b.t; else if (isFloat(b.t) && isInt(t)) t = b.t; } }
     t = want || t || NEVER; if (t === NONE) this.err('I cannot tell what kind of optional this is', poss[0]);
     bs.forEach((b, i) => { if (b.t !== NEVER) { if (!b.val && t !== UNIT) this.err(`this branch has no value, but \`${tstr(t)}\` is expected`, poss[i]); if (b.val) { b.val = this.fit(b.val, t, b.val.pos ?? poss[i]); b.t = t; } } });
     return t;
   }
+  passable(x, pos, who, hint) { if (x.t.k === 'back' || x.t.k === 'tableref') this.err(`${who} ${x.t.k === 'back' ? 'a list of back-links' : 'a whole table'}`, pos, hint); } // these two are places in the data, not values
+  returnable(x, pos) { this.passable(x, pos, 'a function can\'t return', x.t.k === 'back' ? 'copy the rows with `[x for x in ...]`' : 'use the table by its name'); }
   eIf(e, want, asStmt, ok) { return this.inExpr(asStmt || ok, () => this.eIf_(e, want, asStmt)); }
   inExpr(fine, f) { if (fine) return f(); this.fx.loops.push({ expr: true }); try { return f(); } finally { this.fx.loops.pop(); } }
   eIf_(e, want, asStmt) {

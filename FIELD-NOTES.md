@@ -761,10 +761,12 @@ How long a chain takes to read depends on where its rows are in memory. For 50 r
 
 ### 51. `len` of an `if` with two `back` lists
 
-**Status:** open. It came up while testing note 50, and is older than that.
+**Status:** fixed. It came up while testing note 50, and is older than that. The tests are in `tests/03-refused.txt` and `tests/02-tables.txt`.
 
 **Tried:** `len(if len(T) > 1 { a.js } else { b.js })`, where `js` is a `back` list.
 
-**Happened:** the compiler stops with an exception, "Cannot read properties of undefined (reading 'link')", and doesn't say what is wrong with the program.
+**Happened:** the compiler stopped with an exception, "Cannot read properties of undefined (reading 'link')", and didn't say what is wrong with the program. It was not only `len`: `for`, `sum`, `first` and `contains` did the same, `match` did it as well as `if`, and so did a function that ends in `= t.js`.
 
-**Expected:** a message with the line, or the length. `if len(T) > 1 { len(a.js) } else { len(b.js) }` works.
+**Why:** a `back` list is a place in the data and not a value, so the compiler has to know whose list it is. Behind an `if` it no longer did.
+
+**Now:** a branch can't give a `back` list or a whole table, and a function can't return one. The message shows the way around it: choose the row first, as in `(if len(T) > 1 { a } else { b }).js`.

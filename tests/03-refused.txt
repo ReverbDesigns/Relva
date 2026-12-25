@@ -536,3 +536,36 @@ print(a + 1, b, c)
 //! this has no value to give as an answer
 //0 has to give an answer
 //0 nothing called `a`
+=== a branch that gives a back list
+table Team { n: int, jobs: back Job.team }
+table Job { team: Team, n: int }
+let a = new Team(1)
+let b = new Team(2)
+let c = len(Team) > 1
+print(len(if c { a.jobs } else { b.jobs }))
+print(sum(j.n for j in if c { a.jobs } else { b.jobs }))
+for j in if c { a.jobs } else { b.jobs } { print(j.n) }
+print(len(match a.n { 1 => a.jobs, _ => b.jobs }))
+print(first(if c { a.jobs } else { [j for j in Job] }))
+//! error: a branch can't give a list of back-links
+//! choose the row first, and write `.jobs` after that: `(if ... { a } else { b }).jobs`
+//! 6:
+//! 7:
+//! 8:
+//! 9:
+//! 10:
+=== a branch that gives a whole table
+table T { n: int }
+print(len(if len(T) > 1 { T } else { T }))
+//! a branch can't give a whole table
+=== a function that returns a back list
+table Team { n: int, jobs: back Job.team }
+table Job { team: Team, n: int }
+fn jobs(t: Team) = t.jobs
+fn more(t: Team) { return t.jobs }
+fn teams() = Team
+let a = new Team(1)
+print(len(jobs(a)), len(more(a)), len(teams()))
+//! a function can't return a list of back-links
+//! copy the rows with `[x for x in ...]`
+//! a function can't return a whole table

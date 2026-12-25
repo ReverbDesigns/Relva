@@ -686,3 +686,18 @@ print(look(T[1]!), look(T[2]!)); new J(T[1]!, 7); print(look(T[1]!))
 //> 187 [528, 531, 534, 537, 543, 546] 117 117 32688 true 63
 //> 0 0 0 true -1 0 0 0 true -1
 //> 1 1 7 true 7
+=== choosing a row first, and then its list of back-links
+table Team { n: int, jobs: back Job.team }
+table Job { team: Team, n: int }
+let a = new Team(1)
+let b = new Team(2)
+for n in 1..=5 { new Job(if n % 2 == 0 { a } else { b }, n) }
+fn of(t: Team, u: Team, first_one: bool) = len((if first_one { t } else { u }).jobs)
+print(of(a, b, true), of(a, b, false))
+for t in Team { print(sum(j.n for j in (if t.n == 1 { b } else { a }).jobs), [j.n for j in (match t.n { 1 => a, _ => b }).jobs]) }
+let picked = if len(Team) > 5 { [j.n for j in a.jobs] } else { [j.n for j in b.jobs] }
+print(picked)
+//> 2 3
+//> 9 [2, 4]
+//> 6 [1, 3, 5]
+//> [1, 3, 5]
