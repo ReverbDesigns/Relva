@@ -585,6 +585,7 @@ What you get for it: links half the size of a pointer, no counting or checking w
 | `tests/lib.mjs` | programs called from C and C++, also under memory detectors, and random ones that have to give the same answers and errors as in JavaScript |
 | `tests/moved.mjs` | random low-level code, before and after the step that moves busy loops into functions of their own |
 | `tests/parallel.mjs` | random parallel loops, on 1 to 4 threads and row by row, natively and as WebAssembly, and under a detector for data races |
+| `tests/along.mjs` | random questions about what a deletion would take along, asked by every row of a `par for`, compared with a separate model, and under detectors |
 | `tests/fuzz.mjs` | random programs, compared with a separate model of the rules |
 
 The random programs of the last one come in four kinds, made in `tests/random`: tables with links, nested `attempt` blocks, values that are read and changed in the same statement, and loops over list positions, many of which have to stop at a bad index. Each one runs twice, the second time on a version of the runtime that overwrites freed memory and never uses it again. Every fiftieth of each kind also runs under the memory detectors.
