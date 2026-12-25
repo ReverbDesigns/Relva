@@ -4,6 +4,8 @@ Versions count in hundredths now, because 0.6 sounded closer to finished than it
 
 ## After 0.10
 
+* **Moving a row between many `back` lists is fast again.** 0.10 went through all lists each time it ran out of room. With a million places on a map and 200 units, 100,000 moves took 560 ms, and take 9 ms now, as in 0.09.
+* **One long `attempt` no longer piles up memory.** 16 million rows that moved from one `back` list to another inside a single `attempt` took 124 MB, and take 13 MB now.
 * **An empty list in one half of an `if` learns its type from the other half.** `let tags = if let p = to { [t for t in p.tags] } else { [] }` needed a variable with a type before. It works for `else if` and the arms of a `match` too.
 * **Choosing between two `back` lists no longer crashes the compiler.** `len(if c { a.jobs } else { b.jobs })` stopped it with an exception, and so did a loop, `sum` or `first` over such a choice, a `match`, and a function that returns a `back` list. Now each of them gets a message with its line, and the message says what to write: `(if c { a } else { b }).jobs`.
 * **A mistake inside a block that is a default value,** as in `id: int = attempt { ... }`, gets its message now. It made the compiler itself break down.

@@ -3090,7 +3090,9 @@ class Lower {
     const T = this.tmap.get(f.chain.owner), pos = this.tmap.get(f.owner).pos.get(f), { list, pool: P } = T.f.get(f.chain), u = this.trail; return this.later(`tb$${P.name}$move${u ? '$u' : ''}`, ['r', 'i32'], ['i64'], ([t, room]) => {
       this.trail = u; const long = this.tmp(cmp('ge', room, I(this.long))), head = this.tmp({ k: 'sel', t: 'i32', c: long, a: I(3), b: I(1) });
       this.iff(this.not(P.n), () => this.gset(P.n, I(1))); const end = () => this.tmp(B('add', 'i64', this.ext(P.n), B('add', 'i64', this.ext(room), this.ext(head)))), short = () => cmp('gt', end(), this.ext(P.cap));
-      this.iff(short(), () => { if (!u) this.callv(this.tidyFn(f.chain), []); this.iff(short(), () => this.callv(this.poolGrow(P), [end()])); });
+      // before the pool grows, `tidy` looks for gaps. It goes through all rows of the table, so that pays only if more places than that may be gaps. Inside an `attempt` only those count that are newer than the attempt, and they have to be most of the pool
+      const newer = this.tmp(B('sub', 'i32', P.n, u ? this.since(P) : I(0))), many = cmp('gt', newer, T.n), tidy = () => this.iff(!this.tidy ? I(1) : u ? B('and', 'i32', many, cmp('gt', newer, B('shr', 'i32', P.cap, I(1)))) : many, () => this.callv(this.tidyFn(f.chain), []));
+      if (!this.tidy) tidy(); this.iff(short(), () => { if (this.tidy) tidy(); this.iff(short(), () => this.callv(this.poolGrow(P), [end()])); });
       const at = this.tmp(B('sub', 'i32', B('add', 'i32', P.n, head), I(1))), x = this.tmp(CO(list, t)), n = this.loc('i32'), q = this.items(P, at); this.set(n, this.used(x)); this.st('i32', q, 0, room); this.gset(P.n, B('add', 'i32', B('add', 'i32', at, room), I(1)));
       this.iff(long, () => { for (const i of [1, 2]) this.st('i32', this.items(P, B('sub', 'i32', at, I(i))), 0, I(0)); });
       this.iff(n, () => { const p = this.items(P, this.place(x)), was = this.tmp(this.isLong(x)); this.iff(B('or', 'i32', was, long),
@@ -3111,7 +3113,7 @@ class Lower {
   }
   poolGrow(P) { return this.later(`tb$${P.name}$grow`, ['i64'], [], ([need]) => { const c = this.loc('i32'); this.set(c, P.cap); this.loop(top => { this.set(c, this.call('rt_next_cap', 'i32', [c])); this.brif(cmp('lt', this.ext(c), need), top); }); this.emit({ s: 'cgrow', c: P.row.store, cap: P.cap, n: c }); this.gset(P.cap, c); }); }
   tidyFn(b) { // if more than a third of the pool of back field b is gaps, put its lists next to each other again, in the order of their rows
-    // When an `attempt` begins inside another one, only what was placed since the outer one began can move. No undo note speaks of those places: each holds a list as it was before some attempt, and that is further down
+    // Inside an `attempt`, or when one begins inside another, only what was placed since the running one began can move. No undo note speaks of those places: each holds a list as it was before some attempt, and that is further down
     const T = this.tmap.get(b.owner), pos = this.tmap.get(b.link.owner).pos.get(b.link), { list, pool: P } = T.f.get(b), u = this.trail; return this.later(`tb$${P.name}$tidy${u ? '$u' : ''}`, [], [], () => {
       const from = this.loc('i32'); this.set(from, I(1)); if (u) this.iff(cmp('gt', this.since(P), I(1)), () => this.set(from, this.since(P)));
       // each list, with the room that it keeps. A list that moves inside an `attempt` keeps its holes too, so that no row gets another place
