@@ -87,7 +87,7 @@ nav{background:var(--deep);color:#e4f2ee;display:flex;gap:4px;padding-inline:max
 #trace-line{background:#30bd9840;box-shadow:inset 4px 0 #7fe3cf}
 #trace{margin-top:12px;border:1px solid #46766d;background:#082520;border-radius:16px;padding:12px 16px;font-size:15px}
 .trace-head{display:flex;gap:6px;align-items:center;justify-content:space-between;flex-wrap:wrap}
-#trace h3{font-size:19px}#trace button,#trace select{background:#1e4941;color:#ebfffa;border:0;border-radius:10px;min-height:40px;padding:6px 12px;font:500 15px system-ui,sans-serif}
+#trace h3{font-size:19px;flex:1;display:flex;flex-wrap:wrap;align-items:baseline;gap:0 10px}#trace h3 small{font-size:14px;font-weight:400;color:#b2cec6;white-space:nowrap}#trace button,#trace select{background:#1e4941;color:#ebfffa;border:0;border-radius:10px;min-height:40px;padding:6px 12px;font:500 15px system-ui,sans-serif}
 #trace button:hover:enabled{background:#326458}#trace button:disabled{opacity:.45;cursor:default}
 #trace #trace-close{background:transparent;font-size:23px}#trace #trace-play{width:72px}#trace #trace-back,#trace #trace-next{font-size:21px;line-height:1;width:42px;padding:5px}
 #trace select{flex:1 1 140px;max-width:100%}
@@ -121,7 +121,7 @@ nav{background:var(--deep);color:#e4f2ee;display:flex;gap:4px;padding-inline:max
       <div class="tools"><button id="run" type="button">Run</button><button id="debug" type="button">Debug</button><button id="reset" class="quiet" type="button">Start over</button><button id="copy" class="quiet" type="button">Copy</button><span id="note" role="status"></span></div>
       <div id="err" hidden></div>
       <section id="trace" hidden aria-label="Speculative debugger">
-        <div class="trace-head"><h3>Speculative debugger</h3><button id="trace-close" aria-label="Close debugger">×</button></div>
+        <div class="trace-head"><h3>Watch it change its mind <small>Speculative debugger</small></h3><button id="trace-close" aria-label="Close debugger">×</button></div>
         <p id="trace-warning" role="status" hidden></p>
         <div id="trace-controls">
           <div class="trace-head">
