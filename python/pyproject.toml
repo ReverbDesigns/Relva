@@ -21,10 +21,10 @@ Playground = "https://reverbdesigns.github.io/Relva/"
 relva = "relva:main"
 
 [tool.setuptools]
-packages = ["relva"]
+packages = ["relva", "relva._lang", "relva._lang.bin", "relva._lang.src", "relva._lang.runtime"]
 
 [tool.setuptools.package-data]
-relva = ["_lang/**/*"]
+"*" = ["*"]
 
 [tool.setuptools.dynamic]
 version = { attr = "relva._version.__version__" }

@@ -6,7 +6,7 @@ with tempfile.TemporaryDirectory() as tmp:
     def sh(*args, code=0, **more):
         r = subprocess.run(args, cwd=tmp, capture_output=True, text=True, **more)
         assert r.returncode == code, (args, r.returncode, r.stdout, r.stderr); return r.stdout.replace("\r\n", "\n") + r.stderr
-    wheel = sh(sys.executable, os.path.join(here, "pack.py"), os.path.join(tmp, "dist")).strip()
+    sh(sys.executable, os.path.join(here, "pack.py"), os.path.join(tmp, "dist")); wheel = os.path.join(tmp, "dist", f"relva-{version}-py3-none-any.whl") # pip and setuptools may have said something too
     venv.create(os.path.join(tmp, "env"), with_pip=False); bin = os.path.join(tmp, "env", "Scripts" if os.name == "nt" else "bin"); python, relva = os.path.join(bin, "python"), os.path.join(bin, "relva")
     sh(sys.executable, "-m", "pip", "--python", python, "install", "--quiet", "--no-index", wheel)
     game = "table T { n: int }\nlet t = new T(1)\npure fn ask(t: T) -> int = attempt { t.n = 7; reject t.n }\nprint(ask(t), t.n, args())\npub fn twice(n: int) -> int = n * 2\n"
