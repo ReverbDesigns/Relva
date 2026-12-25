@@ -12,7 +12,7 @@ async function wrap(name, body = null) {
   if (/^\s*(import|export)\b/m.test(plain)) die(`${name}: an import or export was left over`);
   return `// ===== src/${name}.js\nconst ${name}$ = (() => {\n${plain}\nreturn { ${names.join(', ')} };\n})();\n`;
 }
-let core = ''; for (const m of ['syntax', 'types', 'check', 'layout', 'lower', 'emit_c', 'emit_wasm', 'relva']) core += await wrap(m);
+let core = ''; for (const m of ['syntax', 'types', 'check', 'layout', 'lower', 'split', 'emit_c', 'emit_wasm', 'relva']) core += await wrap(m);
 core = `const Relva = (() => {\n${core}return relva$;\n})();`;
 const worker = await wrap('host') + `
 const { instantiate, Stop } = host$; let P, fb, W, H, flush = () => {};

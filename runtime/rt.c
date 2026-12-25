@@ -67,22 +67,57 @@ static inline void rt_stack_ends(void **lo, size_t *n) { pthread_attr_t a; if (!
 #define UNLIKELY(x) __builtin_expect(!!(x), 0)
 #define COLD __attribute__((cold, noinline, unused))
 
+typedef struct { P p; i64 n, cap; } Buf;
+#ifdef RELVA_TRIALS
+// The program has a loop whose trials may run on several threads, see split.h. Then this is what each of them has for itself: its memory, the text it builds, and where it goes when it stops.
+// `lo`: a worker takes all its memory from one long range of addresses that begins here. Any other block belongs to the program, and a worker only reads it.
+typedef struct { i64 live, mark, cut_at; P bins[64], bump, end, lo; Buf out, sb, *cur; i32 held, okv; void *door; } Own;
+#ifdef __ELF__
+#define RT_NEAR __attribute__((tls_model("initial-exec"))) // in a library, a thread would have to ask a function for its place otherwise
+#else
+#define RT_NEAR
+#endif
+static Own rt_first = { .cur = &rt_first.out }; static _Thread_local RT_NEAR Own *rt_own = &rt_first;
+#define rt_live rt_own->live
+#define rt_mark rt_own->mark
+#define rt_cut_at rt_own->cut_at
+#define rt_bins rt_own->bins
+#define rt_bump rt_own->bump
+#define rt_end rt_own->end
+#define rt_out rt_own->out
+#define rt_sb rt_own->sb
+#define rt_cur rt_own->cur
+#define rt_held rt_own->held
+#define rt_okv rt_own->okv
+#define RT_WORKER UNLIKELY(rt_own->lo != 0)
+#define RT_LENT(p) (RT_WORKER && (u64)((P)(p) - rt_own->lo) >= RT_ARENA) // not this worker's own
+#define RT_ARENA ((u64)1 << 34)
+static COLD _Noreturn void rt_kid_stops(void); static P rt_kid_alloc(i64 n); static void rt_kid_free(P p, i64 n);
+#else
+static i64 rt_live, rt_mark, rt_cut_at; static Buf rt_out, rt_sb, *rt_cur = &rt_out; static i32 rt_held, rt_okv;
+#define RT_WORKER 0
+#define RT_LENT(p) 0
+#define rt_kid_stops()
+#define rt_kid_alloc(n) 0
+#define rt_kid_free(p, n)
+#endif
+
 RT(rt_flush) void rt_flush(void);
 // ---------------------------------------------------------------- failures: always loud, never undefined
 enum { T_INDEX = 1, T_NONE, T_DIV, T_FAIL, T_ASSERT, T_DUP, T_OVERFLOW, T_MEM, T_RANGE, T_STACK };
 #ifdef __wasm__
 COLD _Noreturn void rt_trap_(i32 code, i32 line, i64 a, i64 b) { rt_flush(); host_trap(code, line, a, b); __builtin_trap(); }
 #elif defined(RELVA_LIB)
+static int rt_threads; // how many workers a loop that tries things may have in this world, see split.h
 static const char *const *rt_files; static P rt_low; // functions that can call themselves stop when the stack gets below this
 static COLD _Noreturn void rt_trap_(i32 code, i32 line, i64 a, i64 b);
 #else
 // The top byte of a line number says which file it is in. The main file is number 0 and goes without a name.
 static const char *const *rt_files; static int rt_argc; static char **rt_argv;
-static int rt_kid; static i32 *rt_kid_stop; // is this a worker of a loop that tries things? Then an error ends it without a word, and the first process finds out what to say. See split.h
-static COLD void rt_kid_end(void) { if (!rt_kid) return; __atomic_store_n(rt_kid_stop, 1, __ATOMIC_RELAXED); _exit(1); }
 static COLD const char *rt_at(i32 line) { static char b[600]; if (line >> 24) snprintf(b, sizeof b, "line %d of %s", line & 0xFFFFFF, rt_files[line >> 24]); else snprintf(b, sizeof b, "line %d", line); return b; }
 static COLD _Noreturn void rt_trap_(i32 code, i32 line, i64 a, i64 b) {
-  rt_kid_end(); rt_flush(); fflush(stdout);
+  if (RT_WORKER) rt_kid_stops(); // without a word: the first thread finds out what to say
+  rt_flush(); fflush(stdout);
   switch (code) {
     case T_INDEX: fprintf(stderr, "stopped at %s: index %lld is outside a list of length %lld\n", rt_at(line), (long long)a, (long long)b); break;
     case T_NONE: fprintf(stderr, "stopped at %s: `!` was used on `none`\n", rt_at(line)); break;
@@ -99,7 +134,8 @@ static COLD _Noreturn void rt_trap_(i32 code, i32 line, i64 a, i64 b) {
 // Runaway recursion runs into the guard page below the stack. That is safe, but deserves words: say what happened and keep what was printed.
 static int rt_dying;
 static COLD _Noreturn void rt_too_deep(void) {
-  rt_kid_end(); if (__atomic_exchange_n(&rt_dying, 1, __ATOMIC_SEQ_CST)) for (;;) pause(); // another thread is already saying it
+  if (RT_WORKER) rt_kid_stops();
+  if (__atomic_exchange_n(&rt_dying, 1, __ATOMIC_SEQ_CST)) for (;;) pause(); // another thread is already saying it
   rt_flush(); fflush(stdout); fprintf(stderr, "stopped: too much recursion: a function kept calling itself\n"); fflush(stderr); _exit(101);
 }
 #ifdef _WIN32
@@ -132,7 +168,6 @@ static __attribute__((unused, cold))
 void rt_trap(i32 code, i32 line, i64 a, i64 b) { rt_trap_(code, line, a, b); }
 
 // ---------------------------------------------------------------- memory blocks: power-of-two size classes, freed with their size
-static i64 rt_live;
 static inline int rt_class(u64 n) { return n <= 16 ? 4 : 64 - __builtin_clzll(n - 1); }
 #ifdef RELVA_LIB
 // A library knows all memory it has asked for, so that it can give it back after a stop too. Each piece has 16 bytes in front that tie it to the others.
@@ -156,11 +191,13 @@ static UNSEEN void rt_give(P p) { Piece *q = (Piece *)p - 1; q->prev->next = q->
 #define rt_give free
 #endif
 #ifdef RELVA_ASAN
-RT(rt_alloc) P rt_alloc(i64 n) { rt_live++; return rt_get((size_t)n); }
-RT(rt_free) void rt_free(P p, i64 n) { (void)n; rt_live--; rt_give(p); }
+RT(rt_alloc) P rt_alloc(i64 n) { if (RT_WORKER) return rt_kid_alloc(n); rt_live++; return rt_get((size_t)n); }
+RT(rt_free) void rt_free(P p, i64 n) { if (RT_WORKER) { rt_kid_free(p, n); return; } rt_live--; rt_give(p); }
 static inline u64 rt_room(u64 n) { return n; }
 #else
+#ifndef RELVA_TRIALS
 static P rt_bins[64], rt_bump, rt_end;
+#endif
 static inline u64 rt_room(u64 n) { return (u64)1 << rt_class(n); }
 #ifdef __wasm__
 static void rt_refill(u64 sz) {
@@ -178,6 +215,7 @@ RT(rt_alloc) P rt_alloc(i64 n) { u64 sz = rt_room((u64)n); rt_live++; if ((u64)(
 RT(rt_free) void rt_free(P p, i64 n) { u64 v; memcpy(&v, p, 8); if (v == 0xDBDBDBDBDBDBDBDBull) rt_trap_(T_ASSERT, 0, 0, 0); rt_live--; memset(p, 0xDB, (size_t)rt_room((u64)n)); }
 #else
 RT(rt_alloc) P rt_alloc(i64 n) {
+  if (RT_WORKER) return rt_kid_alloc(n);
   int c = rt_class((u64)n); rt_live++;
 #ifndef __wasm__
   if (UNLIKELY(c > 16)) { P q = rt_get((size_t)1 << c); if (!q) rt_trap_(T_MEM, 0, 0, 0); return q; }
@@ -187,6 +225,7 @@ RT(rt_alloc) P rt_alloc(i64 n) {
   p = rt_bump; rt_bump += sz; return p;
 }
 RT(rt_free) void rt_free(P p, i64 n) {
+  if (RT_WORKER) { rt_kid_free(p, n); return; }
   int c = rt_class((u64)n); rt_live--;
 #ifndef __wasm__
   if (UNLIKELY(c > 16)) { rt_give(p); return; }
@@ -198,6 +237,13 @@ RT(rt_free) void rt_free(P p, i64 n) {
 RT(rt_blocks) i64 rt_blocks(void) { return rt_live; }
 
 // ---------------------------------------------------------------- table columns
+#ifdef RELVA_LIB
+#define RT_ROWS ((size_t)1 << 28) // a library may hold thousands of worlds, and all of them share the addresses that a program can have
+#else
+#define RT_ROWS ((size_t)1 << 31)
+#endif
+#define RT_ASIDE(k) ((size_t)((k) & 63) * (5 * 4096 + 64))
+#define RT_RANGE(w) (RT_ROWS * (size_t)(w) + ((size_t)1 << 21))
 #ifdef __wasm__
 RT(rt_col_grow) P rt_col_grow(P b, i32 w, i32 oldcap, i32 newcap) {
   if ((u64)(u32)newcap * w > 0x70000000ull) rt_trap_(T_MEM, 0, 0, 0);
@@ -211,13 +257,6 @@ static P rt_col_grow(P b, i32 w, i32 oldcap, i32 newcap) { P q = rt_get((size_t)
 // A column gets its whole address range up front and is backed with memory as it fills. It never moves and is never copied.
 // Column number k begins a few pages and a line further into its range than the one before. If all of them began at the same place, the fields of one row would compete for the same places
 // in the fast memory of the processor. Those from AMD then took up to eleven times as long for a loop over six columns.
-#ifdef RELVA_LIB
-#define RT_ROWS ((size_t)1 << 28) // a library may hold thousands of worlds, and all of them share the addresses that a program can have
-#else
-#define RT_ROWS ((size_t)1 << 31)
-#endif
-#define RT_ASIDE(k) ((size_t)((k) & 63) * (5 * 4096 + 64))
-#define RT_RANGE(w) (RT_ROWS * (size_t)(w) + ((size_t)1 << 21))
 static P rt_col_reserve(i32 w, i32 k) {
   P p = rt_pages(RT_RANGE(w)); if (!p) rt_trap_(T_MEM, 0, 0, 0); return p + RT_ASIDE(k);
 }
@@ -242,8 +281,6 @@ RT(rt_next_cap) i32 rt_next_cap(i32 cap) {
 }
 
 // ---------------------------------------------------------------- output and text building
-typedef struct { P p; i64 n, cap; } Buf;
-static Buf rt_out, rt_sb, *rt_cur = &rt_out; static i64 rt_mark; static i32 rt_held;
 #ifdef RELVA_LIB
 static int lib_listens; // whether somebody gets the lines of this world
 #endif
@@ -356,8 +393,8 @@ RT(rt_pad_end) void rt_pad_end(i32 w, i32 left) {
 // ---------------------------------------------------------------- text: immutable bytes with a reference count; null is ""
 static inline P rt_text_make(i64 n) { if (n > 0x7ffffff0) rt_trap_(T_MEM, 0, 0, 0); P p = rt_alloc(8 + n); TRC(p) = 1; *(i32 *)(p + 4) = (i32)n; return p; }
 static inline P rt_text_of(const char *s, i64 n) { if (!n) return 0; P p = rt_text_make(n); memcpy(p + 8, s, (size_t)n); return p; }
-RT(rt_text_keep) P rt_text_keep(P p) { if (p) { if (TRC(p) >= 0) TRC(p)++; else if (TRC(p) == -2) return rt_text_of(p + 8, TLEN(p)); } return p; } // -1: literal, -2: scratch space of a loop
-RT(rt_text_dec) void rt_text_dec(P p) { if (p && TRC(p) >= 0 && --TRC(p) == 0) rt_free(p, 8 + (i64)TLEN(p)); }
+RT(rt_text_keep) P rt_text_keep(P p) { if (p && !RT_LENT(p)) { if (TRC(p) >= 0) TRC(p)++; else if (TRC(p) == -2) return rt_text_of(p + 8, TLEN(p)); } return p; } // -1: literal, -2: scratch space of a loop
+RT(rt_text_dec) void rt_text_dec(P p) { if (p && !RT_LENT(p) && TRC(p) >= 0 && --TRC(p) == 0) rt_free(p, 8 + (i64)TLEN(p)); }
 RT(rt_sb_begin) void rt_sb_begin(void) { rt_cur = &rt_sb; rt_sb.n = 0; }
 RT(rt_sb_end) P rt_sb_end(void) { rt_cur = &rt_out; return rt_text_of(rt_sb.p, rt_sb.n); }
 // Characters follow their length in memory, so a load that ends at the last character and reaches back into the length
@@ -378,7 +415,7 @@ RT(rt_text_hash) i64 rt_text_hash(P p) {
 RT(rt_text_cat) P rt_text_cat(P a, P b) { i64 n = TLEN(a), m = TLEN(b); if (!n && !m) return 0; P p = rt_text_make(n + m); if (n) memcpy(p + 8, a + 8, (size_t)n); if (m) memcpy(p + 8 + n, b + 8, (size_t)m); return p; }
 RT(rt_text_append) P rt_text_append(P a, P b) { // takes over `a`; grows in place when nobody else holds it
   i64 n = TLEN(a), m = TLEN(b); if (!m) return a;
-  if (a && TRC(a) == 1 && rt_room(8 + (u64)n) >= (u64)(8 + n + m) && a != b) { memcpy(a + 8 + n, b + 8, (size_t)m); *(i32 *)(a + 4) = (i32)(n + m); return a; }
+  if (a && !RT_LENT(a) && TRC(a) == 1 && rt_room(8 + (u64)n) >= (u64)(8 + n + m) && a != b) { memcpy(a + 8 + n, b + 8, (size_t)m); *(i32 *)(a + 4) = (i32)(n + m); return a; }
   P p = rt_text_cat(a, b); rt_text_dec(a); return p;
 }
 RT(rt_text_byte) i64 rt_text_byte(P p, i64 i, i32 line) { i32 n = TLEN(p); if (UNLIKELY((u64)i >= (u64)n)) rt_trap_(T_INDEX, line, i, n); return (u8)p[8 + i]; }
@@ -395,7 +432,7 @@ RT(rt_text_replace) P rt_text_replace(P p, P a, P b) {
   for (i64 i; (i = rt_find(p, at, a)) >= 0;) { rt_put(p + 8 + at, i - at); if (b) rt_put(b + 8, TLEN(b)); at = i + TLEN(a); } if (p) rt_put(p + 8 + at, n - at); return rt_sb_end();
 }
 RT(rt_text_repeat) P rt_text_repeat(P p, i64 k, i32 line) { i64 n = TLEN(p); if (k < 0 || (n && k > 0x7ffffff0 / n)) rt_trap_(T_RANGE, line, k, 0); if (!n || !k) return 0; P q = rt_text_make(n * k); for (i64 i = 0; i < k; i++) memcpy(q + 8 + i * n, p + 8, (size_t)n); return q; }
-static i32 rt_okv; RT(rt_ok) i32 rt_ok(void) { return rt_okv; }
+RT(rt_ok) i32 rt_ok(void) { return rt_okv; }
 RT(rt_text_to_int) i64 rt_text_to_int(P p) {
   i32 n = TLEN(p), i = 0, neg = 0; u64 v = 0; rt_okv = 0; while (n && rt_ws(p[7 + n])) n--; while (i < n && rt_ws(p[8 + i])) i++;
   if (i < n && (p[8 + i] == '-' || p[8 + i] == '+')) neg = p[8 + i++] == '-'; if (i >= n) return 0;
@@ -460,7 +497,7 @@ RT(rt_text_cut) P rt_text_cut(P p, i32 mode) { // 0 lines, 1 words, 2 characters
   } return l;
 }
 // the same pieces one at a time, for loops: `for w in t.words()` never builds a list
-static i64 rt_cut_at; RT(rt_cut_pos) i64 rt_cut_pos(void) { return rt_cut_at; }
+RT(rt_cut_pos) i64 rt_cut_pos(void) { return rt_cut_at; }
 RT(rt_scratch_free) void rt_scratch_free(P s) { if (s) rt_free(s - 8, 16 + *(i64 *)(s - 8)); }
 static COLD P rt_scratch(P s, i64 n) { rt_scratch_free(s); i64 c = n < 48 ? 48 : n * 2; P b = rt_alloc(16 + c); *(i64 *)b = c; TRC(b + 8) = -2; return b + 8; }
 RT(rt_cut) P rt_cut(P p, i64 at, i32 mode, P sep, P s) {
@@ -548,7 +585,7 @@ RT(rt_fail) void rt_fail(P msg, i32 line) {
 #elif defined(RELVA_LIB)
   rt_trap_(T_FAIL, line, (i64)(intptr_t)(msg ? msg + 8 : ""), TLEN(msg));
 #else
-  rt_kid_end(); rt_flush(); fflush(stdout); fprintf(stderr, "stopped at %s: %.*s\n", rt_at(line), TLEN(msg), msg ? msg + 8 : ""); fflush(stderr); _exit(101);
+  if (RT_WORKER) rt_kid_stops(); rt_flush(); fflush(stdout); fprintf(stderr, "stopped at %s: %.*s\n", rt_at(line), TLEN(msg), msg ? msg + 8 : ""); fflush(stderr); _exit(101);
 #endif
 }
 

@@ -275,7 +275,8 @@ class Stop extends Error {}
 // Without a real disk, files last as long as the program does.
 function memoryFiles() { const m = new Map(); return { read: p => m.get(p) ?? null, write: (p, b, append) => { const o = append && m.get(p); if (o) { const r = new Uint8Array(o.length + b.length); r.set(o); r.set(b, o.length); b = r; } m.set(p, b); return true; } }; }
 const WHY = { 1: (a, b) => `index ${a} is outside a list of length ${b}`, 2: () => '`!` was used on `none`', 3: () => 'division by zero', 5: () => 'this assert is false', 6: () => 'a row with this key already exists', 7: () => 'the number got too big for its type', 8: () => 'out of memory', 9: a => `a size or count of ${a} is not possible` };
-function instantiate(rtModule, bytes, data, { write, input = '', args = [], files = memoryFiles(), clock = () => performance.now() / 1000 }) {
+// `split`: makes what a program asks before a step of a loop that tries things. It comes from crew.js. Without it, the program does all the rows itself
+function instantiate(rtModule, bytes, data, { write, split, input = '', args = [], files = memoryFiles(), clock = () => performance.now() / 1000 }) {
   let rt, opened = null; const dec = new TextDecoder(), inp = new TextEncoder().encode(input), argb = new TextEncoder().encode(args.map(a => a + '\0').join('')), text = (p, n) => new TextDecoder().decode(mem().slice(p, p + n)), mem = () => new Uint8Array(rt.exports.memory.buffer);
   rt = new WebAssembly.Instance(rtModule, { host: {
     write: (p, n) => write(dec.decode(mem().slice(p, p + n), { stream: true })), clock, input_len: () => inp.length, input_read: p => { mem().set(inp, p); }, args_len: () => argb.length, args_read: p => { mem().set(argb, p); },
@@ -284,7 +285,7 @@ function instantiate(rtModule, bytes, data, { write, input = '', args = [], file
     trap: (code, line, a, b) => { const e = new Stop(code === 4 ? dec.decode(mem().slice(Number(a) + 8, Number(a) + 8 + Number(b))) : WHY[code] ? WHY[code](a, b) : 'stopped'); e.line = line & 0xFFFFFF; e.file = line >> 24; throw e; },
   } });
   const x = rt.exports, db = data.length ? x.rt_alloc(BigInt(data.length)) : 0; if (data.length) mem().set(data, db); const live0 = data.length ? 1 : 0;
-  const prog = new WebAssembly.Instance(new WebAssembly.Module(bytes), { rt: x, env: { db } });
+  const program = new WebAssembly.Module(bytes), prog = new WebAssembly.Instance(program, { rt: x, env: { db, split: split?.({ runtime: rtModule, program, db }, () => ({ rt: x, P: prog.exports })) ?? (() => -1073741824) } });
   const run = f => { try { return f(); } catch (e) { if (e instanceof Stop) throw e; if (e instanceof RangeError || /stack|recursion/i.test(e.message)) throw Object.assign(new Stop('too much recursion: a function kept calling itself'), { line: 0 }); throw e; } finally { x.rt_flush(); } };
   return { main: () => run(() => prog.exports.main()), frame: prog.exports.frame && (t => run(() => prog.exports.frame(t))), fini: prog.exports.fini && (() => { prog.exports.fini(); return Number(x.rt_blocks()) - live0; }), screen: (w, h) => x.rt_screen(w, h), pixels: (p, w, h) => new Uint8ClampedArray(x.memory.buffer, p, w * h * 4), touch: (a, b, d) => x.rt_touch(a, b, d ? 1 : 0), memory: () => x.memory.buffer.byteLength };
 }
@@ -1940,7 +1941,7 @@ class Checker {
   // Can the rows of this table loop be processed in any order, or all at once?
   independent(h, inst) {
     const e = this.effOf([h.b, h.g.where], inst), v = h.g.v, bad = (why, pos, hint) => ({ why, pos: pos ?? h.pos, hint });
-    const l = e.last, apart = e.tries || e.heap; // `apart`: each worker gets a copy of the whole world, so it may try things and build text and lists. What counts is what lasts
+    const l = e.last, apart = e.tries || e.heap; // `apart`: each worker gets a world of its own, so it may try things and build text and lists. What counts is what lasts
     if (e.commits) return bad('it commits'); if (l.news.size) return bad(`it adds rows to \`${[...l.news][0].name}\``, undefined, 'collect what you need, then add the rows after the loop');
     if (e.marks) return bad('`cascade()` marks rows that other workers may be working on', e.marks.pos, 'call it once, after the loop');
     const dc = e.calls.find(c => !e.quiet.has(c) && c.fn.eff.last.dels.size); if (dc) return bad(`it calls \`${dc.fn.name}\`, which deletes rows`, dc.pos, 'put the `delete` directly in the loop');
@@ -2574,7 +2575,7 @@ class Lower {
   }
 
   // ---- loops
-  // A `par for` that tries things, or builds text and lists. As a native program, each worker is a copy of the whole process: see runtime/split.h. Two things come back out of it, and
+  // A `par for` that tries things, or builds text and lists. Each worker gets a world of its own: see split.js. Two things come back out of it, and
   // `split` names them: some cells of each worker's own rows, and what each row adds to a sum. The sums are added up row by row, so the answer is the same everywhere
   apart(s, g, n, eff, run, body) {
     const own = [...eff.last.writes.keys()].flatMap(f => this.tmap.get(f.owner).f.get(f)), sums = s.red.map(v => [v, this.vmap.get(v), this.loc(this.vmap.get(v).l[0].t)]), r = this.loc('r');
@@ -3282,9 +3283,78 @@ function lower(ck, src, opt) { return new Lower(ck, src, opt).run(); }
 
 return { Lower, lower };
 })();
+// ===== src/split.js
+const split$ = (() => {
+// Relva: a `par for` that tries things and takes them back, with its workers. Every trial changes the tables, so each worker needs a world of its own.
+// In C, a worker is a thread that copies the columns its trials can change: runtime/split.h. In WebAssembly it is a second instance of the program with a copy of the whole memory: crew.js.
+// Both emitters ask here what they have to know about such a loop. lower.js marks it with `split`: `own` are the columns, and `sums` the variables, in which a row hands something back.
+
+// the variables that are set around the loop `s` of function `f` and used in it
+function taken(f, s) {
+  const inside = new Set(), outside = new Set(f.params), each = v => { if (Array.isArray(v)) v.forEach(each); else if (v && typeof v === 'object' && (v.k || v.s)) { if (v.k === 'l') inside.add(v.id); if (v.s === 'lane') inside.add(v.of); for (const k in v) if (k !== 'c' || v.k === 'sel' || v.s === 'if' || v.s === 'brif') each(v[k]); } };
+  const around = ss => { for (const z of ss) { if (z === s) continue; if (z.s === 'set' || z.s === 'for' || z.s === 'lane') outside.add(z.id); if (z.s === 'call') z.rets.forEach(i => outside.add(i)); for (const b of [z.body, z.a, z.b]) if (Array.isArray(b)) around(b); } };
+  around(f.body); each(s.body.slice(0, -1)); return [...inside].filter(i => i !== s.id && outside.has(i));
+}
+const loopsIn = (ss, f, found) => { ss.forEach((s, i) => { if (s.split) found.push({ s, f, ss, i }); for (const b of [s.body, s.a, s.b]) if (Array.isArray(b)) loopsIn(b, f, found); }); return found; };
+
+// For C, for every loop that tries things: the functions that its workers can get to, the columns and key indexes that can change in there
+function workers(prog) {
+  const fm = new Map(prog.funcs.map(f => [f.name, f])), loops = [], funcs = new Set(), stores = new Set(), globals = new Set(), keys = new Map(prog.tables.filter(T => T.h).map(T => [T.h.id, T])), ex = (v, f) => { if (Array.isArray(v)) v.forEach(z => ex(z, f)); else if (v && typeof v === 'object' && (v.k || v.s)) { f(v); for (const k in v) if (!((v.k === 'col' || v.k === 'cptr' || v.s === 'cst' || v.s === 'cfill' || v.s === 'ccopy' || v.s === 'cgrow') && k === 'c')) ex(v[k], f); } };
+  const look = new Map(), at = ss => { // what these steps call, read and change themselves
+    if (look.has(ss)) return look.get(ss); const r = { calls: new Set(), reads: new Set(), changes: new Set(), globals: new Set() }, from = new Map(), all = [], add = (m, k, v) => { if (!m.has(k)) m.set(k, new Set()); const s = m.get(k), n = s.size; s.add(v); return s.size > n; };
+    ex(ss, z => { if (z.s) all.push(z); if (z.k === 'col' || z.k === 'cptr') r.reads.add(z.c.store); if (z.k === 'g') r.globals.add(z.id); if (z.s === 'gset') { r.globals.add(z.id); if (keys.has(z.id)) r.changes.add(keys.get(z.id)); } if (z.s === 'call' && fm.has(z.f)) r.calls.add(z.f); if (z.s === 'cst' || z.s === 'cfill' || z.s === 'ccopy' || z.s === 'cgrow') { const S = z.c.store || z.c; r.reads.add(S); if (z.s !== 'ccopy' || z.back) r.changes.add(S); } });
+    // the address of a column, or of a key index, may lie in a variable first
+    const sources = e => { const s = new Set(); ex(e, z => { if (z.k === 'cptr') s.add(z.c.store); if (z.k === 'g' && keys.has(z.id)) s.add(keys.get(z.id)); if (z.k === 'l') from.get(z.id)?.forEach(y => s.add(y)); }); return s; }, places = e => e.k === 'ld' || e.k === 'len' || e.k === 'tlen' || e.t !== 'p' ? new Set() : sources(e);
+    for (let more = true; more;) { more = false; for (const z of all) if (z.s === 'set') for (const y of places(z.e)) more = add(from, z.id, y) || more; }
+    for (const z of all) for (const e of z.s === 'st' || z.s === 'fill' ? [z.p] : z.s === 'copy' ? [z.d] : z.s === 'call' ? z.args : z.s === 'ret' ? z.es : z.s === 'gset' ? [z.e] : []) places(e).forEach(y => r.changes.add(y));
+    look.set(ss, r); return r;
+  };
+  prog.funcs.forEach(f => loopsIn(f.body, f, loops));
+  loops.forEach((l, i) => {
+    l.id = i; l.takes = taken(l.f, l.s); l.changed = new Set(l.s.split.own.map(c => c.store)); l.keys = []; const seen = new Set(), todo = [l.s.body.slice(0, -1)]; l.changed.forEach(S => stores.add(S));
+    while (todo.length) { const x = at(todo.pop()); x.reads.forEach(S => stores.add(S)); x.globals.forEach(g => globals.add(g)); x.changes.forEach(y => { if (keys.has(y.h?.id)) { if (!l.keys.includes(y)) l.keys.push(y); } else l.changed.add(y); }); for (const n of x.calls) if (!seen.has(n)) { seen.add(n); funcs.add(fm.get(n)); todo.push(fm.get(n).body); } }
+  });
+  return { loops, funcs: prog.funcs.filter(f => funcs.has(f)), stores: prog.stores.filter(S => stores.has(S)), globals: prog.globals.filter(g => globals.has(g.id)) };
+}
+
+// For WebAssembly. The loop becomes one that asks its host before each step: `split(k, at, n, take)`. The answer is the row up to which workers have done everything from row `at` on, and `take`
+// then begins with the address of what these rows hand back. Or the program does the next rows itself, so that the host can see how long they take: as many
+// as the answer says with a minus in front, or after 0 twice as many as in the step before. A loop over a single row doesn't ask.
+// A worker calls `kid<k>(take, lo, hi, out)`. Rows lo to hi leave there first what they add to each sum, and then one column after the other
+const SZ = { u8: 1, i32: 4, f32: 4, r: 4, p: 4, i64: 8, f64: 8 };
+function askTheHost(prog) {
+  const found = prog.funcs.flatMap(f => loopsIn(f.body, f, [])), made = [], L = (t, id) => ({ k: 'l', t, id }), C = (t, v) => ({ k: 'c', t, v }), B = (t, op, a, b) => ({ k: 'b', t, op, a, b }), EA = (p, i, st) => ({ k: 'ea', t: 'p', p, i, st }), LD = (t, p, off, w = t) => ({ k: 'ld', t, w, p, off });
+  const set = (v, e) => ({ s: 'set', id: v.id, e }), call = (f, args, rets = []) => ({ s: 'call', f, args, rets: rets.map(r => r.id) });
+  // inner loops first: the steps of an outer one then hold what became of them
+  [...found].reverse().forEach(({ s, f, ss, i }, j) => {
+    const k = found.length - 1 - j, { own, sums } = s.split, takes = taken(f, s), row = sums.length * 8 + own.reduce((a, c) => a + SZ[c.w], 0), size = C('i64', BigInt(16 + takes.length * 8)), work = s.body.slice(0, -1), add = s.body.slice(-1);
+    const rows = (lo, hi, body) => ({ s: 'for', id: s.id, t: 'r', lo, hi, body }), r = L('r', s.id), dist = lo => B('i32', 'sub', r, lo);
+    const cells = (local, lo, hi, out, go) => { const q = local('p'); let off = sums.length * 8; return own.flatMap(c => { const at = set(q, EA(out, B('i32', 'sub', hi, lo), off)); off += SZ[c.w]; return [at, rows(lo, hi, [go(c, EA(q, dist(lo), SZ[c.w]))])]; }); };
+    const part = (l, x, lo, hi, out) => EA(EA(out, B('i32', 'sub', hi, lo), x * 8), dist(lo), 8);
+    { // the worker
+      const locals = f.locals.slice(), local = t => L(t, locals.push(t) - 1), [take, lo, hi, out] = ['p', 'r', 'r', 'p'].map(local);
+      const body = [...takes.map((id, x) => set(L(f.locals[id], id), LD(f.locals[id], take, 16 + x * 8))), rows(lo, hi, [...work, ...sums.map((l, x) => ({ s: 'st', w: l.t, p: part(l, x, lo, hi, out), off: 0, e: l }))]), ...cells(local, lo, hi, out, (c, p) => ({ s: 'st', w: c.w, p, off: 0, e: { k: 'col', t: c.mt, c, i: r } }))];
+      made.push({ name: `kid$${k}`, kid: k, user: true, rets: [], params: [take, lo, hi, out].map(v => v.id), locals, body });
+    }
+    const local = t => L(t, f.locals.push(t) - 1), [take, at, to, n, out, step] = ['p', 'r', 'r', 'r', 'p', 'i32'].map(local), go = `split${k}go`, over = `split${k}over`;
+    ss[i] = { s: 'blk', lb: over, body: [
+      call('rt_alloc', [size], [take]), ...takes.map((id, x) => ({ s: 'st', w: f.locals[id], p: take, off: 16 + x * 8, e: L(f.locals[id], id) })), set(at, C('r', 0)), set(step, C('i32', 1)), set(n, s.hi),
+      { s: 'loop', lb: go, body: [
+        { s: 'if', c: B('i32', 'gt', n, C('r', 1)), a: [call('host$split', [C('i32', k), at, n, take], [to])], b: [set(to, C('r', -(2 ** 30)))] }, { s: 'brif', c: B('i32', 'ge', at, n), lb: over },
+        { s: 'if', c: B('i32', 'gt', to, C('r', 0)), a: [set(out, LD('p', take, 0)), ...(sums.length ? [rows(at, to, [...sums.map((l, x) => set(l, LD(l.t, part(l, x, at, to, out), 0))), ...add])] : []), ...cells(local, at, to, out, (c, p) => ({ s: 'cst', c, i: r, e: LD(c.mt, p, 0, c.w) }))],
+          b: [set(step, { k: 'sel', t: 'i32', c: to, a: B('i32', 'sub', C('i32', 0), to), b: step }), set(to, { k: 'sel', t: 'r', c: B('i32', 'lt', step, B('i32', 'sub', n, at)), a: B('i32', 'add', at, step), b: n }), set(step, { k: 'sel', t: 'i32', c: B('i32', 'lt', step, C('i32', 2 ** 29)), a: B('i32', 'add', step, step), b: step }), rows(at, to, s.body)] },
+        set(at, to), { s: 'br', lb: go }] }] };
+    ss.splice(i + 1, 0, call('rt_free', [take, size]));
+  });
+  prog.funcs.push(...made.reverse()); return found.map(({ s }) => s.split.sums.length * 8 + s.split.own.reduce((a, c) => a + SZ[c.w], 0));
+}
+
+return { askTheHost, workers };
+})();
 // ===== src/emit_c.js
 const emit_c$ = (() => {
 // Relva: LIR -> C.  The generated file includes runtime/rt.c, so the C compiler sees and inlines everything.
+const { workers } = split$;
 const CT = { i32: 'i32', i64: 'i64', f64: 'f64', f32: 'f32', r: 'u32', p: 'P' }, WT = { ...CT, u8: 'u8' }, SZ = { u8: 1, i32: 4, f32: 4, r: 4, i64: 8, f64: 8, p: 8 };
 const BIN = { add: '+', sub: '-', mul: '*', div: '/', and: '&', or: '|', xor: '^', eq: '==', ne: '!=', lt: '<', le: '<=', gt: '>', ge: '>=' };
 
@@ -3299,14 +3369,14 @@ const gccOptions = (paranoid, lib) => [...(paranoid ? ['-O1', '-g', '-DRELVA_ASA
 const stT = S => S.cols.length > 1 ? 'T$' + S.name : WT[S.cols[0].w];
 // `lib` is what emit_lib.js wrote: then there is no `main`, only doors for a program in C.
 function emitC(prog, { runtime = 'rt.c', files = ['main.rv'], lib = null } = {}) {
-  const out = [], sigs = new Map(), w = s => out.push(s), again = lib ? circular(prog.funcs) : null, cn = lib ? n => n.replace(/\./g, '$') : n => n;
-  if (lib) w(`#define _GNU_SOURCE\n#define RELVA_LIB\n${lib.header}`); w(`#include "${runtime}"`); if (prog.splits && !lib) w(`#include "${runtime.replace(/rt\.c$/, 'split.h')}"`);
+  const out = [], sigs = new Map(), w = s => out.push(s), crew = prog.splits ? workers(prog) : null, again = lib || crew ? circular(prog.funcs) : null, cn = lib ? n => n.replace(/\./g, '$') : n => n;
+  if (lib) w(`#define _GNU_SOURCE\n#define RELVA_LIB\n${lib.header}`); if (crew) w('#define RELVA_TRIALS'); w(`#include "${runtime}"`); if (crew) w(`#include "${runtime.replace(/rt\.c$/, 'split.h')}"`);
   w(`#ifdef RELVA_ASAN
 #define HOIST(T, n)
-#define COL(n) n
+#define COL(n) n${crew ? '\n#define KHOIST(T, n)\n#define KCOL(n) w->n' : ''}
 #else
 #define HOIST(T, n) T *const l_##n = n;
-#define COL(n) l_##n
+#define COL(n) l_##n${crew ? '\n#define KHOIST(T, n) T *const l_##n = w->n;\n#define KCOL(n) l_##n' : ''}
 #endif
 static inline i64 relva_add(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__builtin_add_overflow(a, b, &r))) rt_trap(T_OVERFLOW, line, 0, 0); return r; }
 static inline i64 relva_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__builtin_sub_overflow(a, b, &r))) rt_trap(T_OVERFLOW, line, 0, 0); return r; }`);
@@ -3314,16 +3384,19 @@ static inline i64 relva_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__buil
   for (const g of prog.globals) w(`static ${CT[g.t]} ${g.id};`);
   prog.texts.forEach((t, i) => { const b = new TextEncoder().encode(t); w(`static const struct { i32 rc, n; char b[${b.length + 1}]; } tx${i} = { -1, ${b.length}, "${[...b].map(x => x === 34 || x === 92 || x === 63 ? '\\' + String.fromCharCode(x) : x >= 32 && x < 127 ? String.fromCharCode(x) : '\\' + x.toString(8).padStart(3, '0')).join('')}" };`); });
   const ret = f => { if (!f.rets.length) return 'void'; if (f.rets.length === 1) return CT[f.rets[0]]; const k = 'R_' + f.rets.map(t => ({ i32: 'w', i64: 'i', f64: 'd', f32: 'f', r: 'r', p: 'p' })[t]).join(''); if (!sigs.has(k)) { sigs.set(k, 1); w(`typedef struct { ${f.rets.map((t, i) => `${CT[t]} v${i};`).join(' ')} } ${k};`); } return k; };
+  // a function with `kid` is the same one again, for a worker of a loop that tries things: it works on the world `w` of that worker
+  if (crew) w(`typedef struct { ${crew.stores.map(S => `${stT(S)} *${S.name};`).join(' ')} ${crew.globals.map(g => `${CT[g.t]} ${g.id};`).join(' ')} P low; const i32 *stop; } Kid; // what changes in a trial, and what it reads`);
+  const kid = f => `static ${ret(f)} ${cn(f.name)}$kid(${['Kid *restrict const w', ...f.params.map(p => `${CT[f.locals[p]]} l${p}`)].join(', ')})`;
   const heads = prog.funcs.map(f => { const cold = /\$(grow|rehash|tidy|tidy\$u)$/.test(f.name) || f.name === 'relva_commit' || f.name === 'relva_fini'; return `static ${cold || lib && f.name.startsWith('js$') ? '__attribute__((noinline)) ' : ''}${ret(f)} ${cn(f.name)}(${f.params.map(p => `${CT[f.locals[p]]} l${p}`).join(', ') || 'void'})`; });
-  heads.forEach(h => w(h + ';'));
+  heads.forEach(h => w(h + ';')); if (crew) { crew.funcs.forEach(f => w(kid(f) + ';')); crew.loops.forEach(l => w(`static void kid$${l.id}(Split *s);`)); }
   const fm = new Map(prog.funcs.map(f => [f.name, f]));
 
-  prog.funcs.forEach((f, fi) => {
-    const cols = new Set(), alias = new Map(), body = []; let ind = '  ';
+  const write = (f, head, kid, loop) => {
+    const cols = new Set(), alias = new Map(), body = []; let ind = '  '; const alone = lib || kid; // no threads in here
     const any = f.name.startsWith('undo$') ? '_' : ''; // what an `attempt` saves goes over in pieces of 8 bytes, whatever is in them
     const p = s => body.push(ind + s), cast = (t, e) => `((${t})${e})`;
     const ix = e => e.k === 'l' && alias.has(e.id) ? alias.get(e.id) : e.k === 'c' ? String(e.v) : e.t === 'i64' ? x(e) : `(i64)${x(e)}`;
-    const col = c => { cols.add(c.store); return `COL(${c.store.name})`; }, at = (c, i) => `${col(c)}[${i}]${c.store.cols.length > 1 ? '.c' + c.id : ''}`;
+    const col = c => { cols.add(c.store); return `${kid ? 'KCOL' : 'COL'}(${c.store.name})`; }, at = (c, i) => `${col(c)}[${i}]${c.store.cols.length > 1 ? '.c' + c.id : ''}`;
     const num = (t, v) => {
       if (t === 'i64') return v === -(2n ** 63n) ? 'INT64_MIN' : `${v}LL`; if (t === 'i32') return v === -2147483648 ? 'INT32_MIN' : String(v); if (t === 'r') return `${v >>> 0}u`; if (t === 'p') return '((P)0)';
       let s = Object.is(v, -0) ? '-0.0' : v === Infinity ? 'INFINITY' : v === -Infinity ? '-INFINITY' : v !== v ? 'NAN' : String(v); if (/^-?\d+$/.test(s)) s += '.0'; return t === 'f32' ? `((f32)${s})` : v < 0 || Object.is(v, -0) ? `(${s})` : s;
@@ -3332,7 +3405,7 @@ static inline i64 relva_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__buil
       switch (e.k) {
         case 'c': return num(e.t, e.v);
         case 'l': return alias.has(e.id) ? `(u32)(${alias.get(e.id)})` : `l${e.id}`;
-        case 'g': return e.id;
+        case 'g': return kid ? 'w->' + e.id : e.id;
         case 'sd': return `((P)&tx${e.id})`;
         case 'len': return `LLEN(${x(e.p)})`;
         case 'tlen': return `TLEN(${x(e.p)})`;
@@ -3365,24 +3438,24 @@ static inline i64 relva_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__buil
     const stmt = s => {
       switch (s.s) {
         case 'set': return p(`l${s.id} = ${x(s.e)};`);
-        case 'gset': return p(`${s.id} = ${x(s.e)};`);
+        case 'gset': return p(`${kid ? 'w->' : ''}${s.id} = ${x(s.e)};`);
         case 'st': return p(`*(${WT[s.w]}${any} *)(${x(s.p)}${s.off ? ' + ' + s.off : ''}) = ${x(s.e)};`);
         case 'cst': return p(`${at(s.c, ix(s.i))} = ${x(s.e)};`);
-        case 'call': { const c = `${cn(s.f)}(${s.args.map(x).join(', ')})`, g = fm.get(s.f); if (!s.rets.length) return p(c + ';'); if (s.rets.length === 1) return p(`l${s.rets[0]} = ${c};`); return p(`{ ${ret(g)} t = ${c}; ${s.rets.map((r, i) => `l${r} = t.v${i};`).join(' ')} }`); }
+        case 'call': { const g = fm.get(s.f), c = kid && g ? `${cn(s.f)}$kid(${['w', ...s.args.map(x)].join(', ')})` : `${cn(s.f)}(${s.args.map(x).join(', ')})`; if (!s.rets.length) return p(c + ';'); if (s.rets.length === 1) return p(`l${s.rets[0]} = ${c};`); return p(`{ ${ret(g)} t = ${c}; ${s.rets.map((r, i) => `l${r} = t.v${i};`).join(' ')} }`); }
         case 'if': { p(`if (${x(s.c)}) {`); const i = ind; ind += '  '; stmts(s.a); ind = i; if (s.b.length) { p('} else {'); ind += '  '; stmts(s.b); ind = i; } return p('}'); }
-        case 'blk': if (s.turn) { if (!lib) p('#pragma omp ordered'); p('{'); } stmts(s.body); if (s.turn) p('}'); if (used.has(s.lb)) p(`B${s.lb}:;`); return;
-        case 'loop': { if (!used.has(s.lb)) return stmts(s.body); isTop.add(s.lb); p(`B${s.lb}:;`); return stmts(s.body); }
+        case 'blk': if (s.turn) { if (!alone) p('#pragma omp ordered'); p('{'); } stmts(s.body); if (s.turn) p('}'); if (used.has(s.lb)) p(`B${s.lb}:;`); return;
+        case 'loop': { if (!used.has(s.lb)) return stmts(s.body); isTop.add(s.lb); p(`B${s.lb}:;`); if (kid && f.user) poll(); return stmts(s.body); }
         case 'br': return p(`goto B${s.lb};`);
         case 'brif': return p(`if (${x(s.c)}) goto B${s.lb};`);
         case 'for': {
           const v = `ix${s.id}`, step = s.step || 1;
-          if (s.split && !lib) return apart(s, v);
-          if (s.par && !lib) { const red = new Set([...s.red.map(r => r.id), ...(s.turns || [])]), pr = [...setsIn(s.body, new Set([s.id]))].filter(i => !red.has(i)); p(`#pragma omp parallel for ${s.turns ? 'schedule(static, 1) ordered' : 'schedule(static)'} if (${x(s.hi)} > ${s.turns ? 2 : 8192})${pr.length ? ` private(${pr.map(i => 'l' + i).join(',')})` : ''}${s.red.map(r => ` reduction(+:l${r.id})`).join('')}`); }
+          if (s.split && !kid) return apart(s, v);
+          if (s.par && !alone) { const red = new Set([...s.red.map(r => r.id), ...(s.turns || [])]), pr = [...setsIn(s.body, new Set([s.id]))].filter(i => !red.has(i)); p(`#pragma omp parallel for ${s.turns ? 'schedule(static, 1) ordered' : 'schedule(static)'} if (${x(s.hi)} > ${s.turns ? 2 : 8192})${pr.length ? ` private(${pr.map(i => 'l' + i).join(',')})` : ''}${s.red.map(r => ` reduction(+:l${r.id})`).join('')}`); }
           else if (s.indep) p('#pragma GCC ivdep');
-          if (s.last) { p(`if (${x(s.lo)} <= ${x(s.hi)}) { i64 ${v} = ${x(s.lo)}; do {`); const i = ind; ind += '  '; p(`l${s.id} = ${v};`); stmts(s.body); ind = i; return p(`} while (${v}++ < ${x(s.hi)}); }`); } // the largest number has no number after it, so this asks first and counts then
+          if (s.last) { p(`if (${x(s.lo)} <= ${x(s.hi)}) { i64 ${v} = ${x(s.lo)}; do {`); const i = ind; ind += '  '; p(`l${s.id} = ${v};`); if (kid && f.user && long(s.body)) poll(); stmts(s.body); ind = i; return p(`} while (${v}++ < ${x(s.hi)}); }`); } // the largest number has no number after it, so this asks first and counts then
           p(`for (i64 ${v} = ${x(s.lo)}; ${v} < ${s.hi.t === 'i64' ? x(s.hi) : '(i64)' + x(s.hi)}; ${step === 1 ? v + '++' : `${v} += ${step}`}) {`); const i = ind; ind += '  ';
           if (s.t === 'r') alias.set(s.id, v); else p(`l${s.id} = (${CT[s.t]})${v};`); const uses = s.t === 'i32'; if (uses) alias.set(s.id, v);
-          if (uses) { const o = alias.get(s.id); alias.set(s.id, o); } stmts(s.body); ind = i; alias.delete(s.id); return p('}');
+          if (kid && f.user && long(s.body)) poll(); stmts(s.body); ind = i; alias.delete(s.id); return p('}');
         }
         case 'lane': alias.set(s.id, `(ix${s.of} + ${s.k})`); return;
         case 'ret': return p(!s.es.length ? 'return;' : s.es.length === 1 ? `return ${x(s.es[0])};` : `return (${ret(f)}){ ${s.es.map(x).join(', ')} };`);
@@ -3391,27 +3464,38 @@ static inline i64 relva_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__buil
         case 'fill': return p(`memset(${x(s.p)}, ${s.v}, (size_t)${x(s.n)});`);
         case 'cfill': return p(`if (${x(s.n)}) memset(${col(s.c)}, ${s.v}, (size_t)${x(s.n)} * ${SZ[s.c.w]});`);
         case 'ccopy': { const n = `(size_t)${x(s.n)} * sizeof(${WT[s.c.w]})`; return p(`if (${x(s.n)}) memcpy(${s.back ? `${col(s.c)}, ${x(s.p)}` : `${x(s.p)}, ${col(s.c)}`}, ${n});`); }
-        case 'cgrow': return p(`${s.c.name} = (${stT(s.c)} *)rt_col_grow((P)${s.c.name}, sizeof(${stT(s.c)}), ${x(s.cap)}, ${x(s.n)});`);
+        case 'cgrow': if (kid) return p(`w->${s.c.name} = (${stT(s.c)} *)rt_kid_grow((P)w->${s.c.name}, sizeof(${stT(s.c)}), ${x(s.cap)}, ${x(s.n)});`); return p(`${s.c.name} = (${stT(s.c)} *)rt_col_grow((P)${s.c.name}, sizeof(${stT(s.c)}), ${x(s.cap)}, ${x(s.n)});`);
         case 'unreachable': return p('__builtin_trap();');
       }
       throw new Error('C: ' + s.s);
     };
-    // a loop whose workers are copies of the process: runtime/split.h says how
+    // One worker may be in a row that a plain `for` never reaches, and that never ends. So when another one stops with an error, everybody stops: a worker asks now and then
+    const poll = () => p('if (UNLIKELY(__atomic_load_n(w->stop, __ATOMIC_RELAXED))) rt_kid_stops();'), long = ss => ss.some(s => s.s === 'for' || s.s === 'loop' || s.s === 'call' && fm.has(s.f) || [s.body, s.a, s.b].some(b => Array.isArray(b) && long(b)));
+    // a loop that tries things, see runtime/split.h. What a row hands back lies in a block, for some rows at a time: first what they add to each sum, then one column after the other
+    const sum = (l, k, v) => `*(${CT[l.t]}_ *)(out + (${k ? `${k} * (i64)(hi - lo) + ` : ''}${v} - lo) * 8)`, cells = (own, sums, way) => { p(`P at = out + ${sums.length * 8} * (i64)(hi - lo);`); for (const c of own) p(`rt_split_cells(at, (P)${c.store.cols.length > 1 ? `&${col(c)}->c${c.id}` : col(c)}, sizeof(${stT(c.store)}), ${SZ[c.w]}, lo, hi, ${way}); at += ${SZ[c.w]} * (i64)(hi - lo);`); };
     const apart = (s, v) => {
-      const sp = `sp${s.id}`, { own, sums } = s.split, part = (l, k) => `*(${CT[l.t]} *)rt_split_part(&${sp}, ${k}, ${v})`, i = ind, inner = ss => { ind += '  '; stmts(ss); ind = ind.slice(2); };
-      p(`{ Split ${sp}; rt_split_begin(&${sp}, ${x(s.hi)}, ${sums.length * 8 + own.reduce((a, c) => a + SZ[c.w], 0)}); while (rt_split_next(&${sp})) {`); ind += '  ';
-      p(`for (i64 ${v} = ${sp}.lo; ${v} < ${sp}.hi; ${v}++) {`); alias.set(s.id, v); ind += '  ';
-      p(`if (${sp}.got) {${sums.map((l, k) => ` l${l.id} = ${part(l, k)};`).join('')} } else {`); inner(s.body.slice(0, -1)); p('}');
-      if (sums.length) { p(`if (${sp}.kid) {${sums.map((l, k) => ` ${part(l, k)} = l${l.id};`).join('')} } else {`); inner(s.body.slice(-1)); p('}'); }
-      alias.delete(s.id); ind = ind.slice(2); p('}');
-      for (const c of own) p(`rt_split_cells(&${sp}, ${sums.length}, (P)${c.store.cols.length > 1 ? `&${c.store.name}->c${c.id}` : c.store.name}, sizeof(${stT(c.store)}), ${SZ[c.w]});`);
-      p(`rt_split_end(&${sp});`); ind = i; p('} }');
+      const sp = `sp${s.id}`, { own, sums } = s.split, l = crew.loops.find(l => l.s === s), i = ind, more = () => { ind += '  '; }, less = () => { ind = ind.slice(2); };
+      p(`{ Split ${sp}; const With$${l.id} with = { ${l.takes.map(k => 'l' + k).join(', ') || 0} };`); more();
+      p(`rt_split_begin(&${sp}, ${x(s.hi)}, ${sums.length * 8 + own.reduce((a, c) => a + SZ[c.w], 0)}, ${[...[...l.changed].map(S => `(i64)sizeof(${stT(S)}) * ${S.table.n.id}`), ...l.keys.map(T => `(i64)${T.hc.id} * 8`)].join(' + ') || 0}, ${[...l.changed].map(S => `(i64)sizeof(${stT(S)})`).join(' + ') || 0}, ${l.changed.size}, ${[...new Set([...l.changed].map(S => S.table))].map(T => `(i64)${T.cap.id}`).join(' + ') || 0}, kid$${l.id}, &with);`);
+      p(`while (rt_split_next(&${sp})) {`); more(); p(`const i32 lo = ${sp}.lo, hi = ${sp}.hi; const P out = ${sp}.out;`);
+      p(`if (${sp}.got) {`); more(); if (sums.length) { p(`for (i64 ${v} = lo; ${v} < hi; ${v}++) {`); more(); sums.forEach((l, k) => p(`l${l.id} = ${sum(l, k, v)};`)); stmts(s.body.slice(-1)); less(); p('}'); } if (own.length) cells(own, sums, false); less();
+      p(`} else for (i64 ${v} = lo; ${v} < hi; ${v}++) {`); more(); alias.set(s.id, v); stmts(s.body); alias.delete(s.id); less(); p('}'); ind = i; p('} }');
+    };
+    const work = ({ s, takes, changed, keys }) => { // what a worker does: it copies what a trial can change, and then takes piece after piece
+      const v = `ix${s.id}`, { own, sums } = s.split, news = new Set(keys.map(T => T.h.id)); f.params = [];
+      p('i32 at = -1, lo, hi; P out;'); p(`while (rt_kid_next(s, &at, &lo, &hi, &out)) {`); ind += '  '; p(`for (i64 ${v} = lo; ${v} < hi; ${v}++) {`); ind += '  '; alias.set(s.id, v); stmts(s.body.slice(0, -1)); alias.delete(s.id); sums.forEach((l, k) => p(`${sum(l, k, v)} = l${l.id};`)); ind = ind.slice(2); p('}'); if (own.length) cells(own, sums, true); ind = ind.slice(2); p('}');
+      return [`const With$${loop.id} *const with = s->with; Kid *const w = (Kid *)rt_kid_alloc(sizeof(Kid)); w->low = (P)__builtin_frame_address(0) - KID_STACK + KID_SPARE; w->stop = &s->stop;`, ...takes.map(k => `l${k} = with->l${k};`),
+        ...crew.stores.map(S => `w->${S.name} = ${changed.has(S) ? `(${stT(S)} *)rt_kid_col((P)${S.name}, sizeof(${stT(S)}), ${S.table.n.id}, ${S.table.cap.id}, ${prog.stores.indexOf(S)})` : S.name};`),
+        ...crew.globals.map(({ id }) => `w->${id} = ${news.has(id) ? `rt_kid_copy(${id}, (i64)${id.replace(/^h\$/, 'hc$')} * 8)` : id.startsWith('ul$') ? 0 : id.startsWith('us$') ? `rt_kid_list(${id}, 8)` : id};`)];
     };
     // i32 list loops use the wide index for addressing but the plain local for values
-    const lx = x; void lx; stmts(f.body);
-    w(heads[fi] + ' {'); const ps = new Set(f.params), by = {}; f.locals.forEach((t, i) => { if (!ps.has(i)) (by[CT[t]] ??= []).push('l' + i); });
-    for (const t in by) w(`  ${t === 'P' ? 'P ' + by[t].join(', ') : t + ' ' + by[t].join(', ')};`); for (const c of cols) w(`  HOIST(${stT(c)}, ${c.name})`); if (again?.has(f.name)) w('  if (UNLIKELY((P)__builtin_frame_address(0) < rt_low)) rt_trap(T_STACK, 0, 0, 0);'); body.forEach(w); w('}');
-  });
+    let first = []; if (loop) first = work(loop); else stmts(f.body);
+    w(head + ' {'); const ps = new Set(f.params), by = {}; f.locals.forEach((t, i) => { if (!ps.has(i)) (by[CT[t]] ??= []).push('l' + i); });
+    for (const t in by) w(`  ${t === 'P' ? 'P ' + by[t].join(', ') : t + ' ' + by[t].join(', ')};`); first.forEach(l => w('  ' + l)); for (const c of cols) w(`  ${kid ? 'KHOIST' : 'HOIST'}(${stT(c)}, ${c.name})`); if (!loop && alone && again?.has(f.name)) w(`  if (UNLIKELY((P)__builtin_frame_address(0) < ${kid ? 'w->low' : 'rt_low'})) rt_trap(T_STACK, 0, 0, 0);`); body.forEach(w); w('}');
+  };
+  if (crew) for (const l of crew.loops) w(`typedef struct { ${l.takes.map(k => `${CT[l.f.locals[k]]} l${k};`).join(' ') || 'char none;'} } With$${l.id}; // the variables around the loop in ${l.f.name}`);
+  prog.funcs.forEach((f, i) => write(f, heads[i]));
+  if (crew) { crew.funcs.forEach(f => write(f, kid(f), true)); crew.loops.forEach(l => write({ ...l.f }, `static void kid$${l.id}(Split *s)`, true, l)); }
   w(`static const char *const relva_files[] = { ${files.map(f => '"' + [...new TextEncoder().encode(f)].map(b => '\\' + b.toString(8).padStart(3, '0')).join('') + '"').join(', ')} };`);
   if (lib) {
     // everything of the program's own that belongs to one world, and how it is put aside for another one
@@ -3438,6 +3522,7 @@ return { emitC, gccOptions };
 // ===== src/emit_wasm.js
 const emit_wasm$ = (() => {
 // Relva: LIR -> WebAssembly bytes.  Memory and runtime functions come from the shared runtime module.
+const { askTheHost } = split$;
 const VT = { i32: 0x7f, r: 0x7f, p: 0x7f, i64: 0x7e, f32: 0x7d, f64: 0x7c }, SZ = { u8: 1, i32: 4, f32: 4, r: 4, p: 4, i64: 8, f64: 8 };
 // signatures of runtime functions: parameters..., result
 const S = (s, r) => [s ? s.split(' ') : [], r];
@@ -3463,7 +3548,7 @@ const set = (v, e) => ({ s: 'set', id: v.id, e }), when = (c, ...a) => ({ s: 'if
 const each = (v, f) => { if (Array.isArray(v)) v.forEach(z => each(z, f)); else if (v && (v.k || v.s)) { f(v); for (const k in v) each(v[k], f); } }; // all steps and values in v
 const madeBy = s => s.s === 'set' || s.s === 'lane' || s.s === 'for' ? [s.id] : s.s === 'call' ? s.rets : [];
 function enterAgain(prog) {
-  const callers = new Map(prog.funcs.map(f => [f.name, new Set()])), often = new Set([prog.frame, ...(prog.js?.exports || [])]); // JavaScript calls its functions again and again
+  const callers = new Map(prog.funcs.map(f => [f.name, new Set()])), often = new Set([prog.frame, ...(prog.js?.exports || []), ...prog.funcs.filter(f => f.kid !== undefined).map(f => f.name)]); // JavaScript calls its functions again and again
   const sites = (ss, f, loop) => { for (const s of ss) { if (s.s === 'call' && callers.has(s.f)) { callers.get(s.f).add(f); if (loop) often.add(s.f); } if (s.s === 'if') { sites(s.a, f, loop); sites(s.b, f, loop); } else if (s.body) sites(s.body, f, loop || s.s !== 'blk'); } };
   for (const f of prog.funcs) sites(f.body, f.name, false);
   const climb = (n, seen) => { for (const c of callers.get(n)) if (!seen.has(c)) { seen.add(c); climb(c, seen); } return seen; }, above = new Map(prog.funcs.map(f => [f.name, climb(f.name, new Set())])), again = n => above.get(n).has(n);
@@ -3515,7 +3600,7 @@ function readFirst(body) {
 }
 
 function emitWasm(prog) {
-  enterAgain(prog);
+  const trials = prog.splits ? askTheHost(prog) : null; enterAgain(prog);
   const enc = new TextEncoder(), types = [], tkey = new Map(), imports = [], fidx = new Map(), gidx = new Map(), globals = [];
   const u = (a, v) => { do { let b = v & 0x7f; v >>>= 7; if (v) b |= 0x80; a.push(b); } while (v); }, si = (a, v) => { let more = true; while (more) { let b = v & 0x7f; v >>= 7; if ((v === 0 && !(b & 0x40)) || (v === -1 && (b & 0x40))) more = false; else b |= 0x80; a.push(b); } };
   const sl = (a, v) => { let more = true; while (more) { let b = Number(v & 0x7fn); v >>= 7n; if ((v === 0n && !(b & 0x40)) || (v === -1n && (b & 0x40))) more = false; else b |= 0x80; a.push(b); } };
@@ -3526,7 +3611,7 @@ function emitWasm(prog) {
   const ex = e => { if (e.k === 'chkop') { calls.add('rt_trap'); if (e.op === 'mul') calls.add('rt_mul_ov'); } for (const k in e) if (k !== 'c' || e.k === 'sel') { if (e[k]?.k) ex(e[k]); } };
   prog.funcs.forEach(f => scan(f.body));
   const local = new Set(prog.funcs.map(f => f.name));
-  for (const c of calls) if (!local.has(c)) { const sg = RTSIG[c]; if (!sg) throw new Error('no signature for ' + c); fidx.set(c, imports.length); imports.push([c, type(sg[0], sg[1] ? [sg[1]] : [])]); }
+  for (const c of calls) if (!local.has(c)) { const sg = c === 'host$split' ? S('i32 i32 i32 p', 'i32') : RTSIG[c]; if (!sg) throw new Error('no signature for ' + c); fidx.set(c, imports.length); imports.push([c, type(sg[0], sg[1] ? [sg[1]] : [])]); }
   prog.funcs.forEach((f, i) => { fidx.set(f.name, imports.length + i); f.ti = type(f.params.map(p => f.locals[p]), f.rets); });
   for (const c of prog.stores) { gidx.set(c, globals.length + 1); globals.push(0x7f); } for (const g of prog.globals) { gidx.set(g.id, globals.length + 1); globals.push(VT[g.t]); } // global 0 is the literal base
   // literals
@@ -3610,13 +3695,13 @@ function emitWasm(prog) {
   // assemble the module
   const out = [0, 0x61, 0x73, 0x6d, 1, 0, 0, 0], sec = (id, f) => { const b = []; f(b); out.push(id); u(out, b.length); for (const z of b) out.push(z); };
   sec(1, b => { u(b, types.length); for (const [ps, rs] of types) { b.push(0x60); u(b, ps.length); ps.forEach(t => b.push(VT[t])); u(b, rs.length); rs.forEach(t => b.push(VT[t])); } });
-  sec(2, b => { u(b, imports.length + 2); for (const [n, t] of imports) { name(b, 'rt'); name(b, n); b.push(0); u(b, t); } name(b, 'rt'); name(b, 'memory'); b.push(2, 0, 1); name(b, 'env'); name(b, 'db'); b.push(3, 0x7f, 0); });
+  sec(2, b => { u(b, imports.length + 2); for (const [n, t] of imports) { if (n === 'host$split') { name(b, 'env'); name(b, 'split'); } else { name(b, 'rt'); name(b, n); } b.push(0); u(b, t); } name(b, 'rt'); name(b, 'memory'); b.push(2, 0, 1); name(b, 'env'); name(b, 'db'); b.push(3, 0x7f, 0); });
   sec(3, b => { u(b, prog.funcs.length); prog.funcs.forEach(f => u(b, f.ti)); });
   sec(6, b => { u(b, globals.length); globals.forEach(t => { b.push(t, 1); if (t === 0x7e) b.push(0x42, 0); else b.push(0x41, 0); b.push(0x0b); }); });
-  sec(7, b => { const e = [['main', prog.main]]; if (prog.frame) e.push(['frame', prog.frame]); if (local.has('relva_fini')) e.push(['fini', 'relva_fini']); for (const n of prog.js?.exports || []) e.push([n, n]); u(b, e.length); for (const [n, f] of e) { name(b, n); b.push(0); u(b, fidx.get(f)); } });
+  sec(7, b => { const e = [['main', prog.main]]; if (prog.frame) e.push(['frame', prog.frame]); if (local.has('relva_fini')) e.push(['fini', 'relva_fini']); for (const n of prog.js?.exports || []) e.push([n, n]); for (const f of prog.funcs) if (f.kid !== undefined) e.push([f.name, f.name]); u(b, e.length + (trials ? globals.length : 0)); for (const [n, f] of e) { name(b, n); b.push(0); u(b, fidx.get(f)); } if (trials) globals.forEach((_, i) => { name(b, 'g' + i); b.push(3); u(b, i + 1); }); }); // a worker takes over the globals too
   const total = [], body = []; u(body, codes.length); for (const [h, a] of codes) { u(body, h.length + a.length); for (const z of h) body.push(z); for (const z of a) body.push(z); } out.push(10); u(out, body.length);
   const bytes = new Uint8Array(out.length + body.length); bytes.set(out); bytes.set(body, out.length); void total;
-  return { bytes, data: new Uint8Array(data), recursive: prog.recursive };
+  return { bytes, data: new Uint8Array(data), recursive: prog.recursive, trials }; // `trials`: for each loop that tries things, how many bytes a row hands back
 }
 
 return { RTSIG, emitWasm };

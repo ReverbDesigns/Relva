@@ -65,14 +65,15 @@ In JavaScript, 7 of the 13 are in the rules themselves, so every new rule brings
 
 [`teams.rv`](teams.rv) asks 240,000 questions about 4,000 teams and 200,000 jobs. Each one books a job, hands some of the team's other jobs to other teams, reads off what that would cost, and takes it all back. `par for` in place of `for` is the only difference.
 
-| Cores | Time, three runs each |
-|---|---|
-| 1 | 247 to 265 ms |
-| 2 | 130 to 136 ms |
-| 3 | 123 to 129 ms |
-| 4 | 67 to 89 ms |
-| WebAssembly, always one | 329 to 333 ms |
+| Threads | Native | From C, as a library | From JavaScript, in Node | `relva run --wasm` |
+|---|---:|---:|---:|---:|
+| 1 | 227 ms | 221 ms | 323 ms | 336 ms |
+| 2 | 119 ms | 122 ms | 182 ms | 225 ms |
+| 3 | 79 ms | | | 167 ms |
+| 4 | 60 ms | 62 ms | 93 ms | 152 ms |
+
+Each is the middle of five or six runs. `relva run --wasm` starts its threads only once a loop turns out to be long, and they take about 30 ms to get ready. JavaScript starts them earlier, with `start({ workers: 4 })`.
 
 Before `back` lists were arrays, it took 1,115 ms on one core of this server.
 
-`OMP_NUM_THREADS=1 relva run bench/whatif/teams.rv` sets the number of cores. The answer is the same every time.
+`OMP_NUM_THREADS=1 relva run bench/whatif/teams.rv` sets the number of threads. The answer is the same every time.

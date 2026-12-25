@@ -1,10 +1,10 @@
 // Random `par for` loops.   node tests/parallel.mjs [first seed] [how many loops]
-// Many of them are refused, which is fine. Each one that compiles has to give the same answer on 1, 2, 3 and 4 threads as in WebAssembly, where the rows take turns.
+// Many of them are refused, which is fine. Each one that compiles has to give the same answer on 1, 2, 3 and 4 threads as in WebAssembly, where the rows take turns. Loops with trials also have workers there, and on Linux a detector for data races watches them once.
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import { spawnSync } from 'node:child_process'; import { fileURLToPath } from 'node:url';
-import { compile, formatError } from '../src/relva.js'; import { gccOptions } from '../src/emit_c.js'; import { instantiate } from '../src/host.js'; import { dice } from './random/common.mjs';
+import { compile, formatError } from '../src/relva.js'; import { gccOptions } from '../src/emit_c.js'; import { instantiate } from '../src/host.js'; import { hire, split } from '../src/crew.js'; import { dice } from './random/common.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url)), rt = new WebAssembly.Module(fs.readFileSync(path.join(here, '../runtime/rt.wasm'))), rtc = path.join(here, '../runtime/rt.c'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'relva-p-'));
 const from = +(process.argv[2] || 1), n = +(process.argv[3] || 600), ROWS = 20000, BATCH = 24;
-// Every third loop also tries things in an `attempt`, or builds text and lists. Its workers are copies of the process, from the first row on.
+// Every third loop also tries things in an `attempt`, or builds text and lists. Its workers have worlds of their own, and start with the first row.
 // A world with links in every direction, functions that read, change, delete and ask, and a fingerprint of everything that depends on the order of the rows
 const WORLD = `table K { v: int, w: float, z: int = 0 }
 table P { no: int, a: int, b: int, c: i32, f: float, g: f32, on: bool, up: P?, k: K, m: int = 0, js: back J.p }
@@ -64,14 +64,23 @@ for (let seed = from; seed < from + n; seed++) {
   const src = loop(seed), r = compile(`${WORLD}${src}work${seed}()\n`); if (r.ok) (seed % 3 ? good : trials).push([seed, src]);
   else { const m = r.errors[0].message; if (!/can't run in parallel|workers can't|can't be used in a `par for`|can't leave an `attempt`/.test(m)) { console.log(`seed ${seed}: an odd refusal\n${formatError(WORLD + src, r.errors[0])}`); process.exit(1); } refused++; const k = m.replace(/`[^`]*`/g, '`_`'); why.set(k, (why.get(k) || 0) + 1); }
 }
-let bad = 0; const batches = [good, trials].flatMap(g => Array.from({ length: Math.ceil(g.length / BATCH) }, (_, i) => g.slice(i * BATCH, (i + 1) * BATCH)));
+const crew = hire(4); crew.always = true; if (!await crew.up) { console.log('the workers for WebAssembly could not be started'); process.exit(1); }
+let bad = 0, races = 0; const batches = [good, trials].flatMap(g => Array.from({ length: Math.ceil(g.length / BATCH) }, (_, i) => g.slice(i * BATCH, (i + 1) * BATCH)));
 for (let i = 0; i < batches.length && bad < 5; i++) {
   const part = batches[i], src = WORLD + part.map(p => p[1]).join('') + part.map(p => `work${p[0]}()`).join('\n') + '\n', r = compile(src); let want = ''; instantiate(rt, r.bytes, r.data, { write: s => { want += s; } }).main(); want = want.trimEnd().split('\n');
+  const same = (got, how) => { got = got.trimEnd().split('\n'); part.forEach(([seed, s], k) => { if (got[k] !== want[k] && bad < 5) { bad++; console.log(`seed ${seed}, ${how}: ${got[k]}\n  one row at a time: ${want[k]}\n${s}`); } }); };
+  if (r.trials) for (const most of [2, 3, 4, 4]) { let got = ''; instantiate(rt, r.bytes, r.data, { write: s => { got += s; }, split: (it, world) => split(() => crew, r.trials, it, world, most) }).main(); same(got, `${most} workers in WebAssembly`); }
   const f = path.join(tmp, 'p' + i); const c = compile(src, { target: 'c', runtime: rtc }).c, often = re => c.split(re).length; fs.writeFileSync(f + '.c', c);
   if (often(/#pragma omp ordered/) !== often(/#pragma omp parallel for .*\) ordered/)) { bad++; console.log(`${part.length} programs from seed ${part[0][0]}: an \`omp ordered\` outside a loop that has an order`); break; } // each such loop has one
   const g = spawnSync('gcc', [...gccOptions(false).map(o => o === '-O3' ? '-O1' : o), '-DRELVA_SPLIT_NOW=omp_get_max_threads()', '-o', f, f + '.c', '-lm'], { encoding: 'utf8' }); if (g.status) { console.log(g.stderr.slice(0, 800)); process.exit(1); }
-  for (const threads of [1, 2, 3, 4, 2, 4]) { const got = spawnSync(f, [], { encoding: 'utf8', env: { ...process.env, OMP_NUM_THREADS: String(threads) } }).stdout.trimEnd().split('\n'); part.forEach(([seed, s], k) => { if (got[k] !== want[k] && bad < 5) { bad++; console.log(`seed ${seed}, ${threads} threads: ${got[k]}\n  one row at a time: ${want[k]}\n${s}`); } }); if (bad) break; }
+  for (const threads of [1, 2, 3, 4, 2, 4]) { same(spawnSync(f, [], { encoding: 'utf8', env: { ...process.env, OMP_NUM_THREADS: String(threads) } }).stdout, `${threads} threads`); if (bad) break; }
+  if (r.trials && process.platform === 'linux' && !bad) { // with fewer rows, because the detector is slow
+    const few = src.replaceAll(String(ROWS), '600'), r = compile(few); let want = ''; instantiate(rt, r.bytes, r.data, { write: s => { want += s; } }).main(); fs.writeFileSync(f + '.c', compile(few, { target: 'c', runtime: rtc }).c);
+    const g = spawnSync('gcc', [...gccOptions(false).filter(o => o !== '-fopenmp').map(o => o === '-O3' ? '-O1' : o), '-g', '-fsanitize=thread', '-DRELVA_SPLIT_NOW=3', '-o', f, f + '.c', '-lm'], { encoding: 'utf8' }), go = (...a) => spawnSync(a[0], a.slice(1), { encoding: 'utf8' });
+    if (/cannot find.*tsan/.test(g.stderr)) console.log('no libtsan here, so nobody looks for data races'); else if (g.status) { bad++; console.log(g.stderr.slice(0, 800)); }
+    else { let x = go(f); if (/unexpected memory mapping/.test(x.stderr)) x = go('setarch', '-R', f); if (x.stdout !== want || x.stderr) { bad++; console.log(`${part.length} programs from seed ${part[0][0]}, under the detector: ${x.stderr.slice(0, 3000) || 'another answer'}`); } else races += part.length; }
+  }
   fs.rmSync(f, { force: true }); fs.rmSync(f + '.c'); // on Windows, gcc calls it p0.exe
 }
 fs.rmSync(tmp, { recursive: true, force: true }); if (process.argv[4]) console.log([...why].sort((a, b) => b[1] - a[1]).map(([k, c]) => `${c} ${k}`).join('\n'));
-console.log(`${good.length + trials.length} of ${n} random parallel loops were accepted, ${trials.length} of them with trials, ${bad ? `and at least ${bad} of them depend on the threads` : 'and all of them give the same answer on 1, 2, 3 and 4 threads and in WebAssembly'}`); process.exit(bad ? 1 : 0);
+console.log(`${good.length + trials.length} of ${n} random parallel loops were accepted, ${trials.length} of them with trials, ${bad ? `and at least ${bad} of them depend on the threads` : 'and all of them give the same answer on 1, 2, 3 and 4 threads and in WebAssembly'}${races ? `. No data races in ${races} of them` : ''}`); process.exit(bad ? 1 : 0);

@@ -1,4 +1,5 @@
 // Relva: LIR -> WebAssembly bytes.  Memory and runtime functions come from the shared runtime module.
+import { askTheHost } from './split.js';
 const VT = { i32: 0x7f, r: 0x7f, p: 0x7f, i64: 0x7e, f32: 0x7d, f64: 0x7c }, SZ = { u8: 1, i32: 4, f32: 4, r: 4, p: 4, i64: 8, f64: 8 };
 // signatures of runtime functions: parameters..., result
 const S = (s, r) => [s ? s.split(' ') : [], r];
@@ -24,7 +25,7 @@ const set = (v, e) => ({ s: 'set', id: v.id, e }), when = (c, ...a) => ({ s: 'if
 const each = (v, f) => { if (Array.isArray(v)) v.forEach(z => each(z, f)); else if (v && (v.k || v.s)) { f(v); for (const k in v) each(v[k], f); } }; // all steps and values in v
 const madeBy = s => s.s === 'set' || s.s === 'lane' || s.s === 'for' ? [s.id] : s.s === 'call' ? s.rets : [];
 function enterAgain(prog) {
-  const callers = new Map(prog.funcs.map(f => [f.name, new Set()])), often = new Set([prog.frame, ...(prog.js?.exports || [])]); // JavaScript calls its functions again and again
+  const callers = new Map(prog.funcs.map(f => [f.name, new Set()])), often = new Set([prog.frame, ...(prog.js?.exports || []), ...prog.funcs.filter(f => f.kid !== undefined).map(f => f.name)]); // JavaScript calls its functions again and again
   const sites = (ss, f, loop) => { for (const s of ss) { if (s.s === 'call' && callers.has(s.f)) { callers.get(s.f).add(f); if (loop) often.add(s.f); } if (s.s === 'if') { sites(s.a, f, loop); sites(s.b, f, loop); } else if (s.body) sites(s.body, f, loop || s.s !== 'blk'); } };
   for (const f of prog.funcs) sites(f.body, f.name, false);
   const climb = (n, seen) => { for (const c of callers.get(n)) if (!seen.has(c)) { seen.add(c); climb(c, seen); } return seen; }, above = new Map(prog.funcs.map(f => [f.name, climb(f.name, new Set())])), again = n => above.get(n).has(n);
@@ -76,7 +77,7 @@ function readFirst(body) {
 }
 
 export function emitWasm(prog) {
-  enterAgain(prog);
+  const trials = prog.splits ? askTheHost(prog) : null; enterAgain(prog);
   const enc = new TextEncoder(), types = [], tkey = new Map(), imports = [], fidx = new Map(), gidx = new Map(), globals = [];
   const u = (a, v) => { do { let b = v & 0x7f; v >>>= 7; if (v) b |= 0x80; a.push(b); } while (v); }, si = (a, v) => { let more = true; while (more) { let b = v & 0x7f; v >>= 7; if ((v === 0 && !(b & 0x40)) || (v === -1 && (b & 0x40))) more = false; else b |= 0x80; a.push(b); } };
   const sl = (a, v) => { let more = true; while (more) { let b = Number(v & 0x7fn); v >>= 7n; if ((v === 0n && !(b & 0x40)) || (v === -1n && (b & 0x40))) more = false; else b |= 0x80; a.push(b); } };
@@ -87,7 +88,7 @@ export function emitWasm(prog) {
   const ex = e => { if (e.k === 'chkop') { calls.add('rt_trap'); if (e.op === 'mul') calls.add('rt_mul_ov'); } for (const k in e) if (k !== 'c' || e.k === 'sel') { if (e[k]?.k) ex(e[k]); } };
   prog.funcs.forEach(f => scan(f.body));
   const local = new Set(prog.funcs.map(f => f.name));
-  for (const c of calls) if (!local.has(c)) { const sg = RTSIG[c]; if (!sg) throw new Error('no signature for ' + c); fidx.set(c, imports.length); imports.push([c, type(sg[0], sg[1] ? [sg[1]] : [])]); }
+  for (const c of calls) if (!local.has(c)) { const sg = c === 'host$split' ? S('i32 i32 i32 p', 'i32') : RTSIG[c]; if (!sg) throw new Error('no signature for ' + c); fidx.set(c, imports.length); imports.push([c, type(sg[0], sg[1] ? [sg[1]] : [])]); }
   prog.funcs.forEach((f, i) => { fidx.set(f.name, imports.length + i); f.ti = type(f.params.map(p => f.locals[p]), f.rets); });
   for (const c of prog.stores) { gidx.set(c, globals.length + 1); globals.push(0x7f); } for (const g of prog.globals) { gidx.set(g.id, globals.length + 1); globals.push(VT[g.t]); } // global 0 is the literal base
   // literals
@@ -171,11 +172,11 @@ export function emitWasm(prog) {
   // assemble the module
   const out = [0, 0x61, 0x73, 0x6d, 1, 0, 0, 0], sec = (id, f) => { const b = []; f(b); out.push(id); u(out, b.length); for (const z of b) out.push(z); };
   sec(1, b => { u(b, types.length); for (const [ps, rs] of types) { b.push(0x60); u(b, ps.length); ps.forEach(t => b.push(VT[t])); u(b, rs.length); rs.forEach(t => b.push(VT[t])); } });
-  sec(2, b => { u(b, imports.length + 2); for (const [n, t] of imports) { name(b, 'rt'); name(b, n); b.push(0); u(b, t); } name(b, 'rt'); name(b, 'memory'); b.push(2, 0, 1); name(b, 'env'); name(b, 'db'); b.push(3, 0x7f, 0); });
+  sec(2, b => { u(b, imports.length + 2); for (const [n, t] of imports) { if (n === 'host$split') { name(b, 'env'); name(b, 'split'); } else { name(b, 'rt'); name(b, n); } b.push(0); u(b, t); } name(b, 'rt'); name(b, 'memory'); b.push(2, 0, 1); name(b, 'env'); name(b, 'db'); b.push(3, 0x7f, 0); });
   sec(3, b => { u(b, prog.funcs.length); prog.funcs.forEach(f => u(b, f.ti)); });
   sec(6, b => { u(b, globals.length); globals.forEach(t => { b.push(t, 1); if (t === 0x7e) b.push(0x42, 0); else b.push(0x41, 0); b.push(0x0b); }); });
-  sec(7, b => { const e = [['main', prog.main]]; if (prog.frame) e.push(['frame', prog.frame]); if (local.has('relva_fini')) e.push(['fini', 'relva_fini']); for (const n of prog.js?.exports || []) e.push([n, n]); u(b, e.length); for (const [n, f] of e) { name(b, n); b.push(0); u(b, fidx.get(f)); } });
+  sec(7, b => { const e = [['main', prog.main]]; if (prog.frame) e.push(['frame', prog.frame]); if (local.has('relva_fini')) e.push(['fini', 'relva_fini']); for (const n of prog.js?.exports || []) e.push([n, n]); for (const f of prog.funcs) if (f.kid !== undefined) e.push([f.name, f.name]); u(b, e.length + (trials ? globals.length : 0)); for (const [n, f] of e) { name(b, n); b.push(0); u(b, fidx.get(f)); } if (trials) globals.forEach((_, i) => { name(b, 'g' + i); b.push(3); u(b, i + 1); }); }); // a worker takes over the globals too
   const total = [], body = []; u(body, codes.length); for (const [h, a] of codes) { u(body, h.length + a.length); for (const z of h) body.push(z); for (const z of a) body.push(z); } out.push(10); u(out, body.length);
   const bytes = new Uint8Array(out.length + body.length); bytes.set(out); bytes.set(body, out.length); void total;
-  return { bytes, data: new Uint8Array(data), recursive: prog.recursive };
+  return { bytes, data: new Uint8Array(data), recursive: prog.recursive, trials }; // `trials`: for each loop that tries things, how many bytes a row hands back
 }

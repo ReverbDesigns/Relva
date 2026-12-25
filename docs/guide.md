@@ -159,7 +159,8 @@ print(all, len(Job))
 
 * **Every worker has a world of its own**, so a trial may change anything in it: other rows, links, new rows and deletions. What stays is what a `par for` may always change: numbers, bools and links in its own row, and sums.
 * **The answer is the same on any number of processors**, and if a trial stops the program, it stops at the same row with the same message.
-* **It pays off when the questions take a few milliseconds in all.** A native program measures its first rows, and starts more workers only if that saves time. As WebAssembly, on Windows and in a C library, the rows take turns.
+* **It pays off when the questions take a few milliseconds in all.** The program measures its first rows, and starts more workers only if that saves time. It does so natively, on Linux and Windows, and with `relva run --wasm`. In [JavaScript](#from-javascript) and in [a C library](#from-c-and-c) you say how many threads it may use, because there the program is a guest.
+* **Each worker needs memory of its own** for what its trials can change. Natively that is a copy of those columns, and as WebAssembly a copy of everything.
 
 ### What would go along?
 
@@ -445,6 +446,7 @@ shoot: `p`: this Player is gone
 * **Nothing is converted silently.** A value that doesn't fit is an error that says where: ``place: `spots`[3].x needs a number, but got "7"``. So is an `int` that is too large for a JavaScript number.
 * **Only the program changes its rows.** JavaScript can read the fields if the table is `pub`. To remember something about a row, use a `Map` with the row as the key.
 * **Each `start()` makes a world of its own.** It takes options: `print` is a function that gets every line, `files` is a `Map` from names to texts, and there are `seed`, `args` and `input`.
+* **`start({ workers: 4 })` lets a `par for` that [asks what if](#what-if) use four threads.** Without it, its rows take turns. All worlds of a file share these threads. The call still gives its answer when it returns, so the page waits that long. In a browser the page has to be cross-origin isolated, or it gets no memory that threads can share: its server sends `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`. Without that, a line in the console says so, and the rows take turns.
 * **If the program stops with an error, that world is over.** The call throws `Stopped`, and so does every later one. Other worlds go on.
 * **Calls go one way.** The program can't call JavaScript. Let a function return what the page needs to know. What `draw_...` draws isn't shown either.
 
@@ -504,10 +506,11 @@ room 1: shoot: `p`: this Player is gone
 * **If the program stops with an error, its world is over, but yours isn't.** `error` gets the message, all other worlds go on, and `game_world_start` gives you a new one. Without an `error` function, every mistake shows its message and ends everything, as a failed `assert` does. A C++ program may throw an exception out of it.
 * **There can be up to 4,095 worlds at a time**, such as one for every match on a server. If the tables of a program have 20 columns in all, Linux has room for about 1,600. In a library, a table can hold 268 million rows. Each has its own rows, and a row that ends up in the wrong world is an error. A row knows its world, so reading a field needs only the row. All worlds of a library together take calls from one thread at a time.
 * **A world is a pointer that nobody follows either.** After `game_world_end(w)` it is recognized as ended, and so are all its rows. `error` and `print` get what you put into `user`, so they know whose world it is.
+* **It starts no threads unless you allow it.** After `game_world_threads(w, 4)`, a `par for` that [asks what if](#what-if) may use four of them. They end before the call does. The rows of any other `par for` take turns. A Linux from before 2022 needs `-pthread` at the end of the line above.
 * **`-o libgame.so` makes a shared library**, for engines and languages that load one while they run. On Windows that is `-o game.dll`, and it comes with `game.lib` for programs made with Visual C++.
 * **`--paranoid` turns every memory detector on**, in your part too if you add `-fsanitize=address,undefined`. Then a text used after `game_world_tidy` is found at once. `gcc` for Windows has no memory detectors. There `--paranoid` checks only numbers, and that all memory is given back.
 
-A library needs `gcc`, on Linux or Windows. It runs on every computer of the same kind, and it starts no threads: a `par for` takes its turns one after another. What `draw_...` draws isn't shown, `args()` is empty, and a function that changes a variable of its caller is left out, as the build tells you.
+A library needs `gcc`, on Linux or Windows. It runs on every computer of the same kind. What `draw_...` draws isn't shown, `args()` is empty, and a function that changes a variable of its caller is left out, as the build tells you.
 
 A call takes 5 to 10 ns, reading a field 2 to 3 ns, a change from one world to another about 35 ns, and handing over 10,000 positions as a list about a hundredth of a millisecond.
 
@@ -557,6 +560,7 @@ What you get for it: links half the size of a pointer, no counting or checking w
 | `src/layout.js` | which fields sit side by side in memory |
 | `src/lower.js` | tables, links, `commit` and `attempt` as simple steps |
 | `src/emit_c.js`, `src/emit_wasm.js` | simple steps to C or WebAssembly |
+| `src/split.js`, `src/crew.js`, `runtime/split.h` | the workers of a `par for` that tries things: what they need, as WebAssembly, and natively |
 | `runtime/rt.c` | memory, text, numbers, sorting, drawing; `build-runtime.sh` makes the WebAssembly version with clang |
 | `web/` | the playground and the pictures; `node web/build.mjs` writes `docs/index.html` |
 | `src/host.js`, `src/run.js`, `src/disk.js` | running WebAssembly, in Node with a large stack and real files |
@@ -579,7 +583,7 @@ What you get for it: links half the size of a pointer, no counting or checking w
 | `tests/js.mjs` | programs called from JavaScript: values of random types there and back, and rows that stay right through thousands of deletions |
 | `tests/lib.mjs` | programs called from C and C++, also under memory detectors, and random ones that have to give the same answers and errors as in JavaScript |
 | `tests/moved.mjs` | random low-level code, before and after the step that moves busy loops into functions of their own |
-| `tests/parallel.mjs` | random parallel loops, on 1 to 4 threads and row by row |
+| `tests/parallel.mjs` | random parallel loops, on 1 to 4 threads and row by row, natively and as WebAssembly, and under a detector for data races |
 | `tests/fuzz.mjs` | random programs, compared with a separate model of the rules |
 
 The random programs of the last one come in four kinds, made in `tests/random`: tables with links, nested `attempt` blocks, values that are read and changed in the same statement, and loops over list positions, many of which have to stop at a bad index. Each one runs twice, the second time on a version of the runtime that overwrites freed memory and never uses it again. Every fiftieth of each kind also runs under the memory detectors.

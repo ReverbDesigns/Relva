@@ -17,7 +17,7 @@ export const asLib = name => (js, file) => emitLib(js, { name, file });
 export function emitLib({ types, rows, doors }, { name, file }) {
   if (/^(rt|lib|relva|js|b|list|st|va|T|R|pthread|f\d+)$/.test(name)) return { error: `a library can't be called \`${name}\`, because names that begin with \`${name}_\` are in use inside of it`, hint: 'choose another name with `-o`, for example `-o libgame.a`' };
   const used = new Map(), P = name + '_', clash = [], claim = (n, what) => { if (used.has(n)) clash.push([n, what, used.get(n)]); used.set(n, what); return n; };
-  for (const w of ['world', 'world_start', 'world_end', 'world_running', 'world_tidy', 'world_options']) used.set(P + w, 'a name that every library has');
+  for (const w of ['world', 'world_start', 'world_end', 'world_running', 'world_tidy', 'world_threads', 'world_options']) used.set(P + w, 'a name that every library has');
   for (const d of doors) claim(P + d.name, `the function \`${d.name}\``);
   for (const t of rows) { claim(P + t.name, `the table \`${t.name}\``); claim(`${P}${t.name}_gone`, `the question whether a row of \`${t.name}\` is gone`); for (const f of t.fields) claim(`${P}${t.name}_${f[0]}`, `the field \`${f[0]}\` of \`${t.name}\``); }
   if (clash.length) { const [n, x, y] = clash[0]; return { error: `in C, ${x} and ${y} would both be called \`${n}\``, hint: 'give one of them another name' }; }
@@ -151,6 +151,8 @@ void ${P}world_end(${P}world *world);
 bool ${P}world_running(${P}world *world);
 // Lets go of all texts and lists that calls to this world gave you.
 void ${P}world_tidy(${P}world *world);
+// From now on, a \`par for\` that tries things in an \`attempt\` may use up to so many threads. They end before the call does. A new world uses only the thread that calls it.
+void ${P}world_threads(${P}world *world, int threads);
 ${opaque.length || ahead.length ? '\n' + [...opaque, ...ahead, ...out].join('\n') + '\n' : ''}${rowHeads.length ? '\n' + rowHeads.join('\n\n') + '\n' : ''}
 ${heads.join('\n')}
 
@@ -162,6 +164,7 @@ ${heads.join('\n')}
   bodies.push(`LIB_OUT ${P}world *${P}world_start(const ${P}world_options *o) { return lib_world_start(o ? o->print : 0, o ? o->error : 0, o ? o->user : 0, o ? o->seed : 0); }
 LIB_OUT void ${P}world_end(${P}world *world) { lib_world_end(world); }
 LIB_OUT bool ${P}world_running(${P}world *world) { return lib_world_running(world); }
-LIB_OUT void ${P}world_tidy(${P}world *world) { lib_world_tidy(world); }`);
+LIB_OUT void ${P}world_tidy(${P}world *world) { lib_world_tidy(world); }
+LIB_OUT void ${P}world_threads(${P}world *world, int threads) { lib_world_threads(world, threads); }`);
   return { name, header, type, names, field, tables: rows.map(t => `{ ${q(t.name)}, ${q(a_(t.name))}, ${t.kind} }, `).join(''), doors: [...helpers, ...bodies].join('\n') };
 }

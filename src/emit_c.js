@@ -1,4 +1,5 @@
 // Relva: LIR -> C.  The generated file includes runtime/rt.c, so the C compiler sees and inlines everything.
+import { workers } from './split.js';
 const CT = { i32: 'i32', i64: 'i64', f64: 'f64', f32: 'f32', r: 'u32', p: 'P' }, WT = { ...CT, u8: 'u8' }, SZ = { u8: 1, i32: 4, f32: 4, r: 4, i64: 8, f64: 8, p: 8 };
 const BIN = { add: '+', sub: '-', mul: '*', div: '/', and: '&', or: '|', xor: '^', eq: '==', ne: '!=', lt: '<', le: '<=', gt: '>', ge: '>=' };
 
@@ -13,14 +14,14 @@ export const gccOptions = (paranoid, lib) => [...(paranoid ? ['-O1', '-g', '-DRE
 const stT = S => S.cols.length > 1 ? 'T$' + S.name : WT[S.cols[0].w];
 // `lib` is what emit_lib.js wrote: then there is no `main`, only doors for a program in C.
 export function emitC(prog, { runtime = 'rt.c', files = ['main.rv'], lib = null } = {}) {
-  const out = [], sigs = new Map(), w = s => out.push(s), again = lib ? circular(prog.funcs) : null, cn = lib ? n => n.replace(/\./g, '$') : n => n;
-  if (lib) w(`#define _GNU_SOURCE\n#define RELVA_LIB\n${lib.header}`); w(`#include "${runtime}"`); if (prog.splits && !lib) w(`#include "${runtime.replace(/rt\.c$/, 'split.h')}"`);
+  const out = [], sigs = new Map(), w = s => out.push(s), crew = prog.splits ? workers(prog) : null, again = lib || crew ? circular(prog.funcs) : null, cn = lib ? n => n.replace(/\./g, '$') : n => n;
+  if (lib) w(`#define _GNU_SOURCE\n#define RELVA_LIB\n${lib.header}`); if (crew) w('#define RELVA_TRIALS'); w(`#include "${runtime}"`); if (crew) w(`#include "${runtime.replace(/rt\.c$/, 'split.h')}"`);
   w(`#ifdef RELVA_ASAN
 #define HOIST(T, n)
-#define COL(n) n
+#define COL(n) n${crew ? '\n#define KHOIST(T, n)\n#define KCOL(n) w->n' : ''}
 #else
 #define HOIST(T, n) T *const l_##n = n;
-#define COL(n) l_##n
+#define COL(n) l_##n${crew ? '\n#define KHOIST(T, n) T *const l_##n = w->n;\n#define KCOL(n) l_##n' : ''}
 #endif
 static inline i64 relva_add(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__builtin_add_overflow(a, b, &r))) rt_trap(T_OVERFLOW, line, 0, 0); return r; }
 static inline i64 relva_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__builtin_sub_overflow(a, b, &r))) rt_trap(T_OVERFLOW, line, 0, 0); return r; }`);
@@ -28,16 +29,19 @@ static inline i64 relva_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__buil
   for (const g of prog.globals) w(`static ${CT[g.t]} ${g.id};`);
   prog.texts.forEach((t, i) => { const b = new TextEncoder().encode(t); w(`static const struct { i32 rc, n; char b[${b.length + 1}]; } tx${i} = { -1, ${b.length}, "${[...b].map(x => x === 34 || x === 92 || x === 63 ? '\\' + String.fromCharCode(x) : x >= 32 && x < 127 ? String.fromCharCode(x) : '\\' + x.toString(8).padStart(3, '0')).join('')}" };`); });
   const ret = f => { if (!f.rets.length) return 'void'; if (f.rets.length === 1) return CT[f.rets[0]]; const k = 'R_' + f.rets.map(t => ({ i32: 'w', i64: 'i', f64: 'd', f32: 'f', r: 'r', p: 'p' })[t]).join(''); if (!sigs.has(k)) { sigs.set(k, 1); w(`typedef struct { ${f.rets.map((t, i) => `${CT[t]} v${i};`).join(' ')} } ${k};`); } return k; };
+  // a function with `kid` is the same one again, for a worker of a loop that tries things: it works on the world `w` of that worker
+  if (crew) w(`typedef struct { ${crew.stores.map(S => `${stT(S)} *${S.name};`).join(' ')} ${crew.globals.map(g => `${CT[g.t]} ${g.id};`).join(' ')} P low; const i32 *stop; } Kid; // what changes in a trial, and what it reads`);
+  const kid = f => `static ${ret(f)} ${cn(f.name)}$kid(${['Kid *restrict const w', ...f.params.map(p => `${CT[f.locals[p]]} l${p}`)].join(', ')})`;
   const heads = prog.funcs.map(f => { const cold = /\$(grow|rehash|tidy|tidy\$u)$/.test(f.name) || f.name === 'relva_commit' || f.name === 'relva_fini'; return `static ${cold || lib && f.name.startsWith('js$') ? '__attribute__((noinline)) ' : ''}${ret(f)} ${cn(f.name)}(${f.params.map(p => `${CT[f.locals[p]]} l${p}`).join(', ') || 'void'})`; });
-  heads.forEach(h => w(h + ';'));
+  heads.forEach(h => w(h + ';')); if (crew) { crew.funcs.forEach(f => w(kid(f) + ';')); crew.loops.forEach(l => w(`static void kid$${l.id}(Split *s);`)); }
   const fm = new Map(prog.funcs.map(f => [f.name, f]));
 
-  prog.funcs.forEach((f, fi) => {
-    const cols = new Set(), alias = new Map(), body = []; let ind = '  ';
+  const write = (f, head, kid, loop) => {
+    const cols = new Set(), alias = new Map(), body = []; let ind = '  '; const alone = lib || kid; // no threads in here
     const any = f.name.startsWith('undo$') ? '_' : ''; // what an `attempt` saves goes over in pieces of 8 bytes, whatever is in them
     const p = s => body.push(ind + s), cast = (t, e) => `((${t})${e})`;
     const ix = e => e.k === 'l' && alias.has(e.id) ? alias.get(e.id) : e.k === 'c' ? String(e.v) : e.t === 'i64' ? x(e) : `(i64)${x(e)}`;
-    const col = c => { cols.add(c.store); return `COL(${c.store.name})`; }, at = (c, i) => `${col(c)}[${i}]${c.store.cols.length > 1 ? '.c' + c.id : ''}`;
+    const col = c => { cols.add(c.store); return `${kid ? 'KCOL' : 'COL'}(${c.store.name})`; }, at = (c, i) => `${col(c)}[${i}]${c.store.cols.length > 1 ? '.c' + c.id : ''}`;
     const num = (t, v) => {
       if (t === 'i64') return v === -(2n ** 63n) ? 'INT64_MIN' : `${v}LL`; if (t === 'i32') return v === -2147483648 ? 'INT32_MIN' : String(v); if (t === 'r') return `${v >>> 0}u`; if (t === 'p') return '((P)0)';
       let s = Object.is(v, -0) ? '-0.0' : v === Infinity ? 'INFINITY' : v === -Infinity ? '-INFINITY' : v !== v ? 'NAN' : String(v); if (/^-?\d+$/.test(s)) s += '.0'; return t === 'f32' ? `((f32)${s})` : v < 0 || Object.is(v, -0) ? `(${s})` : s;
@@ -46,7 +50,7 @@ static inline i64 relva_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__buil
       switch (e.k) {
         case 'c': return num(e.t, e.v);
         case 'l': return alias.has(e.id) ? `(u32)(${alias.get(e.id)})` : `l${e.id}`;
-        case 'g': return e.id;
+        case 'g': return kid ? 'w->' + e.id : e.id;
         case 'sd': return `((P)&tx${e.id})`;
         case 'len': return `LLEN(${x(e.p)})`;
         case 'tlen': return `TLEN(${x(e.p)})`;
@@ -79,24 +83,24 @@ static inline i64 relva_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__buil
     const stmt = s => {
       switch (s.s) {
         case 'set': return p(`l${s.id} = ${x(s.e)};`);
-        case 'gset': return p(`${s.id} = ${x(s.e)};`);
+        case 'gset': return p(`${kid ? 'w->' : ''}${s.id} = ${x(s.e)};`);
         case 'st': return p(`*(${WT[s.w]}${any} *)(${x(s.p)}${s.off ? ' + ' + s.off : ''}) = ${x(s.e)};`);
         case 'cst': return p(`${at(s.c, ix(s.i))} = ${x(s.e)};`);
-        case 'call': { const c = `${cn(s.f)}(${s.args.map(x).join(', ')})`, g = fm.get(s.f); if (!s.rets.length) return p(c + ';'); if (s.rets.length === 1) return p(`l${s.rets[0]} = ${c};`); return p(`{ ${ret(g)} t = ${c}; ${s.rets.map((r, i) => `l${r} = t.v${i};`).join(' ')} }`); }
+        case 'call': { const g = fm.get(s.f), c = kid && g ? `${cn(s.f)}$kid(${['w', ...s.args.map(x)].join(', ')})` : `${cn(s.f)}(${s.args.map(x).join(', ')})`; if (!s.rets.length) return p(c + ';'); if (s.rets.length === 1) return p(`l${s.rets[0]} = ${c};`); return p(`{ ${ret(g)} t = ${c}; ${s.rets.map((r, i) => `l${r} = t.v${i};`).join(' ')} }`); }
         case 'if': { p(`if (${x(s.c)}) {`); const i = ind; ind += '  '; stmts(s.a); ind = i; if (s.b.length) { p('} else {'); ind += '  '; stmts(s.b); ind = i; } return p('}'); }
-        case 'blk': if (s.turn) { if (!lib) p('#pragma omp ordered'); p('{'); } stmts(s.body); if (s.turn) p('}'); if (used.has(s.lb)) p(`B${s.lb}:;`); return;
-        case 'loop': { if (!used.has(s.lb)) return stmts(s.body); isTop.add(s.lb); p(`B${s.lb}:;`); return stmts(s.body); }
+        case 'blk': if (s.turn) { if (!alone) p('#pragma omp ordered'); p('{'); } stmts(s.body); if (s.turn) p('}'); if (used.has(s.lb)) p(`B${s.lb}:;`); return;
+        case 'loop': { if (!used.has(s.lb)) return stmts(s.body); isTop.add(s.lb); p(`B${s.lb}:;`); if (kid && f.user) poll(); return stmts(s.body); }
         case 'br': return p(`goto B${s.lb};`);
         case 'brif': return p(`if (${x(s.c)}) goto B${s.lb};`);
         case 'for': {
           const v = `ix${s.id}`, step = s.step || 1;
-          if (s.split && !lib) return apart(s, v);
-          if (s.par && !lib) { const red = new Set([...s.red.map(r => r.id), ...(s.turns || [])]), pr = [...setsIn(s.body, new Set([s.id]))].filter(i => !red.has(i)); p(`#pragma omp parallel for ${s.turns ? 'schedule(static, 1) ordered' : 'schedule(static)'} if (${x(s.hi)} > ${s.turns ? 2 : 8192})${pr.length ? ` private(${pr.map(i => 'l' + i).join(',')})` : ''}${s.red.map(r => ` reduction(+:l${r.id})`).join('')}`); }
+          if (s.split && !kid) return apart(s, v);
+          if (s.par && !alone) { const red = new Set([...s.red.map(r => r.id), ...(s.turns || [])]), pr = [...setsIn(s.body, new Set([s.id]))].filter(i => !red.has(i)); p(`#pragma omp parallel for ${s.turns ? 'schedule(static, 1) ordered' : 'schedule(static)'} if (${x(s.hi)} > ${s.turns ? 2 : 8192})${pr.length ? ` private(${pr.map(i => 'l' + i).join(',')})` : ''}${s.red.map(r => ` reduction(+:l${r.id})`).join('')}`); }
           else if (s.indep) p('#pragma GCC ivdep');
-          if (s.last) { p(`if (${x(s.lo)} <= ${x(s.hi)}) { i64 ${v} = ${x(s.lo)}; do {`); const i = ind; ind += '  '; p(`l${s.id} = ${v};`); stmts(s.body); ind = i; return p(`} while (${v}++ < ${x(s.hi)}); }`); } // the largest number has no number after it, so this asks first and counts then
+          if (s.last) { p(`if (${x(s.lo)} <= ${x(s.hi)}) { i64 ${v} = ${x(s.lo)}; do {`); const i = ind; ind += '  '; p(`l${s.id} = ${v};`); if (kid && f.user && long(s.body)) poll(); stmts(s.body); ind = i; return p(`} while (${v}++ < ${x(s.hi)}); }`); } // the largest number has no number after it, so this asks first and counts then
           p(`for (i64 ${v} = ${x(s.lo)}; ${v} < ${s.hi.t === 'i64' ? x(s.hi) : '(i64)' + x(s.hi)}; ${step === 1 ? v + '++' : `${v} += ${step}`}) {`); const i = ind; ind += '  ';
           if (s.t === 'r') alias.set(s.id, v); else p(`l${s.id} = (${CT[s.t]})${v};`); const uses = s.t === 'i32'; if (uses) alias.set(s.id, v);
-          if (uses) { const o = alias.get(s.id); alias.set(s.id, o); } stmts(s.body); ind = i; alias.delete(s.id); return p('}');
+          if (kid && f.user && long(s.body)) poll(); stmts(s.body); ind = i; alias.delete(s.id); return p('}');
         }
         case 'lane': alias.set(s.id, `(ix${s.of} + ${s.k})`); return;
         case 'ret': return p(!s.es.length ? 'return;' : s.es.length === 1 ? `return ${x(s.es[0])};` : `return (${ret(f)}){ ${s.es.map(x).join(', ')} };`);
@@ -105,27 +109,38 @@ static inline i64 relva_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__buil
         case 'fill': return p(`memset(${x(s.p)}, ${s.v}, (size_t)${x(s.n)});`);
         case 'cfill': return p(`if (${x(s.n)}) memset(${col(s.c)}, ${s.v}, (size_t)${x(s.n)} * ${SZ[s.c.w]});`);
         case 'ccopy': { const n = `(size_t)${x(s.n)} * sizeof(${WT[s.c.w]})`; return p(`if (${x(s.n)}) memcpy(${s.back ? `${col(s.c)}, ${x(s.p)}` : `${x(s.p)}, ${col(s.c)}`}, ${n});`); }
-        case 'cgrow': return p(`${s.c.name} = (${stT(s.c)} *)rt_col_grow((P)${s.c.name}, sizeof(${stT(s.c)}), ${x(s.cap)}, ${x(s.n)});`);
+        case 'cgrow': if (kid) return p(`w->${s.c.name} = (${stT(s.c)} *)rt_kid_grow((P)w->${s.c.name}, sizeof(${stT(s.c)}), ${x(s.cap)}, ${x(s.n)});`); return p(`${s.c.name} = (${stT(s.c)} *)rt_col_grow((P)${s.c.name}, sizeof(${stT(s.c)}), ${x(s.cap)}, ${x(s.n)});`);
         case 'unreachable': return p('__builtin_trap();');
       }
       throw new Error('C: ' + s.s);
     };
-    // a loop whose workers are copies of the process: runtime/split.h says how
+    // One worker may be in a row that a plain `for` never reaches, and that never ends. So when another one stops with an error, everybody stops: a worker asks now and then
+    const poll = () => p('if (UNLIKELY(__atomic_load_n(w->stop, __ATOMIC_RELAXED))) rt_kid_stops();'), long = ss => ss.some(s => s.s === 'for' || s.s === 'loop' || s.s === 'call' && fm.has(s.f) || [s.body, s.a, s.b].some(b => Array.isArray(b) && long(b)));
+    // a loop that tries things, see runtime/split.h. What a row hands back lies in a block, for some rows at a time: first what they add to each sum, then one column after the other
+    const sum = (l, k, v) => `*(${CT[l.t]}_ *)(out + (${k ? `${k} * (i64)(hi - lo) + ` : ''}${v} - lo) * 8)`, cells = (own, sums, way) => { p(`P at = out + ${sums.length * 8} * (i64)(hi - lo);`); for (const c of own) p(`rt_split_cells(at, (P)${c.store.cols.length > 1 ? `&${col(c)}->c${c.id}` : col(c)}, sizeof(${stT(c.store)}), ${SZ[c.w]}, lo, hi, ${way}); at += ${SZ[c.w]} * (i64)(hi - lo);`); };
     const apart = (s, v) => {
-      const sp = `sp${s.id}`, { own, sums } = s.split, part = (l, k) => `*(${CT[l.t]} *)rt_split_part(&${sp}, ${k}, ${v})`, i = ind, inner = ss => { ind += '  '; stmts(ss); ind = ind.slice(2); };
-      p(`{ Split ${sp}; rt_split_begin(&${sp}, ${x(s.hi)}, ${sums.length * 8 + own.reduce((a, c) => a + SZ[c.w], 0)}); while (rt_split_next(&${sp})) {`); ind += '  ';
-      p(`for (i64 ${v} = ${sp}.lo; ${v} < ${sp}.hi; ${v}++) {`); alias.set(s.id, v); ind += '  ';
-      p(`if (${sp}.got) {${sums.map((l, k) => ` l${l.id} = ${part(l, k)};`).join('')} } else {`); inner(s.body.slice(0, -1)); p('}');
-      if (sums.length) { p(`if (${sp}.kid) {${sums.map((l, k) => ` ${part(l, k)} = l${l.id};`).join('')} } else {`); inner(s.body.slice(-1)); p('}'); }
-      alias.delete(s.id); ind = ind.slice(2); p('}');
-      for (const c of own) p(`rt_split_cells(&${sp}, ${sums.length}, (P)${c.store.cols.length > 1 ? `&${c.store.name}->c${c.id}` : c.store.name}, sizeof(${stT(c.store)}), ${SZ[c.w]});`);
-      p(`rt_split_end(&${sp});`); ind = i; p('} }');
+      const sp = `sp${s.id}`, { own, sums } = s.split, l = crew.loops.find(l => l.s === s), i = ind, more = () => { ind += '  '; }, less = () => { ind = ind.slice(2); };
+      p(`{ Split ${sp}; const With$${l.id} with = { ${l.takes.map(k => 'l' + k).join(', ') || 0} };`); more();
+      p(`rt_split_begin(&${sp}, ${x(s.hi)}, ${sums.length * 8 + own.reduce((a, c) => a + SZ[c.w], 0)}, ${[...[...l.changed].map(S => `(i64)sizeof(${stT(S)}) * ${S.table.n.id}`), ...l.keys.map(T => `(i64)${T.hc.id} * 8`)].join(' + ') || 0}, ${[...l.changed].map(S => `(i64)sizeof(${stT(S)})`).join(' + ') || 0}, ${l.changed.size}, ${[...new Set([...l.changed].map(S => S.table))].map(T => `(i64)${T.cap.id}`).join(' + ') || 0}, kid$${l.id}, &with);`);
+      p(`while (rt_split_next(&${sp})) {`); more(); p(`const i32 lo = ${sp}.lo, hi = ${sp}.hi; const P out = ${sp}.out;`);
+      p(`if (${sp}.got) {`); more(); if (sums.length) { p(`for (i64 ${v} = lo; ${v} < hi; ${v}++) {`); more(); sums.forEach((l, k) => p(`l${l.id} = ${sum(l, k, v)};`)); stmts(s.body.slice(-1)); less(); p('}'); } if (own.length) cells(own, sums, false); less();
+      p(`} else for (i64 ${v} = lo; ${v} < hi; ${v}++) {`); more(); alias.set(s.id, v); stmts(s.body); alias.delete(s.id); less(); p('}'); ind = i; p('} }');
+    };
+    const work = ({ s, takes, changed, keys }) => { // what a worker does: it copies what a trial can change, and then takes piece after piece
+      const v = `ix${s.id}`, { own, sums } = s.split, news = new Set(keys.map(T => T.h.id)); f.params = [];
+      p('i32 at = -1, lo, hi; P out;'); p(`while (rt_kid_next(s, &at, &lo, &hi, &out)) {`); ind += '  '; p(`for (i64 ${v} = lo; ${v} < hi; ${v}++) {`); ind += '  '; alias.set(s.id, v); stmts(s.body.slice(0, -1)); alias.delete(s.id); sums.forEach((l, k) => p(`${sum(l, k, v)} = l${l.id};`)); ind = ind.slice(2); p('}'); if (own.length) cells(own, sums, true); ind = ind.slice(2); p('}');
+      return [`const With$${loop.id} *const with = s->with; Kid *const w = (Kid *)rt_kid_alloc(sizeof(Kid)); w->low = (P)__builtin_frame_address(0) - KID_STACK + KID_SPARE; w->stop = &s->stop;`, ...takes.map(k => `l${k} = with->l${k};`),
+        ...crew.stores.map(S => `w->${S.name} = ${changed.has(S) ? `(${stT(S)} *)rt_kid_col((P)${S.name}, sizeof(${stT(S)}), ${S.table.n.id}, ${S.table.cap.id}, ${prog.stores.indexOf(S)})` : S.name};`),
+        ...crew.globals.map(({ id }) => `w->${id} = ${news.has(id) ? `rt_kid_copy(${id}, (i64)${id.replace(/^h\$/, 'hc$')} * 8)` : id.startsWith('ul$') ? 0 : id.startsWith('us$') ? `rt_kid_list(${id}, 8)` : id};`)];
     };
     // i32 list loops use the wide index for addressing but the plain local for values
-    const lx = x; void lx; stmts(f.body);
-    w(heads[fi] + ' {'); const ps = new Set(f.params), by = {}; f.locals.forEach((t, i) => { if (!ps.has(i)) (by[CT[t]] ??= []).push('l' + i); });
-    for (const t in by) w(`  ${t === 'P' ? 'P ' + by[t].join(', ') : t + ' ' + by[t].join(', ')};`); for (const c of cols) w(`  HOIST(${stT(c)}, ${c.name})`); if (again?.has(f.name)) w('  if (UNLIKELY((P)__builtin_frame_address(0) < rt_low)) rt_trap(T_STACK, 0, 0, 0);'); body.forEach(w); w('}');
-  });
+    let first = []; if (loop) first = work(loop); else stmts(f.body);
+    w(head + ' {'); const ps = new Set(f.params), by = {}; f.locals.forEach((t, i) => { if (!ps.has(i)) (by[CT[t]] ??= []).push('l' + i); });
+    for (const t in by) w(`  ${t === 'P' ? 'P ' + by[t].join(', ') : t + ' ' + by[t].join(', ')};`); first.forEach(l => w('  ' + l)); for (const c of cols) w(`  ${kid ? 'KHOIST' : 'HOIST'}(${stT(c)}, ${c.name})`); if (!loop && alone && again?.has(f.name)) w(`  if (UNLIKELY((P)__builtin_frame_address(0) < ${kid ? 'w->low' : 'rt_low'})) rt_trap(T_STACK, 0, 0, 0);`); body.forEach(w); w('}');
+  };
+  if (crew) for (const l of crew.loops) w(`typedef struct { ${l.takes.map(k => `${CT[l.f.locals[k]]} l${k};`).join(' ') || 'char none;'} } With$${l.id}; // the variables around the loop in ${l.f.name}`);
+  prog.funcs.forEach((f, i) => write(f, heads[i]));
+  if (crew) { crew.funcs.forEach(f => write(f, kid(f), true)); crew.loops.forEach(l => write({ ...l.f }, `static void kid$${l.id}(Split *s)`, true, l)); }
   w(`static const char *const relva_files[] = { ${files.map(f => '"' + [...new TextEncoder().encode(f)].map(b => '\\' + b.toString(8).padStart(3, '0')).join('') + '"').join(', ')} };`);
   if (lib) {
     // everything of the program's own that belongs to one world, and how it is put aside for another one
