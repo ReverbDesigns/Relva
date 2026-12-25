@@ -12,23 +12,26 @@ async function wrap(name, body = null) {
   if (/^\s*(import|export)\b/m.test(plain)) die(`${name}: an import or export was left over`);
   return `// ===== src/${name}.js\nconst ${name}$ = (() => {\n${plain}\nreturn { ${names.join(', ')} };\n})();\n`;
 }
-let core = ''; for (const m of ['syntax', 'types', 'check', 'layout', 'lower', 'emit_c', 'emit_wasm', 'relva']) core += await wrap(m);
+let core = ''; for (const m of ['syntax', 'types', 'check', 'layout', 'lower', 'trace_lower', 'emit_c', 'emit_wasm', 'relva']) core += await wrap(m);
 core = `const Relva = (() => {\n${core}return relva$;\n})();`;
-const worker = await wrap('host') + `
+const worker = await wrap('host') + await wrap('trace') + `
 const { instantiate, Stop } = host$; let P, fb, W, H, flush = () => {};
 onmessage = ({ data: m }) => {
+  const trace = m.trace && trace$.traceRecorder(m.trace);
+  let sent = false; const finishTrace = () => { if (trace && !sent) { sent = true; postMessage({ replay: trace.result }); } };
+  const capture = trace && ((...site) => { if (sent) return; trace.capture(...site); if (trace.result.limit) finishTrace(); }); // a program that never ends has a recording too
   try {
     if (m.rt) { // a new program
       const bits = []; let size = 0, last = performance.now();
       flush = () => { if (bits.length) postMessage({ out: bits.splice(0).join('') }); last = performance.now(); };
       const write = s => { size += s.length; if (size > 300000) throw Object.assign(new Stop('it printed more than this page can show'), { line: 0 }); bits.push(s); if (performance.now() - last > 50) flush(); };
-      P = instantiate(new WebAssembly.Module(m.rt), m.bytes, m.data, { write }); if (m.w) { W = m.w; H = m.h; fb = P.screen(W, H); }
-      const t = performance.now(); P.main(); flush(); postMessage({ ms: performance.now() - t, frames: !!P.frame });
+      P = instantiate(new WebAssembly.Module(m.rt), m.bytes, m.data, { write, trace: capture }); if (m.w) { W = m.w; H = m.h; fb = P.screen(W, H); }
+      const t = performance.now(); P.main(); flush(); finishTrace(); postMessage({ ms: performance.now() - t, frames: !!P.frame });
     } else { // the next picture
       if (!m.still) { P.touch(m.x, m.y, m.down); P.frame(m.t); flush(); }
       const buf = m.buf || new ArrayBuffer(W * H * 4); new Uint8Array(buf).set(P.pixels(fb, W, H)); postMessage({ px: buf }, [buf]);
     }
-  } catch (e) { try { flush(); } catch {} postMessage({ stop: e instanceof Stop ? e.message : 'the program could not run here: ' + e.message, line: e.line || 0 }); }
+  } catch (e) { try { flush(); } catch {} finishTrace(); postMessage({ stop: e instanceof Stop ? e.message : 'the program could not run here: ' + e.message, line: e.line || 0 }); }
 };`;
 
 // ---- run things
@@ -37,7 +40,7 @@ function run(src, what) {
   let out = ''; const p = instantiate(rt, c.bytes, c.data, { write: s => { out += s; } }); p.screen(320, 320);
   try { p.main(); if (p.frame) for (let i = 0; i < 120; i++) p.frame(i / 60); } catch (e) { die(`${what} stopped: ${e.message} (line ${e.line})`); } return { out };
 }
-const EXAMPLES = [['whatif', 'What if?'], ['cities', 'Delete a city'], ['koi', 'Koi pond'], ['maze', 'Maze'], ['undo', 'All or nothing'], ['words', 'Count words'], ['sparks', '12,000 sparks'], ['stale', 'Refused: stale link', 1], ['race', 'Refused: data race', 1]].map(([id, name, no]) => {
+const EXAMPLES = [['whatif', 'What if?'], ['rollback', 'Trace a rollback'], ['cities', 'Delete a city'], ['koi', 'Koi pond'], ['maze', 'Maze'], ['undo', 'All or nothing'], ['words', 'Count words'], ['sparks', '12,000 sparks'], ['stale', 'Refused: stale link', 1], ['race', 'Refused: data race', 1]].map(([id, name, no]) => {
   const src = read(`examples/${id}.rv`), r = run(src, id); if (!!r.errors !== !!no) die(`${id}: ${r.errors ? r.errors.join('\n') : 'this should not compile'}`); return { id, name, src, no: no || 0 };
 });
 EXAMPLES.push({ id: 'guide', name: 'From the guide', src: TOUR[0].c, no: 0 }, { id: 'own', name: 'Blank page', src: 'print("Hello")\n', no: 0 });
@@ -55,9 +58,9 @@ const tok = k => Object.values(R).reduce((a, r) => a + r[k].tokens, 0), a = tok(
 const big = [['Half', `the code. All seven programs take ${n0(a)} words and symbols, against ${n0(b)} in safe Rust.`], [`${x1(R.trees.rust.ms / R.trees.relva.ms)}×`, 'faster than safe Rust at building trees, where every node is normally an allocation of its own.'], [`${x1(R.words.relva.ms / R.words.rust_expert.ms)}×`, 'slower than hand-tuned Rust at counting words, its weakest result here.']].map(([n, t]) => `<div><strong>${n}</strong>${t}</div>`).join('');
 const T = JSON.parse(read('tests/results.json')), tests = `How this was checked: ${T.run} test programs, each run four ways, one of them as native code under memory detectors, and ${T.refused} more that the compiler has to refuse. Then ${n0(T.random)} random programs, whose ${n0(T.lines)} lines of output all matched a separate model of the rules, and ${n0(T.loops)} random parallel loops, ${n0(T.trials)} of them with questions that take everything back. They gave the same answers on one to four processors. That is good evidence and not a proof.`;
 
-const fill = { LINES: String(EXAMPLES.find(e => e.id === 'koi').src.trimEnd().split('\n').length), BARS: bars, BIG: big, TOUR: cards, TESTS: tests, RUNTIME: rtBytes.toString('base64'), WORKER: worker, CORE: core, HIGHLIGHT: read('web/highlight.js').replace(/^export /gm, '') };
+const fill = { DEBUGGER: read('web/debugger.js'), LINES: String(EXAMPLES.find(e => e.id === 'koi').src.trimEnd().split('\n').length), BARS: bars, BIG: big, TOUR: cards, TESTS: tests, RUNTIME: rtBytes.toString('base64'), WORKER: worker, CORE: core, HIGHLIGHT: read('web/highlight.js').replace(/^export /gm, '') };
 let page = page0.replace('/*EXAMPLES*/[]', () => JSON.stringify(EXAMPLES, null, 1).replace(/</g, '\\u003c'));
-for (const [k, v] of Object.entries(fill)) { if (['WORKER', 'CORE', 'HIGHLIGHT', 'RUNTIME'].includes(k) && /<\/script|<!--/i.test(v)) die(`${k} would end its script early`); if (!page.includes(`<!--${k}-->`)) die(`no place for ${k}`); page = page.replace(`<!--${k}-->`, () => v); }
+for (const [k, v] of Object.entries(fill)) { if (['DEBUGGER', 'WORKER', 'CORE', 'HIGHLIGHT', 'RUNTIME'].includes(k) && /<\/script|<!--/i.test(v)) die(`${k} would end its script early`); if (!page.includes(`<!--${k}-->`)) die(`no place for ${k}`); page = page.replace(`<!--${k}-->`, () => v); }
 fs.writeFileSync(path.join(root, 'docs/index.html'), page); console.log(`docs/index.html: ${(page.length / 1024).toFixed(0)} KB`, tally);
 
 // ---- the bakery's rota, as a page of its own at /rota/

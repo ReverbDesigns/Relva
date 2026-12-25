@@ -4,6 +4,7 @@ Versions count in hundredths now, because 0.6 sounded closer to finished than it
 
 ## After 0.10
 
+* **Watch an `attempt` in the playground.** Press **Debug** to record a program, then step through it in both directions. New rows are green, changed fields amber and deleted rows red, and a row that goes along says why. At `reject` you see everything come back. [How it works](https://github.com/ReverbDesigns/Relva/blob/main/docs/debugger.md).
 * **Moving a row between many `back` lists is fast again.** 0.10 went through all lists each time it ran out of room. With a million places on a map and 200 units, 100,000 moves took 560 ms, and take 9 ms now, as in 0.09.
 * **One long `attempt` no longer piles up memory.** 16 million rows that moved from one `back` list to another inside a single `attempt` took 124 MB, and take 13 MB now.
 * **An empty list in one half of an `if` learns its type from the other half.** `let tags = if let p = to { [t for t in p.tags] } else { [] }` needed a variable with a type before. It works for `else if` and the arms of a `match` too.

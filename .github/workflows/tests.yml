@@ -15,6 +15,8 @@ jobs:
           node-version: 22
       - name: Test programs, four ways each
         run: node tests/run.mjs
+      - name: Speculative debugger
+        run: node tests/trace.mjs
       - name: Real files on a real disk
         run: node tests/disk.mjs
       - name: Costs that follow the size of a change
@@ -90,6 +92,8 @@ jobs:
         run: node tests/visualc.mjs
       - name: Test programs, four ways each
         run: node tests/run.mjs
+      - name: Speculative debugger
+        run: node tests/trace.mjs
       - name: Real files on a real disk
         run: node tests/disk.mjs
       - name: Letters in a console, printed and typed

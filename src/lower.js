@@ -484,7 +484,8 @@ export class Lower {
         this.rejects = [...(this.rejects || []), { lb: rej, depth: this.frames.length, answer }]; this.trail = true; this.block(what); this.trail = nested; this.rejects.pop();
         if (!this.dead) {
           leave(); for (const { c, u, m } of logs) this.iff(cmp('gt', LEN(u.log), m), () => { if (nested) this.callv(this.mergeFn(c), [m, outer]); else if (u.heap) this.callv(this.doneFn(c), []); else this.st('i32', u.log, 0, I(0)); });
-          for (const x of vs) if (x.l) this.drop(x.v.t, x.l); if (printed) this.callv('rt_unhold', [J(-1)]); this.br(done);
+          for (const x of vs) if (x.l) this.drop(x.v.t, x.l); if (printed) this.callv('rt_unhold', [J(-1)]);
+          this.traceStep?.('Keep'); this.br(done);
         }
       });
       for (const T of news) {
@@ -499,6 +500,7 @@ export class Lower {
         else { const p = x.m.l[0], el = x.v.t.of; this.iff(cmp('gt', LEN(p), x.len), () => { if (this.heap(el)) { const i = this.loc('i32'), y = this.into(() => this.drop(el, this.loadAt(el, this.tmp(this.elem(p, i, el))))); this.emit({ s: 'for', id: i.id, t: 'i32', lo: x.len, hi: this.tmp(LEN(p)), body: y.r }); } this.st('i32', p, 0, x.len); }); }
         if (x.m.flag) this.set(x.m.flag, x.fl);
       }
+      this.traceStep?.('Restore');
       if (els) this.block(els);
     });
     this.dead = false; this.pop();
@@ -506,6 +508,7 @@ export class Lower {
   sReject(s) {
     const r = this.rejects[this.rejects.length - 1];
     if (s.val) { this.withMuts(s.val, () => { this.push(); const v = this.ev(s.val); if (!this.dead) this.take(v).forEach((e, i) => this.set(r.answer[i], e)); this.pop(); }); if (this.dead) return; } // while everything is still as the block made it
+    this.traceStep?.('Reject', s, r.answer);
     this.exitTo(r.lb, r.depth);
   }
 
@@ -787,8 +790,8 @@ export class Lower {
       args.push(...this.use(v));
     });
     const r = this.ty.leaves(f.ret).map(l => this.loc(l.mt)), br = back.map(p => this.ty.leaves(p.t).map(l => this.loc(l.mt))), sp = f.commits && this.mortal.size && h.roots ? this.spill(h.roots) : null;
-    this.emit({ s: 'call', f: name, args, rets: [...r, ...br.flat()].map(l => l.id) }); if (sp) this.unspill(sp);
-    back.forEach((p, i) => { this.storeRaw(p, br[i]); if (p.pk === 'var' && this.vmap.get(p.v)?.flag) this.set(this.vmap.get(p.v).flag, I(1)); }); return { l: r, own: true };
+    this.traceLend?.(h, true); this.emit({ s: 'call', f: name, args, rets: [...r, ...br.flat()].map(l => l.id) }); if (sp) this.unspill(sp);
+    back.forEach((p, i) => { this.storeRaw(p, br[i]); if (p.pk === 'var' && this.vmap.get(p.v)?.flag) this.set(this.vmap.get(p.v).flag, I(1)); }); this.traceLend?.(h, false); return { l: r, own: true };
   }
 
   // ---- lists
@@ -1175,6 +1178,7 @@ export class Lower {
       this.iff(this.not(dead), () => this.ret());
       // 1. a row that needs a deleted row goes too
       if (this.cascading().length) { this.cascades.add(false); this.tmp(this.call('relva_cascade', 'i32', [])); }
+      this.traceStep?.('Marked');
       // 2. list the holes and work out the new row numbers
       const holes = (T, f) => this.forN(this.tmp(T.nd), k => f(this.tmp({ k: 'ld', t: 'r', w: 'r', p: { k: 'ea', t: 'p', p: T.ho, i: k, st: 4 }, off: 0 })), 'i32');
       for (const T of M) this.iff(T.nd, () => { this.gset(T.ho, this.call('rt_holes', 'p', [{ k: 'cptr', t: 'p', c: T.dead }, T.n, T.nd])); this.gset(T.rm, this.call('rt_renumber', 'p', [T.ho, T.nd, T.n])); });
