@@ -57,6 +57,7 @@ The question and the real change call the same function, so they can't come to d
 
 * **`attempt` takes about as long as careful undo by hand in JavaScript.** For a late flight, it takes 42 ns in a browser, and undo by hand 50. If bookings move too, it is 400 and 480. In Node, undo by hand is slightly ahead with the first, and Relva by a quarter with the second. That isn't true of every program: an outside evaluation moved two bookings among 100,000, and `attempt` took about twice as long as undo by hand ([field note 39](FIELD-NOTES.md)).
 * **Copying everything first, the way that can't go wrong in JavaScript, costs about 720,000 ns.**
+* **SQLite in memory, with `savepoint` and `rollback to`, takes about 4,500 ns for a late flight** where a native Relva program takes 18. For a few questions that is plenty ([the comparison](bench/peers/README.md#and-sqlite)).
 * **Four processors answer three times as fast.** 240,000 questions about 4,000 teams took about 250 ms on one, and under 90 on four, with the same answer.
 * **A slip of one line spoiled the data without a word** in 13 of 59 cases in JavaScript with undo by hand, and in none of 36 in Relva.
 

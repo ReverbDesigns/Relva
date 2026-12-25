@@ -1,0 +1,23 @@
+{
+  "commit": "5b1d497e0f250762957a7e4b64482bc9fb0b0d47",
+  "sqlite": "3.54.1",
+  "options": [
+    "-O3",
+    "-march=native",
+    "-DNDEBUG",
+    "-DSQLITE_THREADSAFE=0",
+    "-DSQLITE_DEFAULT_MEMSTATUS=0",
+    "-DSQLITE_OMIT_SHARED_CACHE",
+    "-DSQLITE_OMIT_AUTOINIT",
+    "-DSQLITE_OMIT_PROGRESS_CALLBACK",
+    "-DSQLITE_OMIT_DEPRECATED",
+    "-DSQLITE_LIKE_DOESNT_MATCH_BLOBS",
+    "-DSQLITE_MAX_EXPR_DEPTH=0"
+  ],
+  "processor": "Intel(R) Xeon(R) Processor @ 2.60GHz",
+  "gcc": "gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0",
+  "node": "v22.24.0",
+  "cpu": 2,
+  "rounds": 5,
+  "started": "2026-12-25T00:47:45Z"
+}

@@ -48,7 +48,7 @@ def team_oracle():
 def run(*cmd):
     return subprocess.check_output(cmd, text=True, timeout=150).strip()
 
-def run_case(case, engine, oracle, teams):
+def run_case(case, engine, oracle, teams, rounds=40):
     if engine in ('relva','world','world_expert'):
         argv = [W/(engine if case=='world' else case)]
     else:
@@ -79,8 +79,8 @@ def run_case(case, engine, oracle, teams):
     out=[]
     for idx,key,n in [(1,'late',50000),(2,'cancel',5000)]:
         name,score,ns=lines[idx].split()
-        require(name==key and int(score)==oracle[key]*40,(argv,lines[idx]))
-        out.append((key,'ns/query',int(ns)/(40*n)))
+        require(name==key and int(score)==oracle[key]*rounds,(argv,lines[idx]))
+        out.append((key,'ns/query',int(ns)/(rounds*n)))
     return out
 
 def summarize(rows):

@@ -42,6 +42,27 @@ The times are for the whole question, not for the undo alone. The Bevy and Flecs
 
 A cancelled flight writes 404 bytes of undo notes in 8 pieces, and 209 of them are for `back` lists.
 
+### And SQLite?
+
+A database can ask what if as well: `savepoint`, change something, look, `rollback to`. These are the same questions in [`sqlite.c`](sqlite.c), with SQLite 3.54.1 in memory. The middle of 5 rounds on the same Intel Xeon:
+
+| | Relva | SQLite | |
+|---|---:|---:|---:|
+| A late flight | 18 ns | 4,500 ns | about 250 times |
+| A cancelled flight | 182 ns | 34,200 ns | about 190 times |
+| 240,000 questions about teams | 0.23 s | 15.6 s | about 70 times |
+
+* **For a few questions, SQLite is fast enough.** It answers more than 400 questions about cancelled flights in the time of one picture at 60 a second. The difference counts when a program asks thousands.
+* **The rules needn't be written twice there either.** The same C function could end with `release` and keep its changes. But a rollback takes back only what is in the database, and not the variables, lists and output of the program around it.
+* **SQLite does far more than this**: files that survive a crash, queries, indexes, several programs at once. None of that is measured here.
+* **We tried to make it fast.** It is built with the options that its makers recommend for speed, every statement is prepared once, and one transaction stays open around all questions. Pages of 512 bytes were quicker than 1,024 or 4,096, and an index that holds all a query needs was quicker than a smaller one. The late flight as one recursive statement took 19,200 ns, so the table has the version with a statement for each step.
+
+Nobody from SQLite has looked at this version. Corrections are very welcome.
+
+```sh
+python3 bench/peers/sqlite.py    # about three minutes, and needs only Node, Python and gcc
+```
+
 ### Before the lists were arrays
 
 The same questions with the older lists, on two other processors:
@@ -62,12 +83,12 @@ A cancelled flight wrote 953 bytes of undo notes in 15 pieces, and 82.8% of that
 ## How it is checked
 
 * After the last frame, all versions of the game world have the same 200,000 units, down to the last bit of every position and speed. That holds across both processors too.
-* All 55,000 answers about flights are the same, and agree with a calculation in JavaScript. Afterwards the day is as it was before. The costs of the teams agree with a calculation in Python.
+* All 55,000 answers about flights are the same, and agree with a calculation in JavaScript. Afterwards the day is as it was before. The costs of the teams agree with a calculation in Python. SQLite has to pass the same checks. A rollback hides what a question did, so there we also compare the data just before it, for every flight.
 * Every run is a new process on one fixed core. The order changes from round to round, and the first round doesn't count.
 
 ## What this doesn't show
 
-* **Nobody from Bevy, Flecs or Odin has looked at these versions.** They were written with AI for this comparison. If you can make one faster, please open an issue or a pull request.
+* **Nobody from Bevy, Flecs or Odin has looked at these versions.** They were written for this comparison. If you can make one faster, please open an issue or a pull request.
 * It is one kind of game loop on one core, without drawing, physics or a network. The libraries can spread work over many cores, and so can Relva. None of that is measured here.
 * The servers are shared, and times vary by a quarter and more. Small differences mean nothing.
 
@@ -86,4 +107,4 @@ python3 bench/peers/fairness/block_probe.py  # other sizes of these notes, only 
 
 `--cpu 3` chooses the core. New results go to `local-results` and `.work`. The last two scripts look into the C code that Relva makes, and stop with an error if a newer compiler makes it differently.
 
-Every single measurement is in [`results`](results) and [`fairness/results`](fairness/results) for AMD, and in [`results/intel`](results/intel). The game world on AMD was measured with commit 2df198a and its what-if questions with 4a8a4d9 and 4067929; on Intel it was 5b4e194. The compiler makes the same code for the game world and the flights in 4a8a4d9 and 4067929. The what-if questions with the new lists are in [`results/intel-arrays`](results/intel-arrays), measured with d0df16e. The new lists change nothing in the code for the game world.
+Every single measurement is in [`results`](results) and [`fairness/results`](fairness/results) for AMD, and in [`results/intel`](results/intel). The game world on AMD was measured with commit 2df198a and its what-if questions with 4a8a4d9 and 4067929; on Intel it was 5b4e194. The compiler makes the same code for the game world and the flights in 4a8a4d9 and 4067929. The what-if questions with the new lists are in [`results/intel-arrays`](results/intel-arrays), measured with d0df16e. The new lists change nothing in the code for the game world. SQLite is in [`results/intel-sqlite`](results/intel-sqlite), measured with 5b1d497.
