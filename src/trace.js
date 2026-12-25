@@ -92,6 +92,7 @@ export function traceRecorder({ sites, types, tables }) {
     if (site.kind === 'Attempt') stack.push(steps.length);
     const step = { kind: site.kind, line: site.line, state, answer, depth: stack.length, attempt: stack.at(-1) };
     if (site.kind === 'Marked') { step.kind = 'Cascade'; step.line = commitLine; }
+    if (site.kind === 'Keep') step.line = steps[step.attempt].line;
     if (site.kind === 'Restore') {
       step.line = steps.at(-1).line;
       step.answer = steps.at(-1).answer;

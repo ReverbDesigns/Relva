@@ -19,7 +19,7 @@ Row numbers start at 1 and refer to the current snapshot. At `commit`, the debug
 
 ## How it works
 
-Only **Debug** asks the compiler for an instrumented WebAssembly program. The compiler emits calls at statement and transaction boundaries, after the answer of a `reject` is evaluated, and after the runtime restores the data. The [recorder](../src/trace.js) in the worker reads table columns using the compiler's layout and copies display values before WebAssembly can free or reuse the memory. The [replay controls](../web/debugger.js) use the resulting snapshots. **Run** and native builds have no trace calls.
+Only **Debug** uses the [tracing compiler pass](../src/trace_lower.js). It extends the ordinary lowering pass and uses its optional `traceStep` hook to observe transactions and compaction. It emits calls at statement and transaction boundaries, after the answer of a `reject` is evaluated, and after the runtime restores the data. The [recorder](../src/trace.js) in the worker reads table columns using the compiler's layout and copies display values before WebAssembly can free or reuse the memory. The [replay controls](../web/debugger.js) use the resulting snapshots. **Run** and native builds have no trace calls.
 
 This tool is for small examples. It records up to 500 steps, with at most 100 rows per table. Work and storage budgets can stop recording sooner. A warning identifies an incomplete trace. Execution continues and **Stop** cancels a running program. Long text, long lists and deeply nested values can be abbreviated. Changes beyond an ellipsis may be invisible.
 
