@@ -799,3 +799,27 @@ How long a chain takes to read depends on where its rows are in memory. For 50 r
 **The price:** `fork()` copied only the memory that a worker really changed. A thread copies whole columns. With 2 million rows, four workers took the peak from 132 to 520 MB. In return a round took 250 ms and not 300. If the copies would cost more than they save, or need more than half of the memory that is free, there are fewer workers or none.
 
 **Still open:** the playground has no workers, because GitHub Pages can't send the two headers that a page needs for them.
+
+### 53. A small deletion costs as much as the whole table
+
+**Status:** better, not solved. The tests are in `tests/14-cascade.txt` and `tests/cost.mjs`.
+
+**Happened:** taking one row out of a table of a million with a key took 16 ms, and 45 ms with links from other tables. Only asking, with `attempt { delete a; cascade(); reject }`, took 2.8 ms.
+
+**Why:** most of it was the key index, which was built anew after each `commit`. `cascade()` went through every row that could go along.
+
+**Now:** `cascade()` follows the `back` lists of the rows that go, if each link that takes rows along has one. After it has seen an eighth of all rows it goes through the tables as before, because then that is faster. If fewer than one row in 16 goes, and no key holds a link to rows that move, the index is corrected in place.
+
+As native programs, one row deleted, with a key:
+
+| Rows | Only asked | | `commit`, no links | | `commit`, with links and two tables that go along | |
+|---:|---:|---:|---:|---:|---:|---:|
+| | before | now | before | now | before | now |
+| 1,000 | 2.4 µs | 0.1 µs | 2.0 µs | 0.5 µs | 9.6 µs | 6.2 µs |
+| 10,000 | 39 µs | 0.5 µs | 23 µs | 10 µs | 93 µs | 67 µs |
+| 100,000 | 240 µs | 6 µs | 730 µs | 150 µs | 1.7 ms | 0.8 ms |
+| 1,000,000 | 2.8 ms | 0.03 ms | 16 ms | 2.1 ms | 45 ms | 20 ms |
+
+With up to 20,000 rows and a `commit` in each frame that takes 1 or 2% of them, nothing changes much.
+
+**What is left:** a `commit` still closes the gaps. So every row behind a deleted one gets a new number, and every link to those rows is corrected. Leaving gaps for a while would avoid that. But then every loop has to skip them, and the order of rows, the debugger and the calls from JavaScript and C rely on tables without gaps.

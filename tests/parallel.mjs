@@ -22,7 +22,8 @@ fn mix(a: int, b: int) -> int = (a * 31 + b) % 1000003
 fn ahead(p: P, n: int) -> int = attempt {
   new J(p, n); p.a += n; print("trying", n)
   if let q = p.up { q.m -= n; for j in [j for j in q.js] { if j.n % 2 == 0 { j.p = p } else { delete j } }; if n % 5 == 0 { delete q } }
-  reject sum(j.n * j.p.no for j in p.js where not doomed(j)) % 1000 + (p.up?.no ?? 9)
+  let went = if n % 3 == 0 { cascade() } else { 0 }
+  reject sum(j.n * j.p.no for j in p.js where not doomed(j)) % 1000 + (p.up?.no ?? 9) + went * 7
 }
 fn ahead2(p: P) -> float = attempt { bump_up(p, 7); if p.no % 3 == 0 { p.up = none }; let s = ["{j.n}" for j in p.js].join("-"); reject float(ahead(p, len(s))) * 0.3 }
 fn begin(more: bool) -> int {
@@ -47,7 +48,7 @@ function loop(seed) {
   const int = d => { const k = R(d > 2 ? 9 : 24); return k < 9 ? pick([...ints, ...ints, String(R(9))]) : k < 14 ? `(${int(d + 1)} ${pick(['+', '-', '*'])} ${int(d + 1)}) % ${7 + R(90)}` : k === 14 ? 'int(p.c)' : k === 15 ? `peek(p)` : k === 16 ? 'peek_up(p)' : k === 17 ? '(p.up?.a ?? 3)' : k === 18 ? '(p.up?.no ?? 5)' : k === 19 ? `mix(${int(d + 1)}, ${int(d + 1)})` : k === 20 ? 'sum(q.v for q in K)' : k === 21 ? `count(q for q in K where q.v > ${R(9)})` : k === 22 ? '(p.up?.up?.b ?? 1)' : 't'; };
   const float = d => { const k = R(d > 2 ? 4 : 10); return k < 4 ? pick(floats) : k < 7 ? `(${float(d + 1)} ${pick(['+', '-', '*'])} ${float(d + 1)}) * 0.5` : k === 7 ? `float(${int(d + 1)})` : k === 8 ? '(p.up?.f ?? 0.5)' : `sqrt(abs(${float(d + 1)}))`; };
   const cond = d => { const k = R(14); return k < 6 ? `${int(d + 1)} % ${2 + R(4)} == ${R(2)}` : k === 6 ? 'p.on' : k === 7 ? `${float(d + 1)} > ${R(5)}.5` : k === 8 ? 'doomed(p)' : k === 9 ? 'doomed(p.up)' : k === 10 ? 'asks(p)' : k === 11 ? `(${cond(d + 1)} ${pick(['and', 'or'])} ${cond(d + 1)})` : k === 12 ? 'p.up == none' : `any(q.v == ${int(d + 1)} for q in K)`; };
-  const trial = d => { const k = R(8); return k < 2 ? `p.m = ahead(p, ${int(0)} % 10)` : k === 2 ? `total += ahead(p, p.no % 4)` : k === 3 ? `${pick(['sum += ', 'p.f = '])}ahead2(p)` : k === 4 ? `p.m = len("{p.a}:{${int(0)}}")` : k === 5 ? `attempt { ${body(d + 1)}; if ${cond(0)} { reject } }${chance(40) ? ` else { ${body(d + 1)} }` : ''}` : `${pick(['p.m = ', 'total += ', 'p.b = '])}attempt { ${pick(['delete p', 'if let q = p.up { q.m += 3 }', 'new J(p, 3)', 'bump_up(p, 2)'])}; ${body(d + 1)}; reject ${int(0)} }`; };
+  const trial = d => { const k = R(8); return k < 2 ? `p.m = ahead(p, ${int(0)} % 10)` : k === 2 ? `total += ahead(p, p.no % 4)` : k === 3 ? `${pick(['sum += ', 'p.f = '])}ahead2(p)` : k === 4 ? `p.m = len("{p.a}:{${int(0)}}")` : k === 5 ? `attempt { ${body(d + 1)}; if ${cond(0)} { reject } }${chance(40) ? ` else { ${body(d + 1)} }` : ''}` : `${pick(['p.m = ', 'total += ', 'p.b = '])}attempt { ${pick(['delete p', 'if let q = p.up { q.m += 3 }', 'new J(p, 3)', 'delete p; p.m += cascade()', 'bump_up(p, 2)'])}; ${body(d + 1)}; reject ${int(0)} }`; };
   const stmt = d => {
     if (tries && d < 3 && chance(25)) return trial(d);
     const k = R(d > 2 ? 26 : 40); if (k < 9) return `${pick(['p.a', 'p.b', 'p.m', 'p.m', 'p.m'])} ${pick(['=', '+=', '='])} ${int(0)}`; if (k < 12) return `p.f ${pick(['=', '+='])} ${float(0)}`; if (k === 12) return `p.c = i32(${int(0)} % 100)`; if (k === 13) return `p.g = f32(${float(0)})`; if (k === 14) return 'p.on = not p.on';

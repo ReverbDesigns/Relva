@@ -540,7 +540,8 @@ Not caught: rows you no longer need but never delete. They stay, as in a databas
 
 ## What it costs
 
-* **A `commit` looks at every link that could point at a deleted row**, in every table that can hold one. Deleting one row costs almost as much as deleting many, so delete many and commit once, such as once per frame, per request or per batch. `cascade()` follows the same links, so asking it once for each row of a large table takes long.
+* **A `commit` looks at every link that could point at a deleted row**, in every table that can hold one. Deleting one row costs almost as much as deleting many, so delete many and commit once, such as once per frame, per request or per batch.
+* **`cascade()` costs what it finds, if there are `back` lists to follow.** That is so when each link that takes a row along, such as `team: Team` in `Job`, has one, such as `jobs: back Job.team`. Without them it looks at every row that could go along, so asking it once for each row of a large table takes long. The same goes for `doomed()` and the links that would be emptied.
 * **Rows that go along are found in a few passes over the tables.** When that isn't enough, as with a long chain of rows that need each other, the program lists once who needs whom and follows the list. So the time depends on the number of rows, and hardly on how deep a chain is or in which order it is stored.
 * **An `attempt` costs what it changes.** Just before the first change to a cell, the program saves the 64 bytes around it, and `reject` puts them back. A list that changes is saved whole, except a list in a variable that the block only adds to. A loop that changes a whole table saves the whole column.
 * **Tables stay dense and in order.** Closing the gaps moves the rows after the first deleted one.
@@ -584,6 +585,7 @@ What you get for it: links half the size of a pointer, no counting or checking w
 | `tests/lib.mjs` | programs called from C and C++, also under memory detectors, and random ones that have to give the same answers and errors as in JavaScript |
 | `tests/moved.mjs` | random low-level code, before and after the step that moves busy loops into functions of their own |
 | `tests/parallel.mjs` | random parallel loops, on 1 to 4 threads and row by row, natively and as WebAssembly, and under a detector for data races |
+| `tests/along.mjs` | random questions about what a deletion would take along, asked by every row of a `par for`, compared with a separate model, and under detectors |
 | `tests/fuzz.mjs` | random programs, compared with a separate model of the rules |
 
 The random programs of the last one come in four kinds, made in `tests/random`: tables with links, nested `attempt` blocks, values that are read and changed in the same statement, and loops over list positions, many of which have to stop at a bad index. Each one runs twice, the second time on a version of the runtime that overwrites freed memory and never uses it again. Every fiftieth of each kind also runs under the memory detectors.

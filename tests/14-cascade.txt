@@ -430,3 +430,85 @@ par for l in Log { l.at = none; l.n = len(doomed()) }
 === making one by hand
 print(Doomed("a"), Doomed("a", 2) == Doomed("a", rows: 2, emptied: 0), Doomed("a.b", emptied: 3))
 //> Doomed(name: "a", rows: 0, emptied: 0) true Doomed(name: "a.b", rows: 0, emptied: 3)
+=== along back lists, in a large table where little goes
+table Dept { no: int key, teams: back Team.dept }
+table Team { dept: Dept, no: int key, jobs: back Job.team, guests: back Job.guest }
+table Job { team: Team, guest: Team?, no: int key, tasks: back Task.job }
+table Task { job: Job, after: Task?, name: text key, next: back Task.after }
+for i in 0..300 { new Dept(i) }
+for i in 0..900 { new Team(Dept[i % 300]!, i) }
+for i in 0..2700 { new Job(Team[i % 900]!, if i % 5 == 0 { Team[(i + 1) % 900] } else { none }, i) }
+for i in 0..5400 { new Task(Job[i % 2700]!, if i > 0 { Task["t{i - 1}"] } else { none }, "t{i}") }
+fn ask(d: Dept) -> text = attempt { delete d; let n = cascade(); reject "{n} {["{x.name} {x.rows} {x.emptied}" for x in doomed()]}" }
+print(ask(Dept[7]!))
+print(ask(Dept[299]!), cascade(), len(doomed()))
+fn slow(d: Dept) -> int { attempt { delete d; cascade(); reject [t.no for t in Team where doomed(t)].len * 10000 + count(t for t in Task where doomed(t)) } }
+print(slow(Dept[7]!))
+attempt { delete Dept[1]!; print(cascade()); delete Dept[2]!; print(cascade(), cascade()); attempt { delete Team[3]!; print(cascade()); reject }; print(cascade(), len(doomed())); reject }
+print(len(doomed()))
+delete Dept[7]!
+delete Job[8]!
+commit
+print(len(Dept), len(Team), len(Job), len(Task), count(j for j in Job where j.guest != none), count(t for t in Task where t.after == none))
+print(Dept[7] == none, Team[307] == none, Job[8] == none, Task["t8"] == none, Task["t2708"] == none, Task["t9"]!.job.no, Task["t9"]!.after == none, Job[2699]!.team.dept.no)
+print(all(Team[t.no] == t for t in Team), all(Job[j.no] == j for j in Job), all(Task[t.name] == t for t in Task), all(Dept[d.no] == d for d in Dept))
+print(sum(len(t.jobs) for t in Team), sum(len(j.tasks) for j in Job), sum(len(t.guests) for t in Team), sum(len(t.next) for t in Task))
+//> 30 ["Dept 1 0", "Team 3 0", "Job 9 0", "Task 18 0", "Task.after 0 18"]
+//> 30 ["Dept 1 0", "Team 3 0", "Job 9 0", "Task 18 0", "Task.after 0 17"] 0 0
+//> 30018
+//> 0
+//> 299 897 2690 5380 540 19
+//> true true true true true 9 true 299
+//> true true true true
+//> 2690 5380 540 5361
+=== what if, asked by many rows at once, along back lists
+table Dept { no: int key, teams: back Team.dept, cost: int = 0, lost: int = 0 }
+table Team { dept: Dept, jobs: back Job.team }
+table Job { team: Team, buddy: Job?, n: int, fans: back Job.buddy }
+for i in 0..200 { new Dept(i) }
+for i in 0..600 { new Team(Dept[i % 200]!) }
+var last: Job? = none
+for t in Team { for k in 0..1 + t.dept.no % 4 { last = new Job(t, last, k + 1) } }
+par for d in Dept {
+  d.cost = attempt { delete d; let n = cascade(); reject n * 100 + sum(j.n for j in Job where doomed(j)) }
+  d.lost = attempt { delete d; cascade(); reject sum(x.emptied for x in doomed()) }
+}
+print([d.cost for d in Dept][0..8], sum(d.cost for d in Dept), sum(d.lost for d in Dept), len(doomed()), len(Job))
+//> [603, 909, 1218, 1530, 603, 909, 1218, 1530] 213000 599 0 1500
+=== a key with a link in it, after a commit that moved the rows it links to
+table Show { no: int }
+table Seat { show: Show key, no: int key, name: text }
+for i in 0..40 { new Show(i) }
+for s in Show { for k in 0..10 { new Seat(s, k, "{s.no}/{k}") } }
+fn right() -> bool = all(Seat[s.show, s.no] == s and s.name == "{s.show.no}/{s.no}" for s in Seat)
+delete Seat[first(Show)!, 3]!
+commit
+print(len(Seat), right())
+for s in Show { if s.no == 1 { delete s } }
+commit
+print(len(Show), len(Seat), right())
+new Show(99)
+for s in Show { if s.no == 99 { new Seat(s, 5, "99/5"); delete Seat[first(Show)!, 4]! } }
+commit
+print(len(Seat), right())
+//> 399 true
+//> 39 389 true
+//> 389 true
+=== a key with a link to its own table
+enum Place { Top, In(of: Folder) }
+table Folder { place: Place key, name: text key }
+fn path(f: Folder) -> text = match f.place { Top => f.name, In(up) => "{path(up)}/{f.name}" }
+for i in 0..20 { let a = new Folder(Top, "a{i}"); for k in 0..5 { let b = new Folder(In(a), "b{k}"); for z in 0..3 { new Folder(In(b), "c{z}") } } }
+fn right() -> bool = all(Folder[f.place, f.name] == f for f in Folder)
+let b = Folder[In(Folder[Top, "a2"]!), "b1"]!
+let c = Folder[In(b), "c1"]!
+print(path(c), len(Folder), right())
+delete c
+commit
+print(len(Folder), right())
+delete Folder[Top, "a3"]!
+commit
+print(len(Folder), right(), Folder[Top, "a3"] == none, path(Folder[In(Folder[In(Folder[Top, "a19"]!), "b4"]!), "c2"]!))
+//> a2/b1/c1 420 true
+//> 419 true
+//> 398 true true a19/b4/c2
