@@ -15,10 +15,11 @@ function run(src, on = runtime) {
     const c = compile(src, { trace, leaks: true });
     assert.ok(c.ok, c.errors.map(e => e.message).join('\n'));
     const module = new WebAssembly.Module(c.bytes);
+    const asks = WebAssembly.Module.imports(module).some(i => i.name === 'split');
     if (!trace) {
       assert.ok(!WebAssembly.Module.imports(module).some(i => i.name === 'rt_trace'));
-      assert.ok(!WebAssembly.Module.exports(module).some(i => i.kind === 'global'));
-    }
+      assert.equal(WebAssembly.Module.exports(module).some(i => i.kind === 'global'), asks); // only workers need them
+    } else assert.ok(!asks); // a recording has one order
     const log = trace && traceRecorder(structuredClone(c.prog.trace));
     let text = '';
     const p = instantiate(on, c.bytes, c.data, { trace: log?.capture, write: s => { text += s; } });
@@ -46,6 +47,7 @@ assert.deepEqual(restored.state, start.state);
 assert.equal(restored.state[2][0].cells[1], 'Train #1');
 
 const rota = run(example('whatif')).steps;
+assert.deepEqual(run(example('whatif').replace('par for', 'for')).steps, rota);
 assert.deepEqual(rota.filter(s => s.kind === 'Restore').map(s => s.answer), ['976', '936', '912']);
 assert.equal(rota.find(s => s.kind === 'Reject').state[0][1].cells[3], '[Shift #2, Shift #4, Shift #10]');
 for (const s of rota.filter(s => s.kind === 'Attempt')) assert.deepEqual(s.state, rota[s.end].state);

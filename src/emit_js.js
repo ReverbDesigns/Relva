@@ -8,7 +8,7 @@ const LISTED = { int: 'toWhole' }, CHECK = { int: 'toInt', i32: 'toI32', byte: '
 const RESERVED = new Set('arguments await break case catch class const continue debugger default delete do else enum eval export extends false finally for function if implements import in instanceof interface let new null package private protected public return static super switch this throw true try typeof var void while with yield'.split(' '));
 
 // `js` is what lower.js says about the border. Returns the two files as text, or why it can't be done
-export function emitJs({ js, bytes, data, files, leftOut }, { name, glue, runtime, base64 }) {
+export function emitJs({ js, bytes, data, files, leftOut, trials }, { name, glue, crew, runtime, base64 }) {
   const { types, rows, doors } = js;
   for (const t of types) if (t[0] === 'enum') for (const [v, fs] of t[2]) if (fs.some(f => f[0] === 'kind')) return { error: `\`${t[1]}.${v}\` has a field called \`kind\`, but JavaScript needs that word for the name of the case`, hint: 'give the field another name' };
   for (const t of rows) if (t.fields.some(f => f[0] === 'gone')) return { error: `\`${t.name}\` has a field called \`gone\`, but JavaScript needs that word to ask whether the row still exists`, hint: 'give the field another name' };
@@ -78,6 +78,8 @@ const LEFT_OUT = ${lit(leftOut)};
 const PROGRAM = '${base64(bytes)}';
 const DATA = '${base64(data)}';
 const RUNTIME = '${base64(runtime)}';
+const TRIALS = ${trials && crew ? lit(trials) : 'null'}; // for each loop that tries things: how many bytes a row hands back
+${trials && crew ? `const Crew = (() => {\n${crew.replace(/^export /gm, '')}\nreturn { hire, split };\n})();\n` : ''}
 
 // What JavaScript sees of the rows, and what it can call. This half fits this program only
 function border({ mem, text, int, long, row, toInt, toWhole, put, toI32, toByte, toFloat, toBool, toText, toRow, lost, shape, odd, many, list, wrong, inside, ready, place, fell, moved, said }) {
@@ -105,6 +107,8 @@ export interface Options {
   input?: string;
   /** The files that the program can read, and where the ones it writes end up. */
   files?: Map<string, string>;
+  /** How many threads a \`par for\` may use when it tries things in an \`attempt\`. Without it, one row comes after the other. A page needs to be cross-origin isolated for this. */
+  workers?: number;
 }
 /** Starts a world of its own. It resolves once the statements of ${name} outside of functions have run. */
 export function start(options?: Options): Promise<World>;

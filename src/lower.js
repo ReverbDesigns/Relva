@@ -513,7 +513,7 @@ export class Lower {
   }
 
   // ---- loops
-  // A `par for` that tries things, or builds text and lists. As a native program, each worker is a copy of the whole process: see runtime/split.h. Two things come back out of it, and
+  // A `par for` that tries things, or builds text and lists. Each worker gets a world of its own: see split.js. Two things come back out of it, and
   // `split` names them: some cells of each worker's own rows, and what each row adds to a sum. The sums are added up row by row, so the answer is the same everywhere
   apart(s, g, n, eff, run, body) {
     const own = [...eff.last.writes.keys()].flatMap(f => this.tmap.get(f.owner).f.get(f)), sums = s.red.map(v => [v, this.vmap.get(v), this.loc(this.vmap.get(v).l[0].t)]), r = this.loc('r');

@@ -3,7 +3,7 @@ export class Stopped extends Error { name = 'Stopped' } // the program stopped w
 export class Gone extends Error { name = 'Gone' } // the row was deleted, but JavaScript still used it
 
 const WHY = { 1: (a, b) => `index ${a} is outside a list of length ${b}`, 2: () => '`!` was used on `none`', 3: () => 'division by zero', 5: () => 'this assert is false', 6: () => 'a row with this key already exists', 7: () => 'the number got too big for its type', 8: () => 'out of memory', 9: a => `a size or count of ${a} is not possible` };
-const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)), a_ = s => `${/^[aeiou]/i.test(s) ? 'an' : 'a'} ${s}`; let modules;
+const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)), a_ = s => `${/^[aeiou]/i.test(s) ? 'an' : 'a'} ${s}`; let modules, crew;
 // What a row knows about itself: its table, its place in the list of links in use, and its number as of the last look. Only `tableOf` and `number` can see it, and no page can reach those
 let tableOf, number;
 class Held {
@@ -11,9 +11,10 @@ class Held {
   static #_ = (tableOf = v => typeof v === 'object' && v !== null && #T in v ? v.#T : null, number = v => { const now = v.#T.now; if (v.#seen !== now.moves) { v.#n = now.where(v.#place); v.#seen = now.moves; } return v.#n; });
 }
 
-export async function start({ print = line => console.log(line), seed, args = [], input = '', files = new Map() } = {}) {
+export async function start({ print = line => console.log(line), seed, args = [], input = '', files = new Map(), workers = 0 } = {}) {
   if (!(files instanceof Map)) throw new TypeError('start: `files` needs a Map from file names to texts');
   if (seed !== undefined && !Number.isSafeInteger(seed)) throw new TypeError('start: `seed` needs a whole number');
+  if (!Number.isSafeInteger(workers) || workers < 0) throw new TypeError('start: `workers` needs a whole number that is not negative');
   const [runtime, program] = await (modules ??= Promise.all([RUNTIME, PROGRAM].map(s => WebAssembly.compile(bytes(s)))));
   let rt, stopped = null, view = null, rest = '', opened = null; const lines = [], utf8 = new TextEncoder(), dec = new TextDecoder('utf-8', { ignoreBOM: true }), out = new TextDecoder('utf-8', { ignoreBOM: true }), words = utf8.encode(args.map(a => a + '\0').join('')), typed = utf8.encode(input);
   const mem = () => view?.buffer === rt.memory.buffer ? view : view = new DataView(rt.memory.buffer), at = (p, n) => new Uint8Array(rt.memory.buffer, p, n), chars = (p, n) => dec.decode(at(p, n));
@@ -25,7 +26,8 @@ export async function start({ print = line => console.log(line), seed, args = []
     trap(code, where, a, b) { const line = where & 0xFFFFFF, file = FILES[where >> 24]; throw Object.assign(new Stopped(`${code === 4 ? chars(Number(a) + 8, Number(b)) : WHY[code]?.(a, b) ?? 'the program stopped'} (line ${line} of ${file})`), { line, file }); },
   };
   rt = (await WebAssembly.instantiate(runtime, { host })).exports; const data = bytes(DATA), db = data.length ? rt.rt_alloc(BigInt(data.length)) : 0; if (data.length) at(db, data.length).set(data);
-  const P = (await WebAssembly.instantiate(program, { rt, env: { db } })).exports;
+  if (TRIALS && workers > 1 && !((crew = Crew.hire(workers, crew)) && await crew.up)) console.warn('start: there are no workers, because ' + (typeof SharedArrayBuffer === 'function' ? 'they could not be started' : 'this page is not cross-origin isolated') + '. The program does everything on one thread');
+  const P = (await WebAssembly.instantiate(program, { rt, env: { db, split: TRIALS && workers > 1 && crew ? Crew.split(() => crew, TRIALS, { runtime, program, db }, () => ({ rt, P }), workers) : () => -1073741824 } })).exports;
 
   // Everything that runs the program goes through here. `read` turns the answer into a JavaScript value. That comes first, because `print` may call the program again, and then rows move
   const alive = () => { if (stopped) throw new Stopped(`this world stopped earlier, so it takes no more calls: ${stopped.message}`); };
