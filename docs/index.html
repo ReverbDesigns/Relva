@@ -241,7 +241,7 @@ print(total)</pre><pre>175000.0</pre><button class="quiet" type="button" data-n=
     <tr><td>A whole number too large for its type</td><td class="stop">Wraps, or stops with <code>--checked</code>, like Rust’s two build modes</td></tr>
     <tr><td>Rows you no longer need but never delete</td><td class="free">Not caught, they stay</td></tr>
   </tbody></table>
-  <p>How this was checked: 227 test programs, each run four ways, one of them as native code under memory detectors, and 162 more that the compiler has to refuse. Then 4,000 random programs, whose 120,772 lines of output all matched a separate model of the rules, and 1,555 random parallel loops, 448 of them with questions that take everything back. They gave the same answers on one to four processors. That is good evidence and not a proof.</p>
+  <p>How this was checked: 227 test programs, each run four ways, one of them as native code under memory detectors, and 163 more that the compiler has to refuse. Then 4,000 random programs, whose 120,772 lines of output all matched a separate model of the rules, and 1,555 random parallel loops, 448 of them with questions that take everything back. They gave the same answers on one to four processors. That is good evidence and not a proof.</p>
 </section>
 
 <section class="band deep" id="limits">
@@ -902,7 +902,7 @@ class Checker {
   recover(s, f) {
     const { fx, mod } = this, scopes = fx.scopes.length, loops = fx.loops.length, was = this.save();
     try { f(); } catch (e) {
-      const d = fx.inst.decl; if (e instanceof RelvaError && !e.silent && d.params.some(p => !p.type)) e.message += ` (while using \`${d.name}\` with ${fx.inst.params.map(p => '`' + tstr(p.t) + '`').join(', ')})`;
+      const d = fx.inst.decl; if (e instanceof RelvaError && !e.silent && d.params?.some(p => !p.type)) e.message += ` (while using \`${d.name}\` with ${fx.inst.params.map(p => '`' + tstr(p.t) + '`').join(', ')})`;
       this.keep(e); this.fx = fx; this.mod = mod; fx.scopes.length = scopes; fx.loops.length = loops; this.load(was); fx.dead = fx.warned = fx.failed = true;
       if (s.k === 'Let') this.declare(s.name, INT, s.pos, true).lost = true; if (s.k === 'Assign' && s.place.k === 'Name') this.fx.weak.delete(this.seek(s.place.n));
     }

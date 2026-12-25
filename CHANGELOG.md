@@ -6,6 +6,8 @@ Versions count in hundredths now, because 0.6 sounded closer to finished than it
 
 * **An empty list in one half of an `if` learns its type from the other half.** `let tags = if let p = to { [t for t in p.tags] } else { [] }` needed a variable with a type before. It works for `else if` and the arms of a `match` too.
 * **Choosing between two `back` lists no longer crashes the compiler.** `len(if c { a.jobs } else { b.jobs })` stopped it with an exception, and so did a loop, `sum` or `first` over such a choice, a `match`, and a function that returns a `back` list. Now each of them gets a message with its line, and the message says what to write: `(if c { a } else { b }).jobs`.
+* **A mistake inside a block that is a default value,** as in `id: int = attempt { ... }`, gets its message now. It made the compiler itself break down.
+* **Two files that use each other** show no false mistakes in an editor any more. `relva lsp` now knows which of the two is the program.
 
 ## 0.10
 
@@ -15,6 +17,7 @@ Versions count in hundredths now, because 0.6 sounded closer to finished than it
 * **A key can't lose its link any more.** With `k: Other? key`, deleting two rows of `Other` left two rows with the key `none`, and lookups found only one of them. Such a key is refused now if the program ever deletes rows of that table for good. Trying it in an `attempt` that takes it back is fine. `Other key`, without the `?`, is fine: there the row goes along.
 * **A function can end with an `attempt`** whose block always rejects and whose `else` always returns. The compiler used to say that the function can reach its end.
 * **A loop over a very wide range is as fast as any other** in a browser. From `-5e18` to `5e18` are more numbers than an `int` can count, and such a loop in the main program never got its fast code.
+* **`for _ in 0..3 order by ...`** works. It was refused by mistake.
 * **Mistakes show while you type.** `relva lsp` is a language server for any editor that can talk to one, such as Neovim, Helix or Zed. It shows every mistake with its hint, also in the other files a program uses, and counts what is not saved yet.
 * **An extension for VS Code** in `editors/vscode` colours `.rv` files and has that server inside, so there is nothing else to install.
 * **`back` lists are much faster to read.** The rows of a list, such as `t.jobs`, lie side by side now, and no longer in a chain. On an Intel Xeon, 240,000 questions about 4,000 teams take 251 ms on one core and not 1,115, and a question about a cancelled flight about a third less. Changing the lists costs more than before: giving a row to another list takes about 130 ns and not 22 if the lists have 50 rows, and a new row in a list 41 ns and not 18. Reading such a list once makes up for several changes. [Field note 50](FIELD-NOTES.md) has all the numbers.

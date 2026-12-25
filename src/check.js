@@ -50,7 +50,7 @@ export class Checker {
   recover(s, f) {
     const { fx, mod } = this, scopes = fx.scopes.length, loops = fx.loops.length, was = this.save();
     try { f(); } catch (e) {
-      const d = fx.inst.decl; if (e instanceof RelvaError && !e.silent && d.params.some(p => !p.type)) e.message += ` (while using \`${d.name}\` with ${fx.inst.params.map(p => '`' + tstr(p.t) + '`').join(', ')})`;
+      const d = fx.inst.decl; if (e instanceof RelvaError && !e.silent && d.params?.some(p => !p.type)) e.message += ` (while using \`${d.name}\` with ${fx.inst.params.map(p => '`' + tstr(p.t) + '`').join(', ')})`;
       this.keep(e); this.fx = fx; this.mod = mod; fx.scopes.length = scopes; fx.loops.length = loops; this.load(was); fx.dead = fx.warned = fx.failed = true;
       if (s.k === 'Let') this.declare(s.name, INT, s.pos, true).lost = true; if (s.k === 'Assign' && s.place.k === 'Name') this.fx.weak.delete(this.seek(s.place.n));
     }
