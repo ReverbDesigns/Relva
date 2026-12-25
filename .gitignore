@@ -11,3 +11,5 @@ bench/rust/target/
 /editors/vscode/out/
 /editors/vscode/LICENSE
 *.vsix
+/python/dist/
+__pycache__/

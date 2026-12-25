@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "relva"
+dynamic = ["version"]
+description = "A programming language with undo built in: change the real data, read the answer, and take it all back"
+readme = "README.md"
+requires-python = ">=3.9"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Reverb Designs" }]
+keywords = ["programming-language", "compiler", "webassembly", "undo", "transactions", "what-if", "simulation"]
+
+[project.urls]
+Source = "https://github.com/ReverbDesigns/Relva"
+Playground = "https://reverbdesigns.github.io/Relva/"
+
+[project.scripts]
+relva = "relva:main"
+
+[tool.setuptools]
+packages = ["relva", "relva._lang", "relva._lang.bin", "relva._lang.src", "relva._lang.runtime"]
+
+[tool.setuptools.package-data]
+"*" = ["*"]
+
+[tool.setuptools.dynamic]
+version = { attr = "relva._version.__version__" }

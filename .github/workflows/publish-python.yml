@@ -1,0 +1,38 @@
+# Puts the version that package.json names on PyPI. Only by hand: Actions, publish-python, Run workflow.
+# No password is kept here. PyPI trusts this repository and the name of this file, so tell PyPI when one of them changes.
+name: publish-python
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ['3.9', '3.14']
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install --upgrade pip "setuptools>=77" wheel
+      - run: python python/test.py
+  publish:
+    needs: test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - run: python -m pip install --upgrade pip "setuptools>=77" wheel
+      - run: python python/pack.py dist
+      - uses: pypa/gh-action-pypi-publish@release/v1
