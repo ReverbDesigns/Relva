@@ -7,7 +7,7 @@ let args = process.argv.slice(2); const dd = args.indexOf('--'), given = dd < 0 
 const flags = args.filter(a => a.startsWith('--')), [cmd, file, ...more] = args.filter(a => !a.startsWith('--')), flag = f => flags.includes(f);
 if (cmd === 'lsp' && !file) { serve(); await new Promise(() => {}); } // it runs until the editor ends it. Some editors add `--stdio`, which is how it talks anyway
 const odd = flags.find(f => !['--wasm', '--checked', '--paranoid', '--js', '--lib'].includes(f)); if (odd) { console.error(`I don't know the option ${odd}`); process.exit(2); }
-const HELP = `Relva 0.10
+const HELP = `Relva 0.11
 
   relva run file.rv            compile to native code and run it
   relva run file.rv -- a b     give the program some words: \`args()\` is ["a", "b"]

@@ -2,7 +2,7 @@
 
 Versions count in hundredths now, because 0.6 sounded closer to finished than it is. What was called 0.1 to 0.6 is 0.01 to 0.06 here. Older commits and branches keep the old names. npm allows no zero in front of a number, so there 0.06 is written 0.0.6.
 
-## After 0.10
+## 0.11
 
 * **Asking what a deletion would take along no longer depends on the size of the tables.** `cascade()` and `doomed()` follow `back` lists where there are some. With a million rows, `attempt { delete a; cascade(); reject }` took 2.8 ms, and takes 0.03 ms now. Without `back` lists nothing changes.
 * **A `commit` of few rows is faster in large tables with a key.** The index is corrected and not built anew. With a million rows, taking one out of a table that nothing links to took 16 ms, and takes 2 ms now. In a browser the gain is smaller.
