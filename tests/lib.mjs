@@ -463,7 +463,10 @@ pub fn breaks(at: int, never: int) -> int {
   par for j in Job { all += attempt { var s = 0; for t in Team { j.team = t; s += len(t.jobs) }; assert(j.best != at); while j.best == never { s += 1 }; reject s } }
   return all
 }` }, `#ifdef _WIN32
-static int started = 1; static int threads(void) { return 1; }
+#include <windows.h>
+static volatile LONG started, ended; static int threads(void) { return started - ended; }
+static void NTAPI told(PVOID h, DWORD why, PVOID x) { (void)h; (void)x; if (why == DLL_THREAD_ATTACH) InterlockedIncrement(&started); if (why == DLL_THREAD_DETACH) InterlockedIncrement(&ended); } // Windows calls this in every thread
+__attribute__((section(".CRT$XLD"), used)) PIMAGE_TLS_CALLBACK tell = told;
 #else
 #include <dlfcn.h>
 #include <pthread.h>
@@ -479,7 +482,7 @@ static int threads(void) { int n = 0; DIR *d = opendir("/proc/self/task"); if (!
 #endif
 int main(void) {
   it_world_options o = { line, oops, 0, 0 }; it_world *w[4]; long long all[4], sum[4]; int before = threads(); for (int k = 0; k < 4; k++) { w[k] = it_world_start(&o); it_fill(w[k], 40, 3000); if (k) it_world_threads(w[k], k); }
-  for (int k = 0; k < 4; k++) { int was = started; all[k] = it_ask(w[k]); sum[k] = it_sum_up(w[k]); if (k < 2 && started != was) puts("a thread nobody asked for"); if (k > 1 && started - was != k) printf("%d threads instead of %d\\n", started - was, k); }
+  for (int k = 0; k < 4; k++) { int was = started; all[k] = it_ask(w[k]); sum[k] = it_sum_up(w[k]); if (k < 2 && started != was) puts("a thread nobody asked for"); if (k > 1 && started - was != k) printf("%d threads instead of %d\\n", (int)(started - was), k); }
   for (int k = 1; k < 4; k++) if (all[k] != all[0] || sum[k] != sum[0]) puts("another answer");
   it_world_threads(w[3], 0); { int was = started; it_ask(w[3]); if (started != was) puts("a thread that nobody wants any more"); } it_world_threads(w[3], 3); it_world_threads(NULL, 3);
   for (int k = 0; k < 4; k++) { it_breaks(w[k], 2000, k == 3 ? 2100 : -1); printf("%d\\n", it_world_running(w[k])); it_world_threads(w[k], 2); } // where three threads are at work, a later row never ends
