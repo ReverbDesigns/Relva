@@ -7,8 +7,9 @@ permissions:
 jobs:
   test:
     strategy:
+      fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-24.04, windows-latest] # ubuntu-latest has no Python 3.9 any more
         python: ['3.9', '3.14']
     runs-on: ${{ matrix.os }}
     steps:
