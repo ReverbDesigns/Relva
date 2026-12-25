@@ -569,3 +569,29 @@ print(len(jobs(a)), len(more(a)), len(teams()))
 //! a function can't return a list of back-links
 //! copy the rows with `[x for x in ...]`
 //! a function can't return a whole table
+=== empty lists in every branch
+let c = len("abc") > 5
+let x = match 3 { 1 => [], _ => if c { [] } else { [] } }
+let y = [if c { [] } else { [] }]
+print(if c { [] } else { fail("no") })
+let z = if c { none } else { [] }
+//! I cannot tell what this empty list holds
+//! 2:24
+//! 3:17
+//! 4:14
+//! 5:30
+=== an empty list next to something that is no list
+let c = len("abc") > 5
+let x = if c { 5 } else { [] }
+let y = if c { "a" } else if c { [] } else { "b" }
+//! expected `int`, found an empty list
+//! 2:27
+//! expected `text`, found an empty list
+//! 3:34
+=== a mistake next to an empty list
+let c = len("abc") > 5
+let x = if c { [] } else { zork }
+let y = if c { [] } else { [1] }
+print(y)
+//! nothing called `zork`
+//0 empty list

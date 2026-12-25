@@ -241,7 +241,7 @@ print(total)</pre><pre>175000.0</pre><button class="quiet" type="button" data-n=
     <tr><td>A whole number too large for its type</td><td class="stop">Wraps, or stops with <code>--checked</code>, like Rust’s two build modes</td></tr>
     <tr><td>Rows you no longer need but never delete</td><td class="free">Not caught, they stay</td></tr>
   </tbody></table>
-  <p>How this was checked: 226 test programs, each run four ways, one of them as native code under memory detectors, and 159 more that the compiler has to refuse. Then 4,000 random programs, whose 120,772 lines of output all matched a separate model of the rules, and 1,555 random parallel loops, 448 of them with questions that take everything back. They gave the same answers on one to four processors. That is good evidence and not a proof.</p>
+  <p>How this was checked: 227 test programs, each run four ways, one of them as native code under memory detectors, and 162 more that the compiler has to refuse. Then 4,000 random programs, whose 120,772 lines of output all matched a separate model of the rules, and 1,555 random parallel loops, 448 of them with questions that take everything back. They gave the same answers on one to four processors. That is good evidence and not a proof.</p>
 </section>
 
 <section class="band deep" id="limits">
@@ -763,7 +763,7 @@ const types$ = (() => {
 const base = (k, name) => ({ k, key: name, name });
 const INT = base('int', 'int'), I32 = base('i32', 'i32'), BYTE = base('byte', 'byte'), FLOAT = base('float', 'float'),
   F32 = base('f32', 'f32'), BOOL = base('bool', 'bool'), TEXT = base('text', 'text'), UNIT = base('unit', 'nothing'),
-  NEVER = base('never', 'never'), NONE = base('none', 'none');
+  NEVER = base('never', 'never'), NONE = base('none', 'none'), EMPTY = base('empty', 'an empty list'); // EMPTY never leaves the check of an `if` or a `match`
 const BASE = { int: INT, i32: I32, byte: BYTE, float: FLOAT, f32: F32, bool: BOOL, text: TEXT };
 const isInt = t => t === INT || t === I32 || t === BYTE;
 const isFloat = t => t === FLOAT || t === F32;
@@ -846,14 +846,14 @@ class Types {
   }
 }
 
-return { BASE, BOOL, BYTE, F32, FLOAT, I32, INT, NEVER, NONE, TEXT, Types, UNIT, isFloat, isInt, isNum, tstr };
+return { BASE, BOOL, BYTE, EMPTY, F32, FLOAT, I32, INT, NEVER, NONE, TEXT, Types, UNIT, isFloat, isInt, isNum, tstr };
 })();
 // ===== src/check.js
 const check$ = (() => {
 // Relva: names, types, and the safety rules.  Syntax tree -> typed tree ("HIR").
 //   HIR expressions have {h, t}; statements have {s}; patterns have {p}; loops sources have {gen}.
 const { RelvaError } = syntax$;
-const { Types, INT, I32, BYTE, FLOAT, F32, BOOL, TEXT, UNIT, NEVER, NONE, BASE, isInt, isFloat, isNum, tstr } = types$;
+const { Types, INT, I32, BYTE, FLOAT, F32, BOOL, TEXT, UNIT, NEVER, NONE, EMPTY, BASE, isInt, isFloat, isNum, tstr } = types$;
 
 const upper = s => /^[A-Z]/.test(s);
 // properties of typed nodes that point at declarations, not at child nodes
@@ -1109,17 +1109,18 @@ class Checker {
   // ---- blocks and statements
   block(ss, want, needVal) {
     return this.scoped(() => {
-      const out = []; let val = null, t = UNIT;
+      const out = [], last = ss.at(-1); let val = null, t = UNIT, bad = !!last;
       ss.forEach((s, i) => this.recover(s, () => {
         if (this.fx.dead && !this.fx.warned) { this.fx.warned = true; this.err('this line can never run', s.pos); }
         const full = e => !!e.els && (e.els.length !== 1 || e.els[0].k !== 'ExprS' || e.els[0].e.k !== 'If' || full(e.els[0].e));
         const e = i < ss.length - 1 || !needVal ? null : s.k === 'ExprS' && (s.e.k !== 'If' || full(s.e)) ? s.e : s.k === 'Attempt' && s.says && !s.els ? s : null;
         if (e) {
-          this.fx.okCall = e; val = this.ex(e, want || undefined); if (want) val = this.fit(val, want, e.pos); t = val.t; if (t === NEVER) this.fx.dead = true;
+          this.fx.okCall = e; if (!want) this.fx.open = e; val = this.ex(e, want || undefined); if (want) val = this.fit(val, want, e.pos); t = val.t; if (t === NEVER) this.fx.dead = true;
         } else out.push(this.stmt(s));
+        if (s === last) bad = false;
       }));
       const dead = this.fx.dead; if (dead) t = NEVER;
-      return { blk: 1, ss: out, val, t, dead };
+      return { blk: 1, ss: out, val, t, dead, bad };
     });
   }
   stmt(s) {
@@ -1391,7 +1392,7 @@ class Checker {
   }
   eList(e, want) {
     const w = want?.k === 'opt' ? want.of : want; let et = w?.k === 'list' ? w.of : null;
-    if (!e.items.length) { if (!et) this.err('I cannot tell what this empty list holds', e.pos, 'write the type, for example `var xs: [int] = []`'); return { h: 'List', items: [], t: this.ty.list(et) }; }
+    if (!e.items.length) { if (!et && this.fx.open === e) return { h: 'List', items: [], t: EMPTY, pos: e.pos }; if (!et) this.err('I cannot tell what this empty list holds', e.pos, 'write the type, for example `var xs: [int] = []`'); return { h: 'List', items: [], t: this.ty.list(et) }; }
     let hs = e.items.map(x => this.ex(x, et || undefined));
     if (!et) { et = hs[0].t; for (const h of hs) { if (et === NONE || (et.k !== 'opt' && h.t.k === 'opt' && h.t.of === et)) et = h.t; else if (h.t === NONE && et.k !== 'opt') et = this.ty.opt(et); else if (et === INT && h.t === FLOAT && hs[0].lit) et = FLOAT; } if (et === NONE) this.err('I cannot tell what kind of optional this is', e.pos); }
     this.storable(et, e.pos);
@@ -1564,31 +1565,45 @@ class Checker {
     const { vals, order } = this.fill(d, e.args, e.pos, `\`${d.name}\``); return { h: 'New', table: d, vals, order, t: this.ty.link(d), pos: e.pos };
   }
   // if / match as statement or value
-  merge(bs, want, poss) {
+  // An empty list in a branch has the type of the lists in the other branches. If all are empty, only a branch around this one may know it (`open`).
+  merge(bs, want, poss, open) {
     let t = null; bs.forEach((b, i) => { if (b.val) this.passable(b.val, b.val.pos ?? poss[i], 'a branch can\'t give', b.t.k === 'back' ? `choose the row first, and write \`.${b.val.f?.name}\` after that: \`(if ... { a } else { b }).${b.val.f?.name}\`` : 'use the table inside each branch'); });
-    for (const b of bs) { if (b.t === NEVER) continue; if (!t) t = b.t; else if (t !== b.t) { if (t === NONE) t = b.t.k === 'opt' ? b.t : this.ty.opt(b.t); else if (b.t === NONE) t = t.k === 'opt' ? t : this.ty.opt(t); else if (b.t.k === 'opt' && b.t.of === t) t = b.t; else if (isFloat(b.t) && isInt(t)) t = b.t; } }
+    for (const b of bs) { if (b.t === NEVER || b.t === EMPTY) continue; if (!t) t = b.t; else if (t !== b.t) { if (t === NONE) t = b.t.k === 'opt' ? b.t : this.ty.opt(b.t); else if (b.t === NONE) t = t.k === 'opt' ? t : this.ty.opt(t); else if (b.t.k === 'opt' && b.t.of === t) t = b.t; else if (isFloat(b.t) && isInt(t)) t = b.t; } }
+    const empty = bs.filter(b => b.val?.t === EMPTY);
+    if (empty.length) {
+      t ??= bs.map(b => b.val?.t).find(x => x && x !== EMPTY && x !== NEVER) ?? null; // after a mistake, every branch counts as one that never ends
+      if (!t && bs.some(b => b.bad)) this.echo(); // a mistake in another branch hides what the list holds
+      if (!t && open) return EMPTY;
+      if (t === NONE) t = null;
+      const l = t?.k === 'opt' ? t.of : t; if (!t) this.err('I cannot tell what this empty list holds', this.hole(empty[0].val).pos, 'write the type, for example `var xs: [int] = []`');
+      if (l.k !== 'list') this.err(`expected \`${tstr(t)}\`, found an empty list`, this.hole(empty[0].val).pos);
+      for (const b of empty) { this.learn(b.val, l); if (b.t === EMPTY) b.t = l; }
+    }
     t = want || t || NEVER; if (t === NONE) this.err('I cannot tell what kind of optional this is', poss[0]);
     bs.forEach((b, i) => { if (b.t !== NEVER) { if (!b.val && t !== UNIT) this.err(`this branch has no value, but \`${tstr(t)}\` is expected`, poss[i]); if (b.val) { b.val = this.fit(b.val, t, b.val.pos ?? poss[i]); b.t = t; } } });
     return t;
   }
+  inner(h) { return h.h === 'If' ? [h.then, h.els] : h.h === 'Match' ? h.arms.map(a => a.b) : []; }
+  hole(h) { const b = this.inner(h).find(b => b.val?.t === EMPTY); return b ? this.hole(b.val) : h; }
+  learn(h, t) { for (const b of this.inner(h)) if (b.val?.t === EMPTY) { this.learn(b.val, t); if (b.t === EMPTY) b.t = t; } h.t = t; }
   passable(x, pos, who, hint) { if (x.t.k === 'back' || x.t.k === 'tableref') this.err(`${who} ${x.t.k === 'back' ? 'a list of back-links' : 'a whole table'}`, pos, hint); } // these two are places in the data, not values
   returnable(x, pos) { this.passable(x, pos, 'a function can\'t return', x.t.k === 'back' ? 'copy the rows with `[x for x in ...]`' : 'use the table by its name'); }
   eIf(e, want, asStmt, ok) { return this.inExpr(asStmt || ok, () => this.eIf_(e, want, asStmt)); }
   inExpr(fine, f) { if (fine) return f(); this.fx.loops.push({ expr: true }); try { return f(); } finally { this.fx.loops.pop(); } }
   eIf_(e, want, asStmt) {
-    const s0 = this.save(); let conds, then;
+    const s0 = this.save(), open = this.fx.open === e; let conds, then;
     if (!asStmt && !e.els) this.err('an `if` used as a value needs an `else`', e.pos);
     this.fx.scopes.push(new Map()); conds = this.conds(e.conds, true); const sc = this.save(); then = this.block(e.then, asStmt ? null : want, !asStmt); this.fx.scopes.pop();
     const s1 = this.save(); this.load({ weak: sc.weak, dead: false });
     const els = e.els ? (asStmt && e.els.length === 1 && e.els[0].k === 'ExprS' && e.els[0].e.k === 'If' ? this.elseIf(e.els[0].e) : this.block(e.els, asStmt ? null : want, !asStmt)) : null;
     const s2 = this.save(); this.join(s1, s2); this.fx.dead = s1.dead && s2.dead;
-    const t = asStmt ? (this.fx.dead ? NEVER : UNIT) : this.merge([then, els], want, [e.pos, e.pos]);
+    const t = asStmt ? (this.fx.dead ? NEVER : UNIT) : this.merge([then, els], want, [e.pos, e.pos], open);
     return { h: 'If', conds, then, els, t };
   }
   elseIf(e) { const h = this.eIf(e, undefined, true); return { blk: 1, ss: [{ s: 'Expr', e: h }], val: null, t: h.t, dead: h.t === NEVER }; }
   eMatch(e, want, asStmt, ok) { return this.inExpr(asStmt || ok, () => this.eMatch_(e, want, asStmt)); }
   eMatch_(e, want, asStmt) {
-    this.fx.okCall = e.e;
+    const open = this.fx.open === e; this.fx.okCall = e.e;
     const x = this.ex(e.e); if (x.t.k === 'back' || x.t.k === 'tableref' || x.t === UNIT || x.t === NONE) this.err('I can\'t match on this', e.e.pos);
     const s0 = this.save(), arms = [], ends = [], seen = this.seen();
     if (!e.arms.length) this.err('`match` needs at least one arm', e.pos);
@@ -1602,7 +1617,7 @@ class Checker {
     }
     this.exhaust(x.t, seen, e.pos);
     let st = ends[0]; for (const s of ends.slice(1)) { this.load(st); this.join(st, s); this.fx.dead = st.dead && s.dead; st = this.save(); } this.load(st);
-    const t = asStmt ? (this.fx.dead ? NEVER : UNIT) : this.merge(arms.map(a => a.b), want, e.arms.map(a => a.pos));
+    const t = asStmt ? (this.fx.dead ? NEVER : UNIT) : this.merge(arms.map(a => a.b), want, e.arms.map(a => a.pos), open);
     return { h: 'Match', e: x, arms, t };
   }
   seen() { return { vs: new Set(), all: false, none: false, in: null }; }

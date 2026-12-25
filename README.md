@@ -319,6 +319,8 @@ The [guide](docs/guide.md) has the whole language on one page, the safety argume
 
 Shorter is faster, and each test has its own scale. Against Rust written the usual safe way, Relva was faster in three of the seven tests, level in two and slower in two. Against Rust tuned by hand, partly with `unsafe`, it was level or ahead in two of five, up to a quarter slower in two, and 2.4 times slower at counting words.
 
+**[Next to Bevy, Flecs, Odin and SQLite](bench/peers/README.md)**, the game world and the what-if questions have a page of their own. In the game world, Relva is in the fastest group, but not first, and on a processor from AMD the safe Rust version was a quarter faster. At what-if questions, only Odin with undo written by hand is ahead.
+
 It is quick because the compiler sees every use of every field, and no program can observe where a field is kept. So fields that are used together are stored together, and fields that loops scan alone get an array of their own.
 
 <details>
@@ -346,8 +348,6 @@ Relva loses at orbits because it follows links where Rust uses a small fixed arr
 The server is shared, so times vary, and small differences mean little. Up to version 0.03 this table showed web pages a quarter ahead of safe Rust. Sixty direct comparisons with the same code now put the two level.
 
 `python3 bench/measure.py 41` repeats the measurement.
-
-The game world also runs [next to Bevy, Flecs and Odin](bench/peers/README.md). There Relva is in the fastest group, but not first, and on a processor from AMD the safe Rust version was a quarter faster than Relva.
 
 </details>
 
@@ -411,7 +411,7 @@ This is version 0.10, a prototype. Please don't build anything important on it y
 What has been checked:
 
 <!-- checks -->
-* 226 test programs run four ways each, one of them as native code under memory detectors, and 159 more must be refused.
+* 227 test programs run four ways each, one of them as native code under memory detectors, and 162 more must be refused.
 * 4,000 random programs printed 120,772 lines, and all of them matched a separate model of the rules.
 * 1,555 random parallel loops, 448 of them with trials in an `attempt`, gave the same answers on 1, 2, 3 and 4 processors, and row by row.
 * 1,500 random programs called from JavaScript gave 360,000 values back unchanged, and kept every row right.
@@ -443,7 +443,7 @@ We haven't found another language that puts all of this together. If you know of
 
 ## Who made it
 
-Relva was created by [Jordan Bell] (https://github.com/ReverbDesigns), with assistance from Claude Opus (Anthropic) and Astra (OpenAI).
+Relva was created by [Jordan Bell](https://github.com/ReverbDesigns), with assistance from Claude Opus (Anthropic) and Astra (OpenAI).
 
 The Rust programs it is compared with were written for this project too, not by outside experts, so corrections to them are especially welcome.
 

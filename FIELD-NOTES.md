@@ -608,7 +608,7 @@ Now the guess is made anew whenever the index is: a look at up to 64 rows shows 
 
 ### 41. An empty list doesn't learn its type from the other half of an `if`
 
-**Status:** open.
+**Status:** fixed. The tests are in `tests/01-basics.txt` and `tests/03-refused.txt`.
 
 **Tried:** `let before = if let p = to { [x.what for x in problems(p)] } else { [] }`.
 
@@ -616,7 +616,7 @@ Now the guess is made anew whenever the index is: a look at up to 64 rows shows 
 
 **Expected:** if one half is only `[]`, it takes the type of the other half. The same goes for the arms of a `match`.
 
-**Way around it:** `var before: [text] = []`, and an `if` that fills it.
+**Now:** it does, also in `else if`, in a `match`, and in an `if` inside another one. If every branch is empty, or the other one holds no list, there is a message as before.
 
 ## From a comparison with Lyric
 

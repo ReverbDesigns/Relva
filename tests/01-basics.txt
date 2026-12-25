@@ -556,3 +556,33 @@ let one = 1; for i in 5..one { print("never") }
 //> 9223372036854775803
 //> 9223372036854775806
 //> -9223372036854775801
+=== an empty list in a branch learns its type from the other branches
+table P { name: text, tags: [text] = [] }
+struct S { xs: [int], n: int }
+let a = new P("a", ["x", "y"])
+let c = len(P) > 5
+fn tags(p: P?) = if let q = p { [t for t in q.tags] } else { [] }
+fn pick(n: int) = match n { 0 => [], 1 => [1.5], 2 => [2.5, 3.5], _ => [] }
+fn deep(n: int) = if n == 0 { [] } else if n == 1 { if n > 5 { [] } else { [] } } else if n == 2 { [[7]] } else { [] }
+fn maybe(n: int) = match n { 0 => none, 1 => [], _ => [n] }
+fn or_stop(n: int) = if n == 0 { [] } else if n == 1 { [8] } else { fail("no") }
+let before = if let p = first(P) { [x + "!" for x in p.tags] } else { [] }
+var grow = if c { [1] } else { [] }
+grow.push(4)
+print(before, grow, tags(a), tags(none))
+print(pick(0), pick(1), pick(2), pick(3))
+print(deep(0), deep(1), deep(2), deep(3))
+print(maybe(0), maybe(1), maybe(2))
+print(or_stop(0), or_stop(1), len(if c { [a] } else { [] }), sum(x for x in if c { [] } else { [1, 2] }))
+print(attempt { a.name = "z"; reject if c { [] } else { [a.name] } }, a.name)
+for x in if c { [] } else { [S([1], 2)] } { print(x) }
+let typed: [float] = if c { [] } else { [] }
+print(typed)
+//> ["x!", "y!"] [4] ["x", "y"] []
+//> [] [1.5] [2.5, 3.5] []
+//> [] [] [[7]] []
+//> none [] [2]
+//> [] [8] 0 3
+//> ["z"] a
+//> S(xs: [1], n: 2)
+//> []

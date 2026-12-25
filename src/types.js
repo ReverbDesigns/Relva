@@ -3,7 +3,7 @@
 const base = (k, name) => ({ k, key: name, name });
 export const INT = base('int', 'int'), I32 = base('i32', 'i32'), BYTE = base('byte', 'byte'), FLOAT = base('float', 'float'),
   F32 = base('f32', 'f32'), BOOL = base('bool', 'bool'), TEXT = base('text', 'text'), UNIT = base('unit', 'nothing'),
-  NEVER = base('never', 'never'), NONE = base('none', 'none');
+  NEVER = base('never', 'never'), NONE = base('none', 'none'), EMPTY = base('empty', 'an empty list'); // EMPTY never leaves the check of an `if` or a `match`
 export const BASE = { int: INT, i32: I32, byte: BYTE, float: FLOAT, f32: F32, bool: BOOL, text: TEXT };
 export const isInt = t => t === INT || t === I32 || t === BYTE;
 export const isFloat = t => t === FLOAT || t === F32;
