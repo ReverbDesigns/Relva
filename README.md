@@ -1,6 +1,8 @@
 <p align="center">
-  <a href="https://reverbdesigns.github.io/Relva/"><img src="assets/pond.gif" width="800" alt="Copper and white koi chasing crumbs in a green pond, drawn by a Relva program"></a>
+  <a href="https://reverbdesigns.github.io/Relva/rota/"><img src="assets/rota.png" width="800" alt="A weekly rota as a rack of coloured cards. Priya is ill on Friday. A card is held over Mina, and the page shows what the week would cost then. Everybody else has a higher price and a reason in red."></a>
 </p>
+
+<p align="center"><b><a href="https://reverbdesigns.github.io/Relva/rota/">Try it: lift a card, and see what every change would cost before it happens</a></b></p>
 
 # Relva
 
@@ -16,7 +18,11 @@ Relva is a programming language with undo built in. Lasting data lives in tables
 
 Under all three lies one promise: nothing can point at something that is gone. Delete a row, and one `commit` repairs every link to it in the whole program. There is no garbage collector and no borrow checker.
 
-**[Open the playground](https://reverbdesigns.github.io/Relva/)**. The whole compiler runs in your browser, on a phone too. The pond above is [a 101-line Relva program](examples/koi.rv), and in the playground you can feed the fish.
+**[Open the playground](https://reverbdesigns.github.io/Relva/)**. The whole compiler runs in your browser, on a phone too. The pond there is [a 101-line Relva program](examples/koi.rv), and you can feed the fish.
+
+<p align="center">
+  <a href="https://reverbdesigns.github.io/Relva/"><img src="assets/pond.gif" width="560" alt="Copper and white koi chasing crumbs in a green pond, drawn by a Relva program"></a>
+</p>
 
 ## What if?
 
@@ -47,11 +53,7 @@ print([f.cost for f in Flight])
 
 An `attempt` that ends in `reject` and a value is a question. This one really delays the flight and every flight behind it, adds up the minutes, and takes it all back. `pure` promises that nothing stays changed, and the compiler checks it. `par for` asks about every flight at once: in a native program, each worker has a world of its own to try things in.
 
-The question and the real change call the same function, so they can't come to disagree. [`examples/rota`](examples/rota) is a small page built on that. Lift a card, and everybody in an invented bakery shows what giving them the shift would cost and which rule it would break. Nothing has changed until you let go.
-
-<p align="center">
-  <img src="assets/rota.png" width="720" alt="A weekly rota as a rack of coloured cards. Priya is ill on Friday. A card is held over Mina, and the page shows what the week would cost then. Everybody else has a higher price and a reason in red.">
-</p>
+The question and the real change call the same function, so they can't come to disagree. [The bakery's rota](https://reverbdesigns.github.io/Relva/rota/) at the top is a small page built on that. Lift a card, and everybody shows what giving them the shift would cost and which rule it would break. Nothing has changed until you let go. All its rules are [90 lines of Relva](examples/rota/rota.rv).
 
 [`bench/whatif`](bench/whatif) asks such questions 50,000 times about a larger airline, in Relva and in three kinds of JavaScript, and checks that all of them give the same answers. In short, for one question:
 
@@ -442,7 +444,7 @@ We haven't found another language that puts all of this together. If you know of
 
 ## Who made it
 
-Relva was created by [Jordan Bell] (https://github.com/ReverbDesigns), with assistance from Claude Opus (Anthropic) and Astra (OpenAI).
+Relva was created by [Jordan Bell](https://github.com/ReverbDesigns), with assistance from Claude Opus (Anthropic) and Astra (OpenAI).
 
 The Rust programs it is compared with were written for this project too, not by outside experts, so corrections to them are especially welcome.
 

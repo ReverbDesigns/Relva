@@ -1,6 +1,6 @@
 // Puts the compiler, the runtime, the examples and the measured results into one page, docs/index.html, and the results into the README.
 // Every example and every snippet is compiled and run first; the build stops if one of them misbehaves.
-import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
+import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url'; import { execFileSync } from 'node:child_process';
 import { compile, formatError } from '../src/relva.js'; import { instantiate } from '../src/host.js'; import { highlight, esc } from './highlight.js'; import { TOUR } from './tour.js';
 const here = path.dirname(fileURLToPath(import.meta.url)), root = path.join(here, '..'), read = f => fs.readFileSync(path.join(root, f), 'utf8'), rtBytes = fs.readFileSync(path.join(root, 'runtime/rt.wasm')), rt = new WebAssembly.Module(rtBytes);
 const die = m => { console.error(m); process.exit(1); };
@@ -59,6 +59,11 @@ const fill = { LINES: String(EXAMPLES.find(e => e.id === 'koi').src.trimEnd().sp
 let page = page0.replace('/*EXAMPLES*/[]', () => JSON.stringify(EXAMPLES, null, 1).replace(/</g, '\\u003c'));
 for (const [k, v] of Object.entries(fill)) { if (['WORKER', 'CORE', 'HIGHLIGHT', 'RUNTIME'].includes(k) && /<\/script|<!--/i.test(v)) die(`${k} would end its script early`); if (!page.includes(`<!--${k}-->`)) die(`no place for ${k}`); page = page.replace(`<!--${k}-->`, () => v); }
 fs.writeFileSync(path.join(root, 'docs/index.html'), page); console.log(`docs/index.html: ${(page.length / 1024).toFixed(0)} KB`, tally);
+
+// ---- the bakery's rota, as a page of its own at /rota/
+const rota = f => path.join(root, 'examples/rota', f), live = path.join(root, 'docs/rota'); execFileSync(process.execPath, [path.join(root, 'bin/relva.js'), 'build', rota('rota.rv'), '--js', '-o', rota('rota.js')]);
+const lines = read('examples/rota/rota.rv').trimEnd().split('\n').length; if (!read('examples/rota/index.html').includes(`${lines} lines of Relva`)) die(`rota.rv has ${lines} lines, and its page says something else`);
+fs.mkdirSync(live, { recursive: true }); for (const f of ['index.html', 'rota.js']) fs.copyFileSync(rota(f), path.join(live, f));
 
 // ---- the README takes its numbers from the same files
 const cell = x => x ? `${n0(x.ms)} ms, ${Math.round(x.mb)} MB` : 'not written', table = ['| | Relva | Safe Rust | Tuned Rust | Size, Relva / safe Rust |', '|---|---|---|---|---|', ...Object.entries(NAMES).map(([k, [name]]) => `| ${name} | ${cell(R[k].relva)} | ${cell(R[k].rust)} | ${cell(R[k].rust_expert)} | ${n0(R[k].relva.tokens)} / ${n0(R[k].rust.tokens)} |`), `| All seven | | | | ${n0(a)} / ${n0(b)} |`].join('\n');
