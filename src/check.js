@@ -1088,7 +1088,7 @@ export class Checker {
   // Can the rows of this table loop be processed in any order, or all at once?
   independent(h, inst) {
     const e = this.effOf([h.b, h.g.where], inst), v = h.g.v, bad = (why, pos, hint) => ({ why, pos: pos ?? h.pos, hint });
-    const l = e.last, apart = e.tries || e.heap; // `apart`: each worker gets a copy of the whole world, so it may try things and build text and lists. What counts is what lasts
+    const l = e.last, apart = e.tries || e.heap; // `apart`: each worker gets a world of its own, so it may try things and build text and lists. What counts is what lasts
     if (e.commits) return bad('it commits'); if (l.news.size) return bad(`it adds rows to \`${[...l.news][0].name}\``, undefined, 'collect what you need, then add the rows after the loop');
     if (e.marks) return bad('`cascade()` marks rows that other workers may be working on', e.marks.pos, 'call it once, after the loop');
     const dc = e.calls.find(c => !e.quiet.has(c) && c.fn.eff.last.dels.size); if (dc) return bad(`it calls \`${dc.fn.name}\`, which deletes rows`, dc.pos, 'put the `delete` directly in the loop');

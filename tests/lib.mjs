@@ -3,7 +3,7 @@
 // Part two: random programs with made-up types. Every call is made from JavaScript and from C, and both have to give the same answers and the same errors.
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import { execFile } from 'node:child_process'; import { fileURLToPath } from 'node:url';
 import { compile, formatError } from '../src/relva.js'; import { emitJs } from '../src/emit_js.js'; import { asLib } from '../src/emit_lib.js'; import { gccOptions } from '../src/emit_c.js'; import { dice } from './random/common.mjs';
-const here = path.dirname(fileURLToPath(import.meta.url)), read = f => fs.readFileSync(path.join(here, f)), b64 = b => Buffer.from(b).toString('base64'), glue = read('../src/glue.js').toString(), wasm = read('../runtime/rt.wasm'), runtime = path.join(here, '../runtime/rt.c');
+const here = path.dirname(fileURLToPath(import.meta.url)), read = f => fs.readFileSync(path.join(here, f)), b64 = b => Buffer.from(b).toString('base64'), glue = read('../src/glue.js').toString(), crew = read('../src/crew.js').toString(), wasm = read('../runtime/rt.wasm'), runtime = path.join(here, '../runtime/rt.c');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'relva-lib-')), windows = process.platform === 'win32', SAFE = windows ? ['-fsanitize=undefined', '-fsanitize-undefined-trap-on-error'] : ['-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-U_FORTIFY_SOURCE']; process.on('exit', () => fs.rmSync(root, { recursive: true, force: true }));
 const lf = s => windows ? s.replaceAll('\r\n', '\n') : s; // what C prints on Windows
 const sh = (cmd, args, o = {}) => new Promise(done => { const c = execFile(cmd, args, { encoding: 'utf8', maxBuffer: 1 << 28, timeout: 120000, ...o }, (e, out, err) => done({ code: e ? e.code ?? (e.signal || 'timeout') : 0, out: lf(out), err: lf(err) })); c.stdin.on('error', () => {}); c.stdin.end(o.input ?? ''); }); // some programs end before they have read anything
@@ -18,7 +18,7 @@ async function make(dir, libs, main, how, more = {}) {
     need(await sh('gcc', [...gccOptions(memory, true), cpp ? '-shared' : '-c', '-o', o, name + '.c', ...(cpp ? ['-lm'] : [])], { cwd: dir }));
   }
   fs.writeFileSync(path.join(dir, cpp ? 'main.cpp' : 'main.c'), typeof main === 'function' ? main(info) : main);
-  need(await sh(cpp ? 'g++' : 'gcc', [cpp ? '-std=c++20' : '-std=c11', '-D_GNU_SOURCE', '-g', '-O1', ...(more.quiet ? ['-w'] : ['-Wall', '-Wextra', '-Werror', '-Wno-unused-function', '-Wno-misleading-indentation']), ...(memory ? SAFE : []), '-o', 'main', cpp ? 'main.cpp' : 'main.c', ...names, '-lm', '-lpthread', ...(cpp && !windows ? ['-Wl,-rpath,$ORIGIN'] : [])], { cwd: dir }));
+  need(await sh(cpp ? 'g++' : 'gcc', [cpp ? '-std=c++20' : '-std=c11', '-D_GNU_SOURCE', '-g', '-O1', ...(more.quiet ? ['-w'] : ['-Wall', '-Wextra', '-Werror', '-Wno-unused-function', '-Wno-misleading-indentation']), ...(memory ? SAFE : []), '-o', 'main', cpp ? 'main.cpp' : 'main.c', ...names, '-lm', '-lpthread', ...(windows ? [] : ['-ldl']), ...(cpp && !windows ? ['-Wl,-rpath,$ORIGIN'] : [])], { cwd: dir }));
   return sh('./main', [], { cwd: dir, input: more.input });
 }
 const START = `#include <stdio.h>
@@ -383,7 +383,7 @@ if (!process.env.ONLY) {
 const hex = x => { if (x !== x) return 'nan'; const b = new DataView(new ArrayBuffer(8)); b.setFloat64(0, x); return b.getBigUint64(0).toString(16); };
 async function twin(src, script, more = {}) {
   const js = compile(src, { js: true }), own = compile(src, { lib: asLib('it'), runtime }); for (const r of [js, own]) if (!r.ok) throw new Error(r.errors.map(e => formatError(src, e)).join('\n'));
-  const { start } = await import('data:text/javascript;base64,' + b64(emitJs({ js: js.prog.js, bytes: js.bytes, data: js.data, files: js.files.map(f => f.name), leftOut: js.ck.leftOut }, { name: 'it.rv', glue, runtime: wasm, base64: b64 }).text));
+  const { start } = await import('data:text/javascript;base64,' + b64(emitJs({ js: js.prog.js, bytes: js.bytes, data: js.data, files: js.files.map(f => f.name), leftOut: js.ck.leftOut, trials: js.trials }, { name: 'it.rv', glue, crew, runtime: wasm, base64: b64 }).text));
   const { types, rows, doors } = own.prog.js, { type, names, field } = own.lib, want = [], c = [], held = [], worlds = []; let at = 0, values = 0; // `at`: which of the worlds gets the calls
   const str = v => `"${[...new TextEncoder().encode(v)].map(b => b > 34 && b < 127 && b !== 92 && b !== 63 || b === 32 ? String.fromCharCode(b) : '\\' + b.toString(8).padStart(3, '0')).join('')}"`, plain = t => t[2].every(v => !v[1].length);
   // how both sides write a value down. Floats by their bits, and a row as its number among all rows that ever came out
@@ -444,6 +444,50 @@ pub fn pets() -> int = len(Pet)`, async w => {
     if (k % 25 === 0) { w.call('players'); w.gone(); }
   }
 }));
+
+await test('a loop that tries things starts threads only if the program asked for them', { it: `pub table Team { load: int = 0, jobs: back Job.team }
+pub table Job { team: Team, hours: int, best: int = 0, note: int = 0 }
+pub fn fill(teams: int, jobs: int) { let ts = [new Team() for i in 0..teams]; for i in 0..jobs { new Job(ts[i * 7 % teams], i * 31 % 17 + 1) } }
+pub fn ask() -> int {
+  var all = 0
+  par for j in Job {
+    j.best = attempt { var low = 1000000; for t in Team { j.team = t; t.load += j.hours; let s = sum(q.hours for q in t.jobs) + t.load; if s < low { low = s } }; reject low }
+    j.note = attempt { delete j.team; reject len("{j.hours} of {[q.hours for q in Job where doomed(q)]}") }
+    all += j.best
+  }
+  return all
+}
+pub fn sum_up() -> int { var h = 7; for j in Job { h = (h * 31 + j.best + j.hours + j.note) % 1000003 }; return h }
+pub fn breaks(at: int, never: int) -> int {
+  var all = 0; var n = 0; for j in Job { j.best = n; n += 1 }
+  par for j in Job { all += attempt { var s = 0; for t in Team { j.team = t; s += len(t.jobs) }; assert(j.best != at); while j.best == never { s += 1 }; reject s } }
+  return all
+}` }, `#ifdef _WIN32
+#include <windows.h>
+static volatile LONG started, ended; static int threads(void) { return started - ended; }
+static void NTAPI told(PVOID h, DWORD why, PVOID x) { (void)h; (void)x; if (why == DLL_THREAD_ATTACH) InterlockedIncrement(&started); if (why == DLL_THREAD_DETACH) InterlockedIncrement(&ended); } // Windows calls this in every thread
+__attribute__((section(".CRT$XLD"), used)) PIMAGE_TLS_CALLBACK tell = told;
+#else
+#include <dlfcn.h>
+#include <pthread.h>
+#include <dirent.h>
+static int started; // every thread that anybody starts goes through here
+#ifdef __cplusplus
+extern "C" int pthread_create(pthread_t *t, const pthread_attr_t *a, void *(*f)(void *), void *x) noexcept
+#else
+int pthread_create(pthread_t *t, const pthread_attr_t *a, void *(*f)(void *), void *x)
+#endif
+{ started++; int (*real)(pthread_t *, const pthread_attr_t *, void *(*)(void *), void *); *(void **)&real = dlsym(RTLD_NEXT, "pthread_create"); return real(t, a, f, x); }
+static int threads(void) { int n = 0; DIR *d = opendir("/proc/self/task"); if (!d) return 1; while (readdir(d)) n++; closedir(d); return n - 2; }
+#endif
+int main(void) {
+  it_world_options o = { line, oops, 0, 0 }; it_world *w[4]; long long all[4], sum[4]; int before = threads(); for (int k = 0; k < 4; k++) { w[k] = it_world_start(&o); it_fill(w[k], 40, 3000); if (k) it_world_threads(w[k], k); }
+  for (int k = 0; k < 4; k++) { int was = started; all[k] = it_ask(w[k]); sum[k] = it_sum_up(w[k]); if (k < 2 && started != was) puts("a thread nobody asked for"); if (k > 1 && started - was != k) printf("%d threads instead of %d\\n", (int)(started - was), k); }
+  for (int k = 1; k < 4; k++) if (all[k] != all[0] || sum[k] != sum[0]) puts("another answer");
+  it_world_threads(w[3], 0); { int was = started; it_ask(w[3]); if (started != was) puts("a thread that nobody wants any more"); } it_world_threads(w[3], 3); it_world_threads(NULL, 3);
+  for (int k = 0; k < 4; k++) { it_breaks(w[k], 2000, k == 3 ? 2100 : -1); printf("%d\\n", it_world_running(w[k])); it_world_threads(w[k], 2); } // where three threads are at work, a later row never ends
+  printf("%s\\n", threads() == before ? "none left" : "some are still there"); return started ? 0 : 1;
+}`, Array(4).fill('error: this assert is false (line 16 of main.rv)\n0').join('\n') + '\nnone left');
 
 // ---- random programs: made-up types, functions that hand values back, tables that store them, and rows that go away underneath
 const bad0 = bad, from = +(process.argv[2] || 1), many = +(process.argv[3] ?? 24), hand = n;

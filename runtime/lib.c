@@ -21,7 +21,7 @@ typedef struct { u32 turn, row; i32 table, next; } Held;
 typedef struct { const char *name, *a_name; i32 kind; } LibTable;
 static const LibTable lib_tables[] = { LIB_TABLES { 0 } };
 typedef struct World {
-  u32 slot, turn; int state, saying; void (*print)(const char *, void *), (*error)(const char *, void *); void *user; char *why; // `why`: what stopped it
+  u32 slot, turn; int state, saying, threads; void (*print)(const char *, void *), (*error)(const char *, void *); void *user; char *why; // `why`: what stopped it
   char *q; size_t qn, qat, qcap; Sheet *sheets; // lines that wait to be handed over, and what C holds of texts and lists
   Held *held; i32 places, ncap, free; u32 last; struct { u32 *place; u32 cap; } at[sizeof lib_tables / sizeof *lib_tables]; // `place`: row number -> place + 1. `last`: the highest turn that a place has had
   RtKept rt; RelvaKept relva; // the state of the program, while another world is at the fixed addresses
@@ -36,7 +36,7 @@ static inline u64 lib_number(u32 turn, u32 slot, u32 k) { return (u64)turn << 38
 static inline u32 lib_slot_of(const void *p) { return (u32)((u64)(uintptr_t)p >> 26) & 4095; }
 static inline u32 lib_turn_of(const void *p) { return (u32)((u64)(uintptr_t)p >> 38); }
 static World *lib_world_of(const void *p) { World *w = lib_worlds[lib_slot_of(p)]; return w && w->state != LIB_NONE ? w : 0; }
-static void lib_to(World *w) { if (w == W) return; if (W) { rt_keep(&W->rt); relva_keep(&W->relva); } W = w; rt_bring(&w->rt); relva_bring(&w->relva); lib_listens = w->print != 0; lib_here = w->state == LIB_RUNS ? lib_number(w->turn, w->slot, 0) : 1; }
+static void lib_to(World *w) { if (w == W) return; if (W) { rt_keep(&W->rt); relva_keep(&W->relva); } W = w; rt_bring(&w->rt); relva_bring(&w->relva); rt_threads = w->threads; lib_listens = w->print != 0; lib_here = w->state == LIB_RUNS ? lib_number(w->turn, w->slot, 0) : 1; }
 
 // ---------------------------------------------------------------- messages. The place that an error names is put together from the inside out: `cats` + [3] + .name + needs text
 static char *lib_msg; // what went wrong last
@@ -60,6 +60,7 @@ static COLD void lib_tell_world(World *w) { // a mistake without a world, such a
 static COLD _Noreturn void rt_trap_(i32 code, i32 line, i64 a, i64 b) {
   static const char *const what[] = { [T_NONE] = "`!` was used on `none`", [T_DIV] = "division by zero", [T_ASSERT] = "this assert is false", [T_DUP] = "a row with this key already exists",
     [T_OVERFLOW] = "the number got too big for its type", [T_MEM] = "out of memory", [T_STACK] = "too much recursion: a function kept calling itself" };
+  if (RT_WORKER) rt_kid_stops(); // without a word: the thread that made the call finds out what to say
   if (code == T_INDEX) lib_say(lib_text("index %lld is outside a list of length %lld", (long long)a, (long long)b)); else if (code == T_RANGE) lib_say(lib_text("a size or count of %lld is not possible", (long long)a));
   else if (code == T_FAIL) lib_say(lib_text("%.*s", (int)b, (const char *)(intptr_t)a)); else lib_wrong(what[code]);
   if (line & 0xFFFFFF) lib_say(lib_text("%s (line %d of %s)", lib_said_last(), line & 0xFFFFFF, rt_files[line >> 24]));
@@ -192,13 +193,14 @@ static void lib_world_end(const void *world) {
 }
 static int lib_world_running(const void *world) { World *w = world ? lib_world_of(world) : 0; return w && w->turn == lib_turn_of(world) && w->state == LIB_RUNS; }
 static void lib_world_tidy(const void *world) { World *w = world ? lib_world_of(world) : 0; if (lib_busy) lib_refuse(world, "world_tidy"); else if (w && w->turn == lib_turn_of(world)) lib_tidy(w, 0); }
+static void lib_world_threads(const void *world, int threads) { World *w = world ? lib_world_of(world) : 0; if (!w || w->turn != lib_turn_of(world)) return; w->threads = threads; if (w == W) rt_threads = threads; }
 static void lib_end_late(void **world) { lib_world_end(*world); }
 static void *lib_world_start(void (*print)(const char *, void *), void (*error)(const char *, void *), void *user, i64 seed) {
   if (lib_busy) { lib_say(lib_text("world_start: another call is still running. A library takes calls from one thread at a time")); lib_tell(error, user); return 0; }
   u32 k = 1; while (k < 4096 && lib_worlds[k] && (lib_worlds[k]->state != LIB_NONE || lib_worlds[k]->turn >= TURNS)) k++;
   if (k < 4096 && !lib_worlds[k] && (lib_worlds[k] = calloc(1, sizeof(World)))) { lib_worlds[k]->slot = k; lib_worlds[k]->turn = 1; }
   if (k == 4096 || !lib_worlds[k]) { lib_say(k == 4096 ? lib_text("world_start: there is no room for more than 4095 worlds at a time") : 0); lib_tell(error, user); return 0; }
-  World *w = lib_worlds[k]; w->state = LIB_RUNS; w->last = w->turn; w->print = print; w->error = error; w->user = user; w->free = -1; rt_fresh(&w->rt);
+  World *w = lib_worlds[k]; w->state = LIB_RUNS; w->last = w->turn; w->print = print; w->error = error; w->user = user; w->threads = 0; w->free = -1; rt_fresh(&w->rt);
   void *number = (void *)(uintptr_t)lib_number(w->turn, k, 0); __attribute__((cleanup(lib_end_late))) void *late = number; // if nobody gets this world, it ends, also when a handler throws
   lib_to(w); if (seed) rt_seed(seed); lib_enter(number, "world_start"); if (LIB_MARK(lib_door)) { lib_fell(); return 0; } relva_open(); relva_begin(); lib_left("world_start"); late = 0; return number;
 }

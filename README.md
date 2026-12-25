@@ -53,7 +53,7 @@ print([f.cost for f in Flight])
 [80, 130, 150]
 ```
 
-An `attempt` that ends in `reject` and a value is a question. This one really delays the flight and every flight behind it, adds up the minutes, and takes it all back. `pure` promises that nothing stays changed, and the compiler checks it. `par for` asks about every flight at once: in a native program, each worker has a world of its own to try things in.
+An `attempt` that ends in `reject` and a value is a question. This one really delays the flight and every flight behind it, adds up the minutes, and takes it all back. `pure` promises that nothing stays changed, and the compiler checks it. `par for` asks about every flight at once, on several processors: each worker has a world of its own to try things in.
 
 The question and the real change call the same function, so they can't come to disagree. [The bakery's rota](https://reverbdesigns.github.io/Relva/rota/) at the top is a small page built on that. Lift a card, and everybody shows what giving them the shift would cost and which rule it would break. Nothing has changed until you let go. All its rules are [90 lines of Relva](examples/rota/rota.rv).
 
@@ -62,7 +62,7 @@ The question and the real change call the same function, so they can't come to d
 * **`attempt` takes about as long as careful undo by hand in JavaScript.** For a late flight, it takes 42 ns in a browser, and undo by hand 50. If bookings move too, it is 400 and 480. In Node, undo by hand is slightly ahead with the first, and Relva by a quarter with the second. That isn't true of every program: an outside evaluation moved two bookings among 100,000, and `attempt` took about twice as long as undo by hand ([field note 39](FIELD-NOTES.md)).
 * **Copying everything first, the way that can't go wrong in JavaScript, costs about 720,000 ns.**
 * **SQLite in memory, with `savepoint` and `rollback to`, takes about 4,500 ns for a late flight** where a native Relva program takes 18. For a few questions that is plenty ([the comparison](bench/peers/README.md#and-sqlite)).
-* **Four processors answer three times as fast.** 240,000 questions about 4,000 teams took about 250 ms on one, and under 90 on four, with the same answer.
+* **Four processors answer more than three times as fast.** 240,000 questions about 4,000 teams took about 230 ms on one, and 60 on four, with the same answer. Called from JavaScript, that is 320 and 90.
 * **A slip of one line spoiled the data without a word** in 13 of 59 cases in JavaScript with undo by hand, and in none of 36 in Relva.
 
 `node bench/whatif/run.mjs` repeats the speed test in a few seconds.
@@ -431,7 +431,7 @@ What it can't do yet:
 * It has no packages, and functions can't be stored in variables. It has no network of its own either, but JavaScript can bring one.
 * File access is basic: whole text files, with no way to ask why one could not be opened.
 * Deleting one row at a time from a very large table is slow, because each `commit` looks at every link that could point at it. Deleting many together is cheap, and so is only asking what a deletion would take along, if the tables have `back` lists.
-* Native programs have been tried only on 64-bit Linux and Windows, on processors from Intel and AMD. In a browser and in a C library, the rows of a `par for` take turns. So they do on Windows, if the loop tries things with `attempt`.
+* Native programs have been tried only on 64-bit Linux and Windows, on processors from Intel and AMD. In a browser and in a C library, the rows of a `par for` take turns, unless the loop tries things with `attempt` and you [allow it more threads](docs/guide.md#what-if).
 
 If you find a program that compiles and then crashes, that is a bug worth reporting.
 

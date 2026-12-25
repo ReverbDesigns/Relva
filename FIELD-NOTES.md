@@ -578,9 +578,9 @@ Now the guess is made anew whenever the index is: a look at up to 64 rows shows 
 
 **What was missing:** asking a thousand questions at once is what a planner would want, and what several processors are for.
 
-**How it works now:** in a native program each worker is a copy of the whole process, so every trial has a world of its own, and the ordinary compiled code runs in it. Only the numbers, bools and links in each worker's own rows and the parts of each sum come back. `runtime/split.h` does it, in about 100 lines. In [`bench/whatif/teams.rv`](bench/whatif/teams.rv), 240,000 questions took 1.0 to 1.4 seconds on one core and 0.36 to 0.38 on four. A loop that is too short for that costs about 5 ns more for each row.
+**How it worked at first:** in a native program each worker was a copy of the whole process, so every trial had a world of its own, and the ordinary compiled code ran in it. Only the numbers, bools and links in each worker's own rows and the parts of each sum come back. In [`bench/whatif/teams.rv`](bench/whatif/teams.rv), 240,000 questions took 1.0 to 1.4 seconds on one core and 0.36 to 0.38 on four. A loop that is too short for that costs about 5 ns more for each row.
 
-**Still open:** as WebAssembly, on Windows and in a C library, the rows take turns.
+**After 0.10:** it also works as WebAssembly, on Windows and in a C library. [Note 52](#52-questions-on-several-cores-worked-only-on-linux) has the details.
 
 ### 39. A few changes in large tables cost about twice as much as undo by hand
 
@@ -718,7 +718,7 @@ This changes every call from C. A call that chooses the current world would have
 
 **Happened:** a `par for` with trials copies the process and uses no OpenMP, but the C code had an `#pragma omp ordered` where the first process adds up the sums. gcc ignores that there. The rules of OpenMP don't allow it.
 
-**Looked at as well, and left alone:** the process is copied after OpenMP has started its threads, and a trial can run a `par for` of its own. OpenMP doesn't promise that this works. With gcc it does: each copy uses one thread, and 40 of 40 runs with four copies gave the right answer. It would have to be tested again before another compiler or macOS is supported.
+**Looked at as well:** the process was copied after OpenMP had started its threads, and a trial can run a `par for` of its own. OpenMP doesn't promise that this works. With gcc it did. Since note 52 no process is copied any more.
 
 ## From a comparison with Bevy, Flecs and Odin
 
@@ -772,6 +772,33 @@ How long a chain takes to read depends on where its rows are in memory. For 50 r
 **Why:** a `back` list is a place in the data and not a value, so the compiler has to know whose list it is. Behind an `if` it no longer did.
 
 **Now:** a branch can't give a `back` list or a whole table, and a function can't return one. The message shows the way around it: choose the row first, as in `(if len(T) > 1 { a } else { b }).js`.
+
+### 52. Questions on several cores worked only on Linux
+
+**Status:** fixed. The tests are in `tests/parallel.mjs`, `tests/js.mjs` and `tests/lib.mjs`, and `tests/run.mjs` runs every such loop with workers too.
+
+**Tried:** a `par for` that asks "what if?" about every row, in a browser, in a C library, and on Windows.
+
+**Happened:** the answers were right, but the rows took turns on one core, without a word. Those are the places that programs like this are made for.
+
+**Why:** a worker was a copy of the whole process, made with `fork()`. Windows and WebAssembly have nothing like it, and a library must not do that to the program it is a guest in. It was also on thin ice next to OpenMP (note 49).
+
+**Now, natively:** workers are threads. The compiler works out which columns and key indexes a trial can change, and each worker copies those. It reads everything else where it is. The functions that a trial calls exist twice, once for the program and once for a worker's world. Texts and lists of the program are only lent to a worker: it neither counts nor frees them. In a library, threads start only after `game_world_threads(w, 4)`, and they end before the call does.
+
+**Now, as WebAssembly:** each worker is a second instance of the program on a thread of its own, and gets a copy of the whole memory. `start({ workers: 4 })` starts them. A browser allows that only for pages that are cross-origin isolated, and others get a message in the console.
+
+**What stayed the same:** the answer never depends on the number of threads. If a trial stops the program, the first thread does those rows again, one by one, so the message and the line are the same as in a plain `for`.
+
+| 240,000 questions on an Intel Xeon | 1 thread | 4 threads before | 4 threads now |
+|---|---:|---:|---:|
+| Native, on Linux | 227 ms | 62 ms | 60 ms |
+| From C, as a library | 221 ms | 221 ms | 62 ms |
+| From JavaScript, in Node | 323 ms | 323 ms | 93 ms |
+| Native, for Windows, tried with Wine | 242 ms | 243 ms | 90 ms |
+
+**The price:** `fork()` copied only the memory that a worker really changed. A thread copies whole columns. With 2 million rows, four workers took the peak from 132 to 520 MB. In return a round took 250 ms and not 300. If the copies would cost more than they save, or need more than half of the memory that is free, there are fewer workers or none.
+
+**Still open:** the playground has no workers, because GitHub Pages can't send the two headers that a page needs for them.
 
 ### 53. A small deletion costs as much as the whole table
 

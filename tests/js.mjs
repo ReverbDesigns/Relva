@@ -1,11 +1,11 @@
 // Calling programs from JavaScript.   node tests/js.mjs [first seed] [how many random programs]
 import fs from 'node:fs'; import path from 'node:path'; import assert from 'node:assert/strict'; import { fileURLToPath } from 'node:url'; import v8 from 'node:v8'; import vm from 'node:vm';
 import { check, compile, formatError } from '../src/relva.js'; import { emitJs } from '../src/emit_js.js'; import { dice } from './random/common.mjs';
-const here = path.dirname(fileURLToPath(import.meta.url)), read = f => fs.readFileSync(path.join(here, f)), glue = read('../src/glue.js').toString(), b64 = b => Buffer.from(b).toString('base64'), RUNTIMES = { normal: read('../runtime/rt.wasm'), checking: read('rt-check.wasm') };
+const here = path.dirname(fileURLToPath(import.meta.url)), read = f => fs.readFileSync(path.join(here, f)), glue = read('../src/glue.js').toString(), crew = read('../src/crew.js').toString(), b64 = b => Buffer.from(b).toString('base64'), RUNTIMES = { normal: read('../runtime/rt.wasm'), checking: read('rt-check.wasm') };
 v8.setFlagsFromString('--expose-gc'); const gc = vm.runInNewContext('gc'), collect = async () => { for (let i = 0; i < 3; i++) { await new Promise(setImmediate); gc(); } await new Promise(setImmediate); }; // really throws away the rows that nothing refers to
 // `$end` gives the number of memory blocks that are still in use after the program let go of everything, `$places` how many places for rows JavaScript has taken so far
 const load = async (src, runtime = 'normal', more = {}) => {
-  const r = compile(src, { js: true, leaks: true, ...more }); if (!r.ok) throw new Error(r.errors.map(e => formatError(src, e)).join('\n')); const x = emitJs({ js: r.prog.js, bytes: r.bytes, data: r.data, files: r.files.map(f => f.name), leftOut: r.ck.leftOut }, { name: 'test.rv', glue: glue.replace('return Object.freeze(world);', 'world.$end = () => { P.fini(); return Number(rt.rt_blocks()) - (data.length ? 1 : 0); }; world.$places = () => rt.rt_root_count(); return Object.freeze(world);'), runtime: RUNTIMES[runtime], base64: b64 });
+  const r = compile(src, { js: true, leaks: true, ...more }); if (!r.ok) throw new Error(r.errors.map(e => formatError(src, e)).join('\n')); const x = emitJs({ js: r.prog.js, bytes: r.bytes, data: r.data, files: r.files.map(f => f.name), leftOut: r.ck.leftOut, trials: r.trials }, { name: 'test.rv', crew, glue: glue.replace('return Object.freeze(world);', 'world.$end = () => { P.fini(); return Number(rt.rt_blocks()) - (data.length ? 1 : 0); }; world.$places = () => rt.rt_root_count(); return Object.freeze(world);'), runtime: RUNTIMES[runtime], base64: b64 });
   if (x.error) throw new Error(x.error); return { ...await import('data:text/javascript;base64,' + b64(x.text)), dts: x.dts };
 };
 let n = 0, bad = 0; const test = async (name, f) => { for (const runtime of Object.keys(RUNTIMES)) { n++; try { await f((src, more) => load(src, runtime, more)); } catch (e) { bad++; console.log(`FAIL ${name} [${runtime} runtime]\n${String(e.stack).split('\n').slice(0, 14).join('\n')}\n`); break; } } }, says = (f, kind, text) => assert.throws(f, e => { if (e.name === kind && e.message.includes(text)) return true; throw new Error(`wanted ${kind} with "${text}", got ${e.name}: ${e.message}`); });
@@ -208,6 +208,39 @@ pub fn pets() -> int = len(Pet)`); const { R } = dice(7, 2654435761);
       if (k % 15 === 0) { for (const m of held) { assert.equal(m.row.gone, m.gone); if (!m.gone) assert.deepEqual([m.row.name, m.row.x], [m.name, m.x]); } const ps = w.players(); assert.equal(ps.length, here.length); ps.forEach((p, i) => assert.equal(p, here[i].row)); assert.equal(w.pets(), here.length); }
     } assert.equal(w.$end(), 0);
   }
+});
+
+const TRIES = `pub table Team { load: int = 0, jobs: back Job.team }
+pub table Job { team: Team, hours: int, best: int = 0, note: int = 0 }
+pub fn fill(teams: int, jobs: int) { let ts = [new Team() for i in 0..teams]; for i in 0..jobs { new Job(ts[i * 7 % teams], i * 31 % 17 + 1) } }
+pub fn ask() -> int {
+  var all = 0
+  par for j in Job {
+    j.best = attempt { var low = 1000000; for t in Team { j.team = t; t.load += j.hours; let s = sum(q.hours for q in t.jobs) + t.load; if s < low { low = s } }; reject low }
+    j.note = attempt { delete j.team; reject len("{j.hours} of {[q.hours for q in Job where doomed(q)]}") }
+    all += j.best
+  }
+  return all
+}
+pub fn sum_up() -> int { var h = 7; for j in Job { h = (h * 31 + j.best + j.hours + j.note) % 1000003 }; return h }
+pub fn breaks(at: int, never: int) -> int {
+  var all = 0; var n = 0; for j in Job { j.best = n; n += 1 }
+  par for j in Job { all += attempt { var s = 0; for t in Team { j.team = t; s += len(t.jobs) }; assert(j.best != at); while j.best == never { s += 1 }; reject s } }
+  return all
+}`;
+await test('a loop that tries things uses workers, and the answers and mistakes stay the same', async load => {
+  const { start, Stopped } = await load(TRIES), waits = async f => { const was = Atomics.wait; let n = 0; Atomics.wait = (...a) => { n++; return was(...a); }; try { return [await f(), n > 0]; } finally { Atomics.wait = was; } };
+  for (const w of [await start({ workers: 3 }), await start({ workers: 2 })]) { // both worlds use the same threads
+    const alone = await start(); w.fill(40, 1500); alone.fill(40, 1500); assert.deepEqual(await waits(() => alone.ask()), [alone.ask(), false]);
+    for (let i = 0; i < 3; i++) { const [all, used] = await waits(() => w.ask()); assert.equal(all, alone.ask()); assert.ok(used, 'the workers had nothing to do'); assert.equal(w.sum_up(), alone.sum_up()); w.fill(3, 100); alone.fill(3, 100); }
+    assert.equal(w.breaks(-1, -1), alone.breaks(-1, -1)); assert.equal(w.$end(), 0); assert.equal(alone.$end(), 0);
+  }
+  const plain = await start(); plain.fill(40, 3000); let said; try { plain.breaks(2000, -1); } catch (e) { said = e; } assert.ok(said instanceof Stopped && said.line === 16, said);
+  for (let i = 0; i < 3; i++) { // a row after the mistake never ends. A plain `for` doesn't get there
+    const w = await start({ workers: 3 }); w.fill(40, 3000); const ok = w.ask(); says(() => w.breaks(2000, 2100 + i), 'Stopped', said.message); says(() => w.ask(), 'Stopped', 'this world stopped earlier'); const next = await start({ workers: 3 }); next.fill(40, 3000); assert.equal(next.ask(), ok);
+  }
+  for (const workers of [-1, 1.5, '3']) await assert.rejects(start({ workers }), { name: 'TypeError', message: 'start: `workers` needs a whole number that is not negative' });
+  const shared = globalThis.SharedArrayBuffer, warn = console.warn, warned = []; try { delete globalThis.SharedArrayBuffer; console.warn = s => warned.push(s); const { start } = await load(TRIES + '\n// again'), w = await start({ workers: 3 }); w.fill(40, 1500); assert.equal(w.ask(), await start().then(a => { a.fill(40, 1500); return a.ask(); })); assert.equal(warned.length, 1); assert.match(warned[0], /not cross-origin isolated/); } finally { globalThis.SharedArrayBuffer = shared; console.warn = warn; }
 });
 
 // ---- random programs: made-up types, a function that gives a value back unchanged, and a table that stores it

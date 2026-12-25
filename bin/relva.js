@@ -36,7 +36,7 @@ const windows = process.platform === 'win32';
 let box; const inBox = f => { if (!box) { box = fs.mkdtempSync(path.join(os.tmpdir(), 'relva-')); process.on('exit', () => fs.rmSync(box, { recursive: true, force: true, maxRetries: 9 })); } return path.join(box, f); };
 const aside = windows && /[^ -~]/.test(os.tmpdir()) && process.env.PUBLIC, tool = (cmd, ...args) => spawnSync(cmd, args, { cwd: box, encoding: 'utf8', env: { ...process.env, ...(aside ? { TMP: aside, TEMP: aside } : {}) } });
 export function build(c, name, paranoid, lib) { // `lib`: '.a', or '.so' and '.dll'. Returns where the result is, or null if there is no gcc
-  const made = inBox(name); fs.writeFileSync(inBox('program.c'), c); const r = tool('gcc', ...gccOptions(paranoid, lib), ...(lib === '.a' ? ['-c'] : lib ? ['-shared', ...(windows ? ['-Wl,--out-implib,for-visual-c.lib'] : [])] : []), '-o', name, 'program.c', ...(lib === '.a' ? [] : ['-lm']));
+  const made = inBox(name); fs.writeFileSync(inBox('program.c'), c); const r = tool('gcc', ...gccOptions(paranoid, lib), ...(lib === '.a' ? ['-c'] : lib ? ['-shared', ...(windows ? ['-Wl,--out-implib,for-visual-c.lib'] : [])] : []), '-o', name, 'program.c', ...(lib === '.a' ? [] : windows ? ['-lm'] : ['-lm', '-pthread']));
   if (r.error?.code === 'ENOENT') return null; if (r.status) { console.error(r.stderr); process.exit(3); } return made;
 }
 function put(made, out) { try { if (fs.lstatSync(out, { throwIfNoEntry: false })?.isFile()) fs.rmSync(out); fs.writeFileSync(out, fs.readFileSync(made), { mode: fs.statSync(made).mode }); } catch (e) { console.error(`${path.relative('.', out)} can't be written${windows && e.code === 'EPERM' ? '. Is it still running?' : `: ${e.message}`}`); process.exit(3); } }
@@ -58,7 +58,7 @@ else if (cmd === 'run' || cmd === 'build' || cmd === 'c') {
 function buildJs() {
   const r = compile(src, { ...from, js: true, checked: flag('--checked') }); if (!r.ok) bail(r.errors); const name = path.basename(file), read = f => fs.readFileSync(path.join(root, f)), stop = (m, h) => { console.error(`error: ${m}${h ? `\n   = try: ${h}` : ''}`); process.exit(1); };
   const without = r.ck.leftOut.map(([n, why]) => `\nleft out: \`${n}\`, because ${why}`).join(''); if (!r.prog.js) stop('JavaScript can call none of the functions marked `pub`' + without);
-  const x = emitJs({ js: r.prog.js, bytes: r.bytes, data: r.data, files: r.files.map(f => f.name.split('/').pop()), leftOut: r.ck.leftOut }, { name, glue: read('src/glue.js').toString(), runtime: read('runtime/rt.wasm'), base64: b => Buffer.from(b).toString('base64') }); if (x.error) stop(x.error, x.hint);
+  const x = emitJs({ js: r.prog.js, bytes: r.bytes, data: r.data, files: r.files.map(f => f.name.split('/').pop()), leftOut: r.ck.leftOut, trials: r.trials }, { name, glue: read('src/glue.js').toString(), crew: read('src/crew.js').toString(), runtime: read('runtime/rt.wasm'), base64: b => Buffer.from(b).toString('base64') }); if (x.error) stop(x.error, x.hint);
   const out = path.resolve(out0 || name.replace(/\.rv$/, '.js')); if (!/\.m?js$/.test(out)) stop('the file that JavaScript loads has to end in `.js` or `.mjs`'); fs.writeFileSync(out, x.text); fs.writeFileSync(out.replace(/\.(m?)js$/, '.d.$1ts'), x.dts);
   console.log(`${path.relative('.', out)}, ${(x.text.length / 1024).toFixed(0)} KB. JavaScript can call ${r.prog.js.doors.map(d => d.name).join(', ')}${without}`);
 }
