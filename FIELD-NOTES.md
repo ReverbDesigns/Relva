@@ -757,6 +757,8 @@ As native programs on one core of an Intel Xeon at 2.6 GHz, the middle of 9 roun
 
 How long a chain takes to read depends on where its rows are in memory. For 50 rows it was between 21 and 77 ns from run to run.
 
+**After 0.10:** closing the gaps goes through all rows that have such a list. That now happens only if at least as many places may be gaps, or few rows in very many lists are slow to move: 100,000 moves of 200 rows among a million lists took 560 ms, and take 9 ms. Gaps are also closed while an `attempt` runs, among the lists that were placed since it began. Before, 16 million moves in one `attempt` took 124 MB, and take 13 MB.
+
 **Tried as well:** holes in lists with room for 32. Giving a row to another list of 50 then took less than half as long, but a question about a team 12% longer.
 
 ### 51. `len` of an `if` with two `back` lists

@@ -138,6 +138,42 @@ let was = [[j.n for j in t.js] for t in T]
 attempt { go(all, 300_000); reject }
 print((clock() - t) * 1000.0)
 assert(was == [[j.n for j in t.js] for t in T] and sum(j.n for t in T for j in t.js) == 12_497_500)`],
+  ['200 rows move 100,000 times between 300,000 rows with a back list each', 100, 0, `
+table Place { no: int, units: back Unit.at }
+table Unit { at: Place }
+fn roll(mut s: int, n: int) -> int { s = (s * 1103515245 + 12345) & 0x7fffffff; return (s >> 4) % n }
+for i in 0..300_000 { new Place(i) }
+let places = [p for p in Place]
+for i in 0..200 { new Unit(places[i]) }
+let units = [u for u in Unit]
+fn go(units: [Unit], places: [Place], m: int) { var s = 3; for i in 0..m { units[roll(mut s, 200)].at = places[roll(mut s, 300_000)] } }
+let t = clock()
+go(units, places, 100_000)
+print((clock() - t) * 1000.0)
+assert(sum(len(p.units) for p in Place) == 200 and all(u.at.no >= 0 and first(u.at.units) != none for u in Unit))`],
+  ['3 million changes to back lists in one attempt, also with others inside it, without piling up memory', 2500, 4, `
+table T { no: int key, js: back J.t }
+table J { t: T, n: int }
+fn roll(mut s: int, n: int) -> int { s = (s * 1103515245 + 12345) & 0x7fffffff; return (s >> 8) % n }
+for i in 0..20 { new T(i) }
+for i in 0..3000 { new J(T[i % 20]!, i) }
+let all = [j for j in J]
+fn go(all: [J], m: int, start: int) { var s = start; for i in 0..m { all[roll(mut s, 3000)].t = T[roll(mut s, 20)]! } }
+fn lists() -> [[int]] = [[j.n for j in t.js] for t in T]
+let t = clock()
+let was = lists()
+attempt { go(all, 1_500_000, 3); reject }
+assert(was == lists())
+attempt {
+  go(all, 500_000, 4); let one = lists()
+  attempt { go(all, 500_000, 5); reject }
+  assert(one == lists())
+  attempt { go(all, 500_000, 6) }
+  assert(one != lists())
+  reject
+}
+print((clock() - t) * 1000.0)
+assert(was == lists() and sum(j.n for t in T for j in t.js) == 4_498_500)`],
   // Node and browsers only swap in fast code when a function is called again, and the main program is called once
   ['a busy loop in the main program, next to the same loop in a function that is called often', 200, 0, `
 table P { x: float, v: float }
