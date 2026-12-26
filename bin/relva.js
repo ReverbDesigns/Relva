@@ -31,7 +31,7 @@ if (odd) {
   console.error(`I don't know the option ${odd}`);
   process.exit(2);
 }
-const HELP = `Relva 0.12
+const HELP = `Relva 0.13
 
   relva run file.rv            compile to native code and run it
   relva run file.rv -- a b     give the program some words: \`args()\` is ["a", "b"]
