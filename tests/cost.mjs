@@ -150,19 +150,18 @@ let t = clock()
 for x in teams { c += ask(x) }
 print((clock() - t) * 1000.0)
 assert(len(teams) == 2000 and c == 4000)`],
-  ['a commit of one row in a table with a key, next to one that builds the index anew', 75, 0, `
+  ['a commit of one row in a table with a key, next to one that builds the index anew', 50, 0, `
 table A { no: int key, x: int }
-for i in 0..1_000_000 { new A(i * 7 + i % 3, i) }
+fn add(i: int) { new A(i * 7 + i % 3, i) }
+for i in 0..1_000_000 { add(i) }
 var few = 1e9
 var most = 1e9
 var s = 0
-for r in 0..8 {
-  delete A[(r * 100_000 + 5) * 7 + (r * 100_000 + 5) % 3]!
-  let t = clock(); commit; few = min(few, clock() - t)
-}
-for r in 0..4 {
+for r in 0..5 { // both take turns on a full table, so that a slow moment of the computer meets both
+  for k in 0..5 { let i = (r * 10_000 + k * 1000) * 9 + 5; delete A[i * 7 + i % 3]!; let t = clock(); commit; few = min(few, clock() - t) }
   for a in A { if a.x % 9 == r { delete a } }
   let t = clock(); commit; most = min(most, clock() - t)
+  for i in 0..1_000_000 { if i % 9 == r { add(i) } }
 }
 for a in A { if A[a.no] == a { s += 1 } }
 print(few * 100.0 / most)
