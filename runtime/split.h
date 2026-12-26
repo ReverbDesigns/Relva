@@ -15,12 +15,14 @@
 SYS U4 WaitForSingleObject(void *h, U4 ms);
 SYS int CloseHandle(void *h);
 #define KID_MARK(place) _setjmp(place, 0)
+#define KID_JUMP(place) longjmp(place, 1)
 #define KID_RANGE(n) rt_pages(n)
 #define KID_OPEN(p, n) rt_pages_open(p, n)
 #else
 #include <pthread.h>
 #include <signal.h>
 #define KID_MARK(place) _setjmp(place)
+#define KID_JUMP(place) _longjmp(place, 1) // these two belong together. On a Mac, `longjmp` would bring back which signals to wait for, and nobody has noted that
 static inline P rt_kid_range(size_t n) { P p = mmap(0, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0); return p == MAP_FAILED ? 0 : p; } // a page gets memory when it is first used
 #define KID_RANGE(n) rt_kid_range(n)
 #define KID_OPEN(p, n) 1
@@ -56,7 +58,7 @@ static f64 rt_split_time(void) {
 #define KID_GAP ((i64)1 << 21)
 
 // ---------------------------------------------------------------- the memory of a worker: blocks of 2^c bytes from its own range
-static COLD _Noreturn void rt_kid_stops(void) { longjmp(*(jmp_buf *)rt_own->door, 1); }
+static COLD _Noreturn void rt_kid_stops(void) { KID_JUMP(*(jmp_buf *)rt_own->door); }
 static COLD P rt_kid_more(i64 sz) {
   size_t have = (size_t)(rt_end - rt_own->lo), want = (size_t)(rt_bump - rt_own->lo) + (size_t)sz, to = have ? have * 2 : (size_t)1 << 20; while (to < want) to *= 2;
   if (to > RT_ARENA || !KID_OPEN(rt_end, to - have)) rt_kid_stops(); rt_end = rt_own->lo + to; P p = rt_bump; rt_bump += sz; return p;

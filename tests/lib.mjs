@@ -19,7 +19,7 @@ async function make(dir, libs, main, how, more = {}) {
   }
   fs.writeFileSync(path.join(dir, cpp ? 'main.cpp' : 'main.c'), typeof main === 'function' ? main(info) : main);
   need(await sh(cpp ? 'g++' : 'gcc', [cpp ? '-std=c++20' : '-std=c11', '-D_GNU_SOURCE', '-g', '-O1', ...(more.quiet ? ['-w'] : ['-Wall', '-Wextra', '-Werror', '-Wno-unused-function', '-Wno-misleading-indentation']), ...(memory ? SAFE : []), '-o', 'main', cpp ? 'main.cpp' : 'main.c', ...names, '-lm', '-lpthread', ...(windows ? [] : ['-ldl']), ...(cpp && !windows ? [`-Wl,-rpath,${mac ? '@loader_path' : '$ORIGIN'}`] : [])], { cwd: dir }));
-  return sh('./main', [], { cwd: dir, input: more.input });
+  return sh('./main', [], { cwd: dir, input: more.input, ...(mac ? { env: { ...process.env, ASAN_OPTIONS: 'abort_on_error=0' } } : {}) }); // on a Mac, the detectors would end it with a signal
 }
 const START = `#include <stdio.h>
 #include <string.h>
@@ -489,8 +489,8 @@ __attribute__((section(".CRT$XLD"), used)) PIMAGE_TLS_CALLBACK tell = told;
 #elif defined(__APPLE__)
 #include <pthread/introspection.h>
 static int started, ended; static int threads(void) { return __atomic_load_n(&started, __ATOMIC_SEQ_CST) - __atomic_load_n(&ended, __ATOMIC_SEQ_CST); }
-static void told(unsigned what, pthread_t t, void *at, size_t n) { (void)t; (void)at; (void)n; if (what == PTHREAD_INTROSPECTION_THREAD_START) __atomic_fetch_add(&started, 1, __ATOMIC_SEQ_CST); if (what == PTHREAD_INTROSPECTION_THREAD_TERMINATE) __atomic_fetch_add(&ended, 1, __ATOMIC_SEQ_CST); }
-__attribute__((constructor)) static void listen(void) { pthread_introspection_hook_install(told); }
+static pthread_introspection_hook_t others; static void told(unsigned what, pthread_t t, void *at, size_t n) { if (others) others(what, t, at, n); if (what == PTHREAD_INTROSPECTION_THREAD_START) __atomic_fetch_add(&started, 1, __ATOMIC_SEQ_CST); if (what == PTHREAD_INTROSPECTION_THREAD_TERMINATE) __atomic_fetch_add(&ended, 1, __ATOMIC_SEQ_CST); }
+__attribute__((constructor)) static void listen(void) { others = pthread_introspection_hook_install(told); }
 #else
 #include <dlfcn.h>
 #include <pthread.h>

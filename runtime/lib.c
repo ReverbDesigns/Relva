@@ -11,9 +11,11 @@
 #ifdef _WIN32
 #define LIB_OUT __declspec(dllexport) // nothing else in here can be seen from outside
 #define LIB_MARK(place) _setjmp(place, 0) // without the address of a frame, `longjmp` only goes back, and doesn't look for handlers on the way
+#define LIB_JUMP(place) longjmp(place, 1)
 #else
 #define LIB_OUT __attribute__((visibility("default")))
 #define LIB_MARK(place) _setjmp(place)
+#define LIB_JUMP(place) _longjmp(place, 1)
 #endif
 enum { LIB_NONE, LIB_RUNS, LIB_STOPPED };
 typedef struct Sheet { struct Sheet *next; size_t size, used; } __attribute__((aligned(16))) Sheet;
@@ -64,7 +66,7 @@ static COLD _Noreturn void rt_trap_(i32 code, i32 line, i64 a, i64 b) {
   if (code == T_INDEX) lib_say(lib_text("index %lld is outside a list of length %lld", (long long)a, (long long)b)); else if (code == T_RANGE) lib_say(lib_text("a size or count of %lld is not possible", (long long)a));
   else if (code == T_FAIL) lib_say(lib_text("%.*s", (int)b, (const char *)(intptr_t)a)); else lib_wrong(what[code]);
   if (line & 0xFFFFFF) lib_say(lib_text("%s (line %d of %s)", lib_said_last(), line & 0xFFFFFF, rt_files[line >> 24]));
-  longjmp(lib_door, 1);
+  LIB_JUMP(lib_door);
 }
 
 // ---------------------------------------------------------------- what the program prints: whole lines, handed over when the call is done. A handler may call any world again, and end this one
@@ -144,7 +146,7 @@ static inline P lib_take(const char *s) { return rt_text_of(s, (i64)strlen(s)); 
 // ---------------------------------------------------------------- rows. Row numbers change with a commit, places don't. A place that is free again gives its next row another turn.
 // Rows of a table from which nothing is ever deleted keep their numbers, so they need no place. Their turn is the one of the world.
 static COLD void *lib_wider(void *p, size_t from, size_t to) { char *q = realloc(p, to); if (!q) rt_trap_(T_MEM, 0, 0, 0); memset(q + from, 0, to - from); return q; }
-static COLD void lib_full(void) { lib_wrong("C can't hold more than 67 million rows of one world"); longjmp(lib_door, 1); }
+static COLD void lib_full(void) { lib_wrong("C can't hold more than 67 million rows of one world"); LIB_JUMP(lib_door); }
 static void *lib_row(i32 t, u32 row) {
   i32 kind = lib_tables[t].kind; if (row == LIB_NIL) return 0; if (!kind) { if (UNLIKELY(row >= TURNS)) lib_full(); return (void *)(uintptr_t)lib_number(W->turn, W->slot, row + 1); }
   if (UNLIKELY(row >= W->at[t].cap)) { u32 c = row < 128 ? 256 : row < 0x40000000u ? row * 2 : 0x80000000u; W->at[t].place = lib_wider(W->at[t].place, (size_t)W->at[t].cap * 4, (size_t)c * 4); W->at[t].cap = c; }
