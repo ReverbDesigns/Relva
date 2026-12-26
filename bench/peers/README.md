@@ -55,7 +55,7 @@ The times are for the whole question, not for the undo alone. All but Relva use 
 
 * **For the teams, most of the time wasn't undo.** It was adding up the same hours again and again. [The running total](teams-tuned.rv) changes eight lines, and `attempt` takes it back like everything else.
 * **For the flights, there is little to gain.** The list of later flights [costs more](air-tuned.rv) than the shorter search saves.
-* **The rest is the price of `attempt`.** It has to work for any change, so it notes down what was there before. Even with these shortcuts, Relva takes two to three and a half times as long as the tuned versions. In return there is no undo code to write, and none to get wrong. The tuned Flecs version of the team questions is about 130 lines longer than the first one.
+* **What remains is more than undo.** Even with these shortcuts, Relva takes two to three and a half times as long as the tuned versions. For a cancelled flight, `relva profile` finds about a third of the time where a booking moves from one `back` list to another, and nearly as much in the search for a seat. Taking the changes back is about an eighth. In return there is no undo code to write, and none to get wrong. The tuned Flecs version of the team questions is about 130 lines longer than the first one.
 
 Odin was measured separately, on an Intel Xeon at 2.6 GHz, next to Relva on the same machine: 9.0 and 18.8 ns for a late flight, 47 and 190 ns for a cancelled one, and 176 and 249 ms for the teams.
 
