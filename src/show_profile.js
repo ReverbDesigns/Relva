@@ -127,7 +127,7 @@ export function work(name) {
   return null;
 }
 const WORK = [
-  [/^relva_commit|^relva_hide|^rt_(compact|renumber|holes)/, 'commit'],
+  [/^relva_commit|^relva_hide|^rt_(compact|renumber|holes|marked)/, 'commit'],
   [/^relva_cascade/, 'cascade'],
   [/^relva_doomed/, 'doomed'],
   [/^undo\$/, 'undo of an attempt'],
