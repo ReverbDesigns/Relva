@@ -10,6 +10,7 @@ import { gccOptions } from '../src/emit_c.js';
 import { emitJs } from '../src/emit_js.js';
 import { asLib, libName } from '../src/emit_lib.js';
 import { fileLoader } from '../src/disk.js';
+import { kept } from '../src/kept.js';
 import { runWasm } from '../src/run.js';
 import { serve } from '../src/lsp.js';
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'),
@@ -159,15 +160,24 @@ else if (cmd === 'run' || cmd === 'build' || cmd === 'c') {
   if (!r.ok) bail(r.errors);
   if (cmd === 'c') console.log(r.c);
   else {
-    const made = build(r.c, windows ? 'program.exe' : 'program', flag('--paranoid'));
+    const old = kept(r.c, gccOptions(flag('--paranoid')), path.dirname(rtc)),
+      start = f =>
+        spawnSync(f, given, {
+          stdio: 'inherit',
+          env: mac && flag('--paranoid') ? { MallocNanoZone: '0', ...process.env } : process.env,
+        }); // without that word, a Mac greets every program with memory detectors with a warning
+    let made = old.find(),
+      x = made && cmd === 'run' ? start(made) : null;
+    if (!made || x?.error) {
+      // it was never made, or it can't start from there, because the disk forbids that or somebody has just removed it
+      made = build(r.c, windows ? 'program.exe' : 'program', flag('--paranoid'));
+      if (made) old.keep(made);
+      x = made && cmd === 'run' ? start(made) : null;
+    }
     if (made && cmd === 'build') {
       const out = path.resolve(out0 || path.basename(file, '.rv'));
       put(made, windows && !/\.exe$/i.test(out) ? out + '.exe' : out);
     } else if (made) {
-      const x = spawnSync(made, given, {
-        stdio: 'inherit',
-        env: mac && flag('--paranoid') ? { MallocNanoZone: '0', ...process.env } : process.env,
-      }); // without that word, a Mac greets every program with memory detectors with a warning
       process.exitCode = x.status ?? 139;
       if (x.signal) console.error(`stopped by ${x.signal}`);
     } else if (cmd === 'build') {

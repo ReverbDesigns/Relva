@@ -592,6 +592,12 @@ Not caught: rows you no longer need but never delete. They stay, as in a databas
 
 What you get for it: links half the size of a pointer, no counting or checking when a link is followed, and fields laid out by how the program uses them.
 
+## Programs that are kept
+
+Making a native program takes gcc a second or more. So `relva run` and `relva build` keep the last 50, and one that hasn't changed starts at once. If the program, a file it uses, an option, Relva, gcc or the processor is another one, it is made anew.
+
+They are in `~/.cache/relva` on Linux, in `~/Library/Caches/relva` on a Mac and in `%LOCALAPPDATA%\relva` on Windows. You can delete that folder at any time. The variable `RELVA_CACHE` names another one, and if it is empty, nothing is kept.
+
 ## Inside the compiler
 
 [A page of its own](compiler.md) follows one line of a program through all steps, and shows where in the code each promise is kept.
@@ -607,6 +613,7 @@ What you get for it: links half the size of a pointer, no counting or checking w
 | `runtime/rt.c` | memory, text, numbers, sorting, drawing; `build-runtime.sh` makes the WebAssembly version with clang |
 | `web/` | the playground and the pictures; `node web/build.mjs` writes `docs/index.html` |
 | `src/host.js`, `src/run.js`, `src/disk.js` | running WebAssembly, in Node with a large stack and real files |
+| `src/kept.js` | the native programs that `relva run` keeps |
 | `src/emit_js.js`, `src/glue.js` | the module for JavaScript: what is made to measure for a program, and what is the same for all |
 | `src/emit_lib.js`, `runtime/lib.c` | the same two halves for C and C++ |
 | `runtime/maths.c` | `sin`, `cos`, `tan`, `exp`, `ln`, `pow` and `atan2`; the tables come from `runtime/tables.py` |
@@ -618,6 +625,7 @@ What you get for it: links half the size of a pointer, no counting or checking w
 |---|---|
 | `tests/run.mjs` | every program in `tests/*.txt`, four ways: as WebAssembly, with overflow checks, as native code, and as native code under memory detectors |
 | `tests/disk.mjs` | the `relva` command with real files, full disks, links and deep recursion |
+| `tests/kept.mjs` | a kept program starts without gcc, and any change makes it anew |
 | `tests/cost.mjs` | costs follow the size of a change and not the size of the tables, and a busy loop is as fast in the main program as in a function |
 | `tests/lsp.mjs` | the language server, as an editor talks to it; every test program that has to be refused shows the same mistakes as `relva check` |
 | `tests/docs.mjs` | every code block in the README and in this guide |
