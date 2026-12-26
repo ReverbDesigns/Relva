@@ -150,22 +150,15 @@ let t = clock()
 for x in teams { c += ask(x) }
 print((clock() - t) * 1000.0)
 assert(len(teams) == 2000 and c == 4000)`],
-  ['a commit of one row in a table with a key, next to one that builds the index anew', 50, 0, `
+  ['a commit of one row in a table of a million with a key', 100, 0, `
 table A { no: int key, x: int }
-fn add(i: int) { new A(i * 7 + i % 3, i) }
-for i in 0..1_000_000 { add(i) }
-var few = 1e9
-var most = 1e9
+for i in 0..1_000_000 { new A(i * 7 + i % 3, i) }
+var best = 1e9
 var s = 0
-for r in 0..5 { // both take turns on a full table, so that a slow moment of the computer meets both
-  for k in 0..5 { let i = (r * 10_000 + k * 1000) * 9 + 5; delete A[i * 7 + i % 3]!; let t = clock(); commit; few = min(few, clock() - t) }
-  for a in A { if a.x % 9 == r { delete a } }
-  let t = clock(); commit; most = min(most, clock() - t)
-  for i in 0..1_000_000 { if i % 9 == r { add(i) } }
-}
+for k in 0..9 { let i = k * 9000 + 5; delete A[i * 7 + i % 3]!; let t = clock(); commit; best = min(best, clock() - t) }
+print(best * 1000.0)
 for a in A { if A[a.no] == a { s += 1 } }
-print(few * 100.0 / most)
-assert(s == len(A) and A[5 * 7 + 2] == none)`, '%'],
+assert(s == len(A) and len(A) == 999_991 and A[5 * 7 + 2] == none)`],
   ['200 rows move 100,000 times between 300,000 rows with a back list each', 100, 0, `
 table Place { no: int, units: back Unit.at }
 table Unit { at: Place }
@@ -235,6 +228,19 @@ const g = spawnSync('gcc', [...gccOptions(false), '-o', path.join(dir, 'columns'
 if (g.error) console.log('gcc was not found, so nobody looked where columns begin'); else {
   const [sum, ...at] = spawnSync(path.join(dir, 'columns'), { encoding: 'utf8' }).stdout.trim().split('\n').map(BigInt), ok = sum === 48n && at.length === 24 && [[6n, 12n], [12n, 28n]].every(([lo, hi]) => new Set(at.map(a => a % (1n << hi) >> lo)).size === 24);
   n++; if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} 24 columns begin at 24 different places${ok ? '' : `: ${g.stderr}${at.map(a => a.toString(16)).join(' ')}`}`);
+}
+// A small commit corrects the key index in place, and a large one builds it anew. That is counted, because how the two compare in time depends on the computer: `nd$A` is how many rows the commit takes out.
+const index = compile(`table A { no: int key, x: int }
+for i in 0..20_000 { new A(i * 7 + i % 3, i) }
+for i in 0..50 { delete A[i * 70 + i * 10 % 3]!; commit }
+for a in A { if a.x % 9 == 8 { delete a } }
+commit
+for a in A { assert(A[a.no] == a) }
+print(len(A))`, { target: 'c', runtime: path.join(here, '../runtime/rt.c') }).c, start = /^static .*\btb\$A\$rehash\(i32 l0\) \{$/m;
+if (!g.error) {
+  fs.writeFileSync(path.join(dir, 'index.c'), `static int anew[99], times;\n#define main program\n${index.replace(start, x => `${x} if (nd$A && times < 99) anew[times++] = nd$A;`)}\n#undef main\nint main(int n, char **a) { program(n, a); for (int i = 0; i < times; i++) printf("%d\\n", anew[i]); return 0; }`);
+  const b = spawnSync('gcc', [...gccOptions(false), '-o', path.join(dir, 'index'), path.join(dir, 'index.c'), '-lm'], { encoding: 'utf8' }), [left, ...took] = b.status ? [] : spawnSync(path.join(dir, 'index'), { encoding: 'utf8' }).stdout.trim().split('\n').map(Number), ok = start.test(index) && took.length === 1 && took[0] > 2000 && left === 19950 - took[0];
+  n++; if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} of 50 small commits and a large one, only the large one builds the key index anew${ok ? '' : `: ${b.stderr}it was built anew for ${took.length} commits, which took out ${took.join(', ')} rows`}`);
 }
 fs.rmSync(dir, { recursive: true, force: true, maxRetries: 9 });
 console.log(`${n - bad} of ${n} costs stay in proportion`); process.exit(bad ? 1 : 0);
