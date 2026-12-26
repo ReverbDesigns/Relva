@@ -7,7 +7,7 @@ const here = path.dirname(fileURLToPath(import.meta.url)), load = f => new WebAs
 const from = +(process.argv[2] || 1), n = +(process.argv[3] || 40), every = +(process.argv[4] || 0);
 
 export function program(seed, copied = false) { // `copied`: loops over `back` lists go through a copy, because the compiler refuses to walk a list whose links the loop changes
-  const { R, pick, chance } = dice(seed, 2654435761), T = [], many = 2 + R(4), big = seed % 16 === 0; let uid = 0;
+  const { R, pick, chance } = dice(seed, 2654435761), T = [], many = 2 + R(4), big = seed % 16 === 0, texts = !big && seed % 3 === 0; let uid = 0; // `texts`: the numbers that rows show have to be the same as well
   // ---- tables. `req` takes the row along, and so do `enum` and `pair`, which can't be without their row. `opt`, `list`, `some`, `pairs` and `ens` only lose something
   for (let i = 0; i < many; i++) T.push({ i, name: `T${i}`, size: [6, 14, 40, 90][R(4)], f: [], backs: [], key2: chance(25), word: chance(25) });
   if (big) T[0].size = 5000 + R(5000);
@@ -28,11 +28,11 @@ export function program(seed, copied = false) { // `copied`: loops over `back` l
     pairs: `h = mix(h, len(${x})); for p in ${x} { h = mix(h, p.r.num + p.n + len(p.s)) }`, ens: `h = mix(h, len(${x})); for e in ${x} { match e { At${f.to.i}(r, s) => { h = mix(h, r.num + len(s)) }, _ => { h = mix(h, 7) } } }` })[f.kind];
   for (const t of T) {
     const N = t.name, m = 2 + R(5);
-    src += `fn see${t.i}() -> int {\n  var h = len(${N})\n  h = mix(h, first(${N})?.num ?? -2)\n  for x in ${N} {\n    h = mix(h, x.num + x.more); h = mix(h, len(x.say))\n${t.f.map(f => '    ' + seen(f, `x.${f.name}`) + '\n').join('')}${t.backs.map(b => `    h = mix(h, len(x.${b.name})); for y in x.${b.name} { h = mix(h, y.num) }\n`).join('')}  }\n`;
+    src += `fn see${t.i}() -> int {\n  var h = len(${N})\n  h = mix(h, first(${N})?.num ?? -2)\n  for x in ${N} {\n    h = mix(h, x.num + x.more); h = mix(h, len(x.say))\n${texts ? `    h = mix(h, word("{x}${t.f.map(f => ` {x.${f.name}}`).join('')}"))\n` : ''}${t.f.map(f => '    ' + seen(f, `x.${f.name}`) + '\n').join('')}${t.backs.map(b => `    h = mix(h, len(x.${b.name})); for y in x.${b.name} { h = mix(h, y.num) }\n`).join('')}  }\n`;
     src += `  h = mix(h, count(x in ${N}))\n`.replace(`count(x in ${N})`, `count(${N})`) + `  h = mix(h, count(x for x in ${N} where x.num % ${m} == 0)); h = mix(h, if any(x.num % 7 == ${R(7)} for x in ${N}) { 1 } else { 0 }); h = mix(h, if all(x.num % 9 != ${R(9)} for x in ${N}) { 1 } else { 0 })\n`;
     src += `  h = mix(h, min(x.num * ${1 + R(5)} % 17 for x in ${N}) ?? -4); h = mix(h, argmax(x.num * ${1 + R(9)} % 23 for x in ${N})?.num ?? -5); h = mix(h, sum(x.num for x in ${N})); h = mix(h, word("{sum(x.w for x in ${N})} {sum(x.w * 0.3 for x in ${N} where x.num % 3 != 1)} {max(x.w for x in ${N}) ?? 0.5}"))\n`;
     src += `  let xs = [x.num for x in ${N}]; h = mix(h, len(xs)); for v in xs { h = mix(h, v) }\n  for x in ${N} where x.num % 2 == 0 order by x.num % 5 desc { h = mix(h, x.num) }\n`;
-    src += `  var s = 0.0; var c = 0\n  par for x in ${N} { s += x.w; c += x.num }\n  h = mix(h, word("{s}")); h = mix(h, c)\n  var s2 = 0.0\n  par for x in ${N} where x.num % 5 != 2 { let t = "{x.num}"; s2 += x.w * float(len(t)) }\n  h = mix(h, word("{s2}"))\n`;
+    src += `  var s = 0.0; var c = 0\n  par for x in ${N} { s += x.w; c += x.num }\n  h = mix(h, word("{s}")); h = mix(h, c)\n  var s2 = 0.0\n  par for x in ${N} where x.num % 5 != 2 { let t = "{x.num}${texts ? '{x}' : ''}"; s2 += x.w * float(len(t)) }\n  h = mix(h, word("{s2}"))\n`;
     src += t.lk ? `  for q in ${t.lk.to.name} { for i in 0..12 { h = mix(h, ${N}[${key(t, 'i')}, q]?.num ?? -6) } }\n` : `  for i in 0..${Math.min(t.size, 400) + 30} { h = mix(h, ${N}[${key(t, 'i')}]?.num ?? -6) }\n`;
     src += '  return h\n}\n';
   }

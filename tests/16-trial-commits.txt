@@ -222,3 +222,32 @@ for i in 0..len(xs) { print(attempt { delete xs[0]; commit; reject xs[i].v }) }
 //> 1
 //> 2
 //x index 2 is outside a list of length 2
+=== a row shows the number that it will have after the real commit
+table T { n: int, more: [T] = [], next: T? = none }
+struct S { t: T, n: int }
+enum E { On(t: T), Off }
+for i in 0..6 { new T(i) }
+let ts = [t for t in T]
+ts[4].more = [ts[5], ts[2]]; ts[4].next = ts[3]
+fn look() -> text = "{[t for t in T]} {[t.more for t in T where t.n == 4]} {[t.next for t in T where t.n == 4]} {[S(t, t.n) for t in T where t.n > 3]} {[On(t) for t in T where t.n == 5]}"
+fn change(a: int, b: int) -> text { delete t for t in T where t.n == a or t.n == b; commit; let x = new T(9); return look() + " {x}" }
+print(look())
+print(attempt { reject change(0, 2) })
+print(attempt { let x = change(0, 2); let y = change(4, 9); reject x + " then " + y })
+print(attempt { let x = attempt { let y = change(3, 5); reject y }; let y = change(0, 2); reject x + " then " + y })
+print(look())
+let real = change(0, 2)
+print(real)
+//> [T#0, T#1, T#2, T#3, T#4, T#5] [[T#5, T#2]] [T#3] [S(t: T#4, n: 4), S(t: T#5, n: 5)] [On(T#5)]
+//> [T#0, T#1, T#2, T#3, T#4] [[T#3]] [T#1] [S(t: T#2, n: 4), S(t: T#3, n: 5), S(t: T#4, n: 9)] [On(T#3)] T#4
+//> [T#0, T#1, T#2, T#3, T#4] [[T#3]] [T#1] [S(t: T#2, n: 4), S(t: T#3, n: 5), S(t: T#4, n: 9)] [On(T#3)] T#4 then [T#0, T#1, T#2, T#3] [] [] [S(t: T#2, n: 5), S(t: T#3, n: 9)] [On(T#2)] T#3
+//> [T#0, T#1, T#2, T#3, T#4] [[T#2]] [none] [S(t: T#3, n: 4), S(t: T#4, n: 9)] [] T#4 then [T#0, T#1, T#2, T#3, T#4] [[T#3]] [T#1] [S(t: T#2, n: 4), S(t: T#3, n: 5), S(t: T#4, n: 9)] [On(T#3)] T#4
+//> [T#0, T#1, T#2, T#3, T#4, T#5] [[T#5, T#2]] [T#3] [S(t: T#4, n: 4), S(t: T#5, n: 5)] [On(T#5)]
+//> [T#0, T#1, T#2, T#3, T#4] [[T#3]] [T#1] [S(t: T#2, n: 4), S(t: T#3, n: 5), S(t: T#4, n: 9)] [On(T#3)] T#4
+=== a row that is only marked keeps its number
+table T { n: int }
+for i in 0..4 { new T(i) }
+print(attempt { delete first(T)!; cascade(); reject "{[t for t in T where not doomed(t)]}" })
+print(attempt { delete first(T)!; commit; delete first(T)!; cascade(); reject "{[t for t in T where not doomed(t)]}" })
+//> [T#1, T#2, T#3]
+//> [T#1, T#2]

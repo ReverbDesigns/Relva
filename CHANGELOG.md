@@ -14,6 +14,10 @@ Versions count in hundredths now, because 0.6 sounded closer to finished than it
 * **`relva effects` and the editor say where such a field would help.** It is only a hint: the program is right without it.
 * **`relva run` starts a program it knows at once.** Before, gcc made every native program anew each time, which took 1 to 3 seconds. Now the last 50 programs are kept, and one that hasn't changed starts in about a tenth of a second. A change of the program, of a file it uses, of Relva, of gcc or of the processor makes it anew. [Where they are kept](docs/guide.md#programs-that-are-kept).
 * **A `commit` that is only tried costs what it changes, however large the tables are.** It looked through each table from the start to find the few rows that go. Now the undo log of the `attempt` says where they are. With a million rows and a `back` list for every link, trying to delete one took 0.09 to 0.18 ms, and now takes about 0.006 ms. Small tables take as long as before.
+* **`--checked` misses no whole number that gets too large.** Two cases slipped through, both without an error. In a native program, a `par for` that added up whole numbers could print a wrong sum, or stop although the sum was fine, depending on the number of processors. One processor adds them up now, from the first row to the last. And the smallest number divided by -1 stayed as it was. Without `--checked`, nothing changes: numbers still wrap around.
+* **A `par for` can't read the clock.** `clock()` in it gave an answer that depended on the timing, which such a loop promises not to do. Call it before the loop. If a program of yours did that, the compiler says so now.
+* **In a trial, a row shows the number that it will have.** After a `commit` that was only tried, `"{lease}"` gave `Lease#10` where the real change gives `Lease#9`. So code that looked at that text could answer differently in a trial.
+* **The documents promise only what holds.** An outside check went through 741 statements in the README, the guide and the benchmarks. Several said too much, such as that every code block is run, or that an `attempt` always costs only what it changes.
 
 ## 0.13
 

@@ -2582,6 +2582,7 @@ export class Checker {
         hides: null,
         prints: false,
         rand: false,
+        time: false,
         heap: false,
         loads: false,
         saves: false,
@@ -2609,7 +2610,8 @@ export class Checker {
         e.news.size +
         !!e.hides +
         e.prints +
-        e.rand +
+        !!e.rand +
+        !!e.time +
         e.heap +
         e.loads +
         e.saves +
@@ -2629,6 +2631,7 @@ export class Checker {
       x.news.forEach(t => e.news.add(t));
       e.prints ||= x.prints;
       e.rand ||= x.rand;
+      e.time ||= x.time;
       e.heap ||= x.heap;
       e.loads ||= x.loads;
       e.saves ||= x.saves;
@@ -2722,6 +2725,7 @@ export class Checker {
       news: e.news,
       prints: e.prints,
       rand: e.rand,
+      time: e.time,
       heap: e.heap,
       loads: e.loads,
       saves: e.saves,
@@ -2748,6 +2752,7 @@ export class Checker {
       dels: new Map(),
       prints: false,
       rand: false,
+      time: false,
       heap: false,
       loads: false,
       saves: false,
@@ -2834,7 +2839,8 @@ export class Checker {
         x.prints = true;
         if (!trial) x.last.prints = true;
       }
-      if (h.h === 'B' && ['rand', 'rand_int', 'seed', 'seed_now', 'input', 'args'].includes(h.f)) x.rand = true;
+      if (h.h === 'B' && ['rand', 'rand_int', 'seed', 'seed_now', 'input', 'args'].includes(h.f)) x.rand = h.f;
+      if (h.h === 'B' && h.f === 'clock') x.time = true;
       if (h.h === 'B' && h.f === 'read_file') x.loads = true;
       if (h.h === 'B' && (h.f === 'write_file' || h.f === 'append_file')) x.saves = true;
       if (h.h === 'B' && /^draw_/.test(h.f)) x.prints = x.draws = x.last.prints = true;
@@ -2908,6 +2914,7 @@ export class Checker {
         dels: new Map(x.dels),
         prints: x.prints,
         rand: x.rand,
+        time: x.time,
         heap: x.heap,
         loads: x.loads,
         saves: x.saves,
@@ -2934,6 +2941,7 @@ export class Checker {
       y.news.forEach(t => e.news.add(t));
       e.prints ||= y.prints;
       e.rand ||= y.rand;
+      e.time ||= y.time;
       e.heap ||= y.heap;
       e.loads ||= y.loads;
       e.saves ||= y.saves;
@@ -3111,7 +3119,15 @@ export class Checker {
     if (e.saves || e.loads)
       return bad(`it ${e.saves ? 'writes' : 'reads'} files`, undefined, 'do that before or after the loop');
     if (l.prints) return bad('it prints or draws, and the order would be random');
+    if (e.rand === 'input' || e.rand === 'args')
+      return bad(`it calls \`${e.rand}()\``, undefined, 'do that before the loop, and use what it gave you');
     if (e.rand) return bad('it uses the shared random-number generator');
+    if (e.time)
+      return bad(
+        'it reads the clock, so the answer would depend on the timing',
+        undefined,
+        'call `clock()` before the loop, and use that number in it',
+      );
     if (apart && l.dels.size)
       return bad(
         `it deletes rows, and it also ${e.tries ? 'tries things in an `attempt`' : 'builds text or lists'}`,
@@ -3291,7 +3307,7 @@ export function describeEffects(ck) {
       loads: e.loads,
       saves: e.saves,
       prints: l.prints,
-      random: e.rand,
+      random: !!e.rand,
       pure: !w.length && !l.news.size && !l.dels.size && !e.commits && !l.prints && !e.rand && !e.loads && !e.saves,
     });
   }

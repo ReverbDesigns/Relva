@@ -134,7 +134,7 @@ const WORK = [
   [/^relva_fini/, 'the end of the program'],
   [/^rt_flush/, 'print'],
   [/^rt_(sort|sort_perm)/, 'sorting'],
-  [/^rt_(put|text|sb|join|cut|pad)/, 'text'],
+  [/^rt_(put|text|sb|join|cut|pad|hidden)/, 'text'],
   [/^list_|^rt_(list|unlist|next_cap)/, 'lists'],
   [/^rt_(alloc|free|scratch|refill|get|room)/, 'memory'],
   [/^rt_(kid|split)/, 'sharing out a par for'],

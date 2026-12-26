@@ -75,6 +75,8 @@ jobs:
         run: node tests/moved.mjs $((GITHUB_RUN_NUMBER * 10000)) 5000
       - name: 600 random parallel loops, on 1 to 4 threads
         run: node tests/parallel.mjs $((GITHUB_RUN_NUMBER * 1000)) 600
+      - name: No whole number gets too large without a word, with --checked
+        run: node tests/checked.mjs $GITHUB_RUN_NUMBER 60
       - name: What would go along? 12 random programs whose rows all ask at once, compared with a model
         run: node tests/along.mjs $((GITHUB_RUN_NUMBER * 1000)) 12
       - name: 1,000 random programs, new ones every time
@@ -148,6 +150,8 @@ jobs:
         run: node bench/whatif/run.mjs 1
       - name: 300 random parallel loops, on 1 to 4 threads
         run: node tests/parallel.mjs $((GITHUB_RUN_NUMBER * 1000)) 300
+      - name: No whole number gets too large without a word, with --checked
+        run: node tests/checked.mjs $GITHUB_RUN_NUMBER 60
       - name: What you try is what you get, 40 random programs with a `commit` in an `attempt`
         run: node tests/trials.mjs $((GITHUB_RUN_NUMBER * 1000)) 40 40
       - name: The same answers with and without back lists, 1,000 random programs
@@ -172,6 +176,8 @@ jobs:
         run: node tests/maths.mjs $GITHUB_RUN_NUMBER 100000
       - name: 100 random parallel loops, on 1 to 4 threads
         run: node tests/parallel.mjs $((GITHUB_RUN_NUMBER * 1000)) 100
+      - name: No whole number gets too large without a word, with --checked
+        run: node tests/checked.mjs $GITHUB_RUN_NUMBER 60
       - name: 150 random programs, new ones every time
         run: node tests/fuzz.mjs $((GITHUB_RUN_NUMBER * 1000)) 150 50
   windows-programs:
@@ -203,6 +209,8 @@ jobs:
         run: node tests/cost.mjs
       - name: 600 random parallel loops, on 1 to 4 threads
         run: node tests/parallel.mjs $((GITHUB_RUN_NUMBER * 1000)) 600
+      - name: No whole number gets too large without a word, with --checked
+        run: node tests/checked.mjs $GITHUB_RUN_NUMBER 60
       - name: What you try is what you get, 40 random programs with a `commit` in an `attempt`
         run: node tests/trials.mjs $((GITHUB_RUN_NUMBER * 1000)) 40 40
       - name: The same answers with and without back lists, 1,000 random programs

@@ -859,3 +859,19 @@ With up to 20,000 rows and a `commit` in each frame that takes 1 or 2% of them, 
 **Measured** on GitHub's Mac, a virtual one with three cores of an M1: 240,000 questions from `bench/whatif/teams.rv` took 229 ms on one core, 129 ms on two and 67 ms on three. Five small programs from `bench` ran 1.5 to 2.6 times as fast as in WebAssembly.
 
 **Still open:** the rows of any other `par for` take turns on a Mac.
+
+### 56. `--checked` could miss a sum that got too large
+
+**Status:** solved. The tests are in `tests/checked.mjs`.
+
+**Tried:** an outside check of every promise in the documents, with programs written for it. This one stood out:
+
+`var s = 9223372036854775807; par for r in R { s += r.n }`, with a 1 in the only row, and `--checked`.
+
+**Happened:** as a native program, -9223372036854775808 and no error, even with one processor. In WebAssembly it stopped, as it should. With more than 8,192 rows, the answer depended on the number of processors. A sum that never gets too large from the first row to the last could stop as well, because a worker didn't know what came before its rows.
+
+**Why:** OpenMP adds up a part for each processor and puts the parts together itself, and nothing checked that last step. But checking it alone wouldn't be enough: which number gets too large first depends on where the parts begin.
+
+**Now:** with `--checked`, one processor adds up whole numbers, from the first row to the last. That costs time, but only where somebody asked for the check. Sums of `float`s still use all of them.
+
+**Also found there:** the smallest whole number divided by -1 has no answer in its type, and `--checked` didn't say so. `clock()` in a `par for` let the timing into the answer. And a row could show another number in a trial than after the real change.

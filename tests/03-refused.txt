@@ -157,6 +157,22 @@ par for p in P { let n = attempt { p.x += 1; reject p.x }; if n > 3 { delete p }
 table P { x: int }
 par for p in P { p.x = attempt { p.x += rand_int(5); reject p.x } }
 //! it uses the shared random-number generator
+=== race: the clock in a trial
+table P { x: float }
+fn late() -> float = clock() + 1.0
+par for p in P { p.x = attempt { reject late() } }
+//! it reads the clock, so the answer would depend on the timing
+//! call `clock()` before the loop
+=== race: the clock
+table P { x: float }
+par for p in P { p.x = clock() }
+//! it reads the clock, so the answer would depend on the timing
+=== race: the words after the name of the program
+table P { x: int }
+par for p in P { p.x = len(args()) }
+//! it calls `args()`
+//! do that before the loop
+//0 random
 === race: a shared variable in a trial
 table P { x: int }
 var seen = 0

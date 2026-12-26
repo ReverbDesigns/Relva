@@ -2114,7 +2114,10 @@ export class Lower {
       this.usesTable(T);
       const n = this.loc('i32');
       this.set(n, T.n);
+      // with `--checked`, the first whole number that gets too large has to be the same one on any number of
+      // processors, and the one that a plain `for` finds. So one processor adds them up, from the first row to the last
       const par = s?.par,
+        many = par && !(this.checked && s.red.some(v => isInt(v.t))),
         red = [],
         pd = new Map(),
         save = this.parDel;
@@ -2177,10 +2180,10 @@ export class Lower {
                     this.vmap.set(v, m);
                   }),
                 );
-                this.emit({ s: 'blk', lb: ++this.lb, body: y.r, turn: true });
+                this.emit({ s: 'blk', lb: ++this.lb, body: y.r, turn: many });
               },
               'i32',
-              { par, red: red.filter(r => !ids.has(r.id)), turns: [...ids] },
+              { par: many, red: red.filter(r => !ids.has(r.id)), turns: [...ids] },
             );
           };
         if (hid)
@@ -2191,7 +2194,7 @@ export class Lower {
           );
         else blocks(n, r => r);
       } else {
-        const go = f => this.forN(n, f, 'r', { indep: !!s?.indep && !this.trail, par, red }),
+        const go = f => this.forN(n, f, 'r', { indep: !!s?.indep && !this.trail, par: many, red }),
           some = () => go(r => this.iff(this.shown(T, r), () => each(r)));
         if (!hid) go(each);
         else if (quick) this.iff(hid, some, () => go(each));
@@ -2814,7 +2817,16 @@ export class Lower {
           : B('and', mt, a, w ? J(k - 1n) : I(Number(k - 1n)));
       }
       const x = w ? [a, b] : [this.ext(a), this.ext(b)],
-        r = this.call(op === '/' ? 'rt_div' : 'rt_mod', 'i64', [...x, I(this.line(pos))]);
+        line = I(this.line(pos));
+      // the smallest number has no opposite, so dividing it by -1 is the one division that gets too large
+      if (this.checked && op === '/' && t !== BYTE && (b.k !== 'c' || k === -1n)) {
+        for (const i of [0, 1]) x[i] = this.atom(x[i]);
+        const least = w ? -(1n << 63n) : -(1n << 31n);
+        this.iff(B('and', 'i32', cmp('eq', x[0], J(least)), cmp('eq', x[1], J(-1n))), () =>
+          this.callv('rt_trap', [I(7), line, J(0), J(0)]),
+        );
+      }
+      const r = this.call(op === '/' ? 'rt_div' : 'rt_mod', 'i64', [...x, line]);
       return w ? r : this.narrow(t, U('wrap', 'i32', r));
     }
     if (this.checked && ['+', '-', '*'].includes(op)) {
@@ -3418,7 +3430,24 @@ export class Lower {
       if (inner) this.lit('"');
     } else if (t.k === 'link') {
       this.lit(t.table.name + '#');
-      this.callv('rt_put_int', [this.extu(l[0])]);
+      const T = this.tmap.get(t.table),
+        n = this.loc('i64');
+      this.set(n, this.extu(l[0]));
+      // after a `commit` that is only tried, the gaps are still there. The row shows the number that it would have
+      // without them
+      if (T.hid)
+        this.iff(T.hid, () =>
+          this.set(
+            n,
+            B(
+              'sub',
+              'i64',
+              n,
+              this.ext(this.call('rt_hidden', 'i32', [{ k: 'cptr', t: 'p', c: T.dead }, l[0], T.hid])),
+            ),
+          ),
+        );
+      this.callv('rt_put_int', [n]);
     } else if (t.k === 'opt')
       this.iff(
         this.present(t, l),
@@ -5245,9 +5274,7 @@ export class Lower {
         });
       loose(false); // these look through whole columns. By now the rows are hidden, and that is what `repair` asks about
       for (const T of M)
-        this.iff(was.get(T), () =>
-          this.callv('rt_free', [found.get(T), B('mul', 'i64', this.ext(was.get(T)), J(4))]),
-        );
+        this.iff(was.get(T), () => this.callv('rt_free', [found.get(T), B('mul', 'i64', this.ext(was.get(T)), J(4))]));
       this.gset(dead, I(0));
     });
   }

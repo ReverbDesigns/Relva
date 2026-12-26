@@ -663,6 +663,10 @@ RT(rt_holes) P rt_holes(P dead, i32 n, i32 nd) { // sorted row numbers of the nd
   for (; i + 8 <= n && k < nd; i += 8) { u64 v; memcpy(&v, dead + i, 8); v &= ONES; while (v) { o[k++] = (u32)(i + (__builtin_ctzll(v) >> 3)); v &= v - 1; } }
   for (; i < n && k < nd; i++) if (dead[i] == 1) o[k++] = (u32)i; return h;
 }
+RT(rt_hidden) i32 rt_hidden(P dead, u32 r, i32 all) { // how many rows before row r have a 2, because a `commit` that is only tried deleted them. There are `all` in the whole table
+  u32 i = 0; i32 k = 0; for (; i + 8 <= r && k < all; i += 8) { u64 v; memcpy(&v, dead + i, 8); k += __builtin_popcountll(v & ONES << 1); }
+  for (; i < r && k < all; i++) k += dead[i] == 2; return k;
+}
 // The same rows, in any order, from the undo log of `dead`: it has an entry for each block of rows in which an `attempt` marked one, with the number of the block, a stamp, and
 // what was there before. So a few rows are found quickly, however large the table is. The answer is 0 if some are missing, because they were marked before the `attempt` or made in it.
 // A block can come twice, once for each `attempt` that is running, so a row that was found gets a 4 for a moment
