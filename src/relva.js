@@ -1,6 +1,7 @@
 // Relva: the compiler's front door.
 import { parse, formatError, lineCol, fileAt, RelvaError } from './syntax.js';
 import { Checker, describeEffects, effectText } from './check.js';
+import { wishes } from './follow.js';
 import { lower } from './lower.js';
 import { lowerTraced } from './trace_lower.js';
 import { emitC } from './emit_c.js';
@@ -42,6 +43,10 @@ export function check(src, { name = 'main.rv', load = null, js = false } = {}) {
         .filter(e => !e.silent)
         .sort((a, b) => a.pos - b.pos)
         .map(place),
+      // where a `back` field would make a question faster. Nobody has to do anything about it
+      get hints() {
+        return ck.errors.length ? [] : wishes(ck).map(place);
+      },
       ck,
       files,
     };
@@ -100,6 +105,7 @@ export function compile(
     sweeps,
     tidy,
     long,
+    links,
     js,
     lib,
   } = {},
@@ -110,8 +116,9 @@ export function compile(
   }
   const r = check(src, { name, load, js });
   if (!r.ok) return r;
+  delete r.hints; // it asks the program as it was before anything is changed in it
   const build = trace && target === 'wasm' ? lowerTraced : lower;
-  const prog = build(r.ck, r.files, { ptr: target === 'c' ? 8 : 4, checked, leaks, sweeps, tidy, long });
+  const prog = build(r.ck, r.files, { ptr: target === 'c' ? 8 : 4, checked, leaks, sweeps, tidy, long, links });
   if (lib) {
     if (!prog.js) return { ...r, prog, lib: null };
     const files = r.files.map(f => f.name.split(/[\\/]/).pop()),

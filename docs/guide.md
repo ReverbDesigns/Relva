@@ -586,7 +586,10 @@ Not caught: rows you no longer need but never delete. They stay, as in a databas
 * **An `attempt` costs what it changes.** Just before the first change to a cell, the program saves the 64 bytes around it, and `reject` puts them back. A list that changes is saved whole, except a list in a variable that the block only adds to. A loop that changes a whole table saves the whole column.
 * **Tables stay dense and in order.** Closing the gaps moves the rows after the first deleted one.
 * **Links are 32 bits**, and a table holds at most two billion rows.
-* **`for p in Player where p.team == red` looks at every player.** With `players: back Player.team` in the other table, `for p in red.players` only visits those that link there, in the order in which they were linked.
+* **`for p in Player where p.team == red` looks at every player.** With a field `players: back Player.team` in `Team`, it only visits those that link there. The compiler does that by itself, also in `any`, `count`, `sum` and lists, and the answer stays the same. So a rule can be written as a plain question, and one field makes it fast. In a test with 17,748 rows, asking whether somebody may read a file took 10 millionths of a second and takes 0.08 with four such fields. `relva effects` and your editor say where one would help.
+  * If the program links rows anew, as in `p.team = blue`, a list has another order than its table. Then only questions whose answer is the same in any order follow it: `any`, `all`, `count` and sums of whole numbers. `for p in red.players` always follows it, in the order in which the rows were linked.
+  * Sums of floats over a table and a `par for` still look at every row, because the order shows in their last digits. `for p in red.players` is the way there too.
+  * If a list holds more than half of the table, a small question looks at the table, because that is faster.
 * **`T[5]` is fastest when the numbers go up by one** from row to row, from any first number. Then the row is found without the index. A few deletions don't change that, but many scattered ones do. Otherwise the index finds it, which takes longer in large tables.
 * **Lists and text are copied when changed while shared.** A list with one owner is changed in place.
 
@@ -607,6 +610,7 @@ They are in `~/.cache/relva` on Linux, in `~/Library/Caches/relva` on a Mac and 
 | `src/syntax.js` | text to syntax tree |
 | `src/types.js`, `src/check.js` | types, safety rules, what each function touches |
 | `src/layout.js` | which fields sit side by side in memory |
+| `src/follow.js` | questions over a table that follow a `back` list, and where one would help |
 | `src/lower.js` | tables, links, `commit` and `attempt` as simple steps |
 | `src/emit_c.js`, `src/emit_wasm.js` | simple steps to C or WebAssembly |
 | `src/split.js`, `src/crew.js`, `runtime/split.h` | the workers of a `par for` that tries things: what they need, as WebAssembly, and natively |
@@ -637,6 +641,7 @@ They are in `~/.cache/relva` on Linux, in `~/Library/Caches/relva` on a Mac and 
 | `tests/parallel.mjs` | random parallel loops, on 1 to 4 threads and row by row, natively and as WebAssembly, and under a detector for data races |
 | `tests/along.mjs` | random questions about what a deletion would take along, asked by every row of a `par for`, compared with a separate model, and under detectors |
 | `tests/trials.mjs` | what you try is what you get: random changes with a `commit` in an `attempt` and then for real, and nothing is left behind after `reject` |
+| `tests/follow.mjs` | random questions over tables, with and without the step that follows `back` lists: the same output, and the same mistakes in the same lines |
 | `tests/fuzz.mjs` | random programs, compared with a separate model of the rules |
 
 The random programs of the last one come in four kinds, made in `tests/random`: tables with links, nested `attempt` blocks, values that are read and changed in the same statement, and loops over list positions, many of which have to stop at a bad index. Each one runs twice, the second time on a version of the runtime that overwrites freed memory and never uses it again. Every fiftieth of each kind also runs under the memory detectors.

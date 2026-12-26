@@ -5,7 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { check, compile, formatError, describeEffects, effectText } from '../src/relva.js';
+import { check, compile, formatError, lineCol, describeEffects, effectText } from '../src/relva.js';
 import { gccOptions } from '../src/emit_c.js';
 import { emitJs } from '../src/emit_js.js';
 import { asLib, libName } from '../src/emit_lib.js';
@@ -152,6 +152,10 @@ if (cmd === 'check') {
   const r = check(src, from);
   if (!r.ok) bail(r.errors);
   for (const e of describeEffects(r.ck)) console.log(effectText(e));
+  for (const [i, h] of r.hints.entries()) {
+    const { line } = lineCol(h.file?.text ?? src, h.pos);
+    console.log(`${i ? '' : '\n'}${h.file?.name ?? file}:${line}  ${h.message}\n  ${h.hint}`);
+  }
 } else if (cmd === 'run' && flag('--wasm')) asWasm();
 else if (cmd === 'build' && flag('--js')) buildJs();
 else if (cmd === 'build' && flag('--lib')) buildLib();

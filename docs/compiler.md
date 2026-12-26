@@ -12,6 +12,7 @@ program.rv
    │  check.js       syntax tree → typed tree, or messages with a line and a hint
    │                   names and types · what may be gone after a `commit`
    │                   what each function touches · which loops may run in parallel
+   │  follow.js      questions over a table that can follow a `back` list
    │  layout.js      which fields sit side by side in memory
    │  lower.js       typed tree → steps: tables, links, `commit`, `attempt`
    ├─ emit_c.js      steps → C, which gcc or clang builds together with runtime/rt.c
@@ -94,6 +95,7 @@ Deleting the flock takes the bird along, because `flock: Flock` has no `?`. Noth
 | `reject` takes back every change | `check.js`: `eAttempt()`, `sReject()` | `lower.js`: `undoOf()`, `touch()`, `tryOut()` | `08-undo.txt`, `fuzz.mjs`, `trials.mjs` |
 | A `commit` that is only tried shows what a real one would | `check.js`: `sCommit()` | `lower.js`: `genHide()`, `purge()` | `16-trial-commits.txt`, `trials.mjs` |
 | A `par for` gives the same answer on any number of cores | `check.js`: `independent()` | `lower.js`: `sFor()`, `apart()`; `split.js` | `parallel.mjs`, `along.mjs` |
+| A question gives the same answer, whether it asks every row or follows a `back` list | `follow.js`: `followLinks()`, `calm()`, `still()` | `lower.js`: `gen()` | `follow.mjs` |
 | Text and lists are freed exactly once | | `lower.js`: `take()`, `hold()`, `release()`, `drop()` | `run.mjs`, under memory detectors |
 | Where a field sits in memory never shows | | `layout.js`: `planLayout()` | `run.mjs`, `fuzz.mjs` |
 
