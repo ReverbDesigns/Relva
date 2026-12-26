@@ -594,6 +594,8 @@ What you get for it: links half the size of a pointer, no counting or checking w
 
 ## Inside the compiler
 
+[A page of its own](compiler.md) follows one line of a program through all steps, and shows where in the code each promise is kept.
+
 | | |
 |---|---|
 | `src/syntax.js` | text to syntax tree |

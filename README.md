@@ -310,7 +310,7 @@ print(largest(["pear", "zebra"]))
 zebra
 ```
 
-The [guide](docs/guide.md) has the whole language on one page, the safety argument, and what it costs.
+The [guide](docs/guide.md) has the whole language on one page, the safety argument, and what it costs. [Inside the compiler](docs/compiler.md) shows how it works, and where each promise is kept.
 
 ## Speed
 

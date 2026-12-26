@@ -4,6 +4,9 @@
 //   ```rust relva refused  must not compile, with the message in the block marked "text says" after it
 //   ```js                      after a program: JavaScript that imports it, and has to print the block marked "text prints" after it
 //   ```c                       the same in C
+//   ```json steps             in docs/compiler.md, after a program: each line is one of the steps that lower.js makes of it, and
+//   ```c made                  this is a part of the C that emit_c.js writes for it
+// Every function that docs/compiler.md names has to exist in src/, and every file too.
 // A block with several files starts each one with a line such as `// shapes.rv`; the first is the main file.
 // `node tests/docs.mjs --show` prints what really happened, for writing new examples.
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import { spawnSync } from 'node:child_process'; import { fileURLToPath } from 'node:url';
@@ -19,12 +22,23 @@ function called(src, js, inC) { // as a reader would do it: save both, build one
   try { fs.writeFileSync(path.join(dir, name + '.rv'), src); if (inC) { fs.writeFileSync(path.join(dir, 'main.c'), js); const said = run(path.join(root, 'bin/relva.js'), 'build', name + '.rv', '--lib') + sh('gcc', ['-Wall', '-Wextra', '-o', 'main.exe', 'main.c', `lib${name}.a`, '-lm']); return fs.existsSync(path.join(dir, 'main.exe')) ? sh(path.join(dir, 'main.exe'), []).replaceAll('\r\n', '\n') : said; }
     fs.writeFileSync(path.join(dir, 'page.mjs'), js); const built = run(path.join(root, 'bin/relva.js'), 'build', name + '.rv', '--js'); return fs.existsSync(path.join(dir, name + '.js')) ? run('page.mjs') : built; } finally { fs.rmSync(dir, { recursive: true }); }
 }
-for (const f of ['README.md', 'docs/guide.md']) {
+for (const f of ['README.md', 'docs/guide.md', 'docs/compiler.md']) {
   const blocks = [...fs.readFileSync(path.join(root, f), 'utf8').matchAll(/^```([^\n]*)\n([\s\S]*?)^```$/gm)].map(m => [m[1], m[2]]);
   blocks.forEach(([kind, src], i) => {
     if (!kind.startsWith('rust relva')) return; const refused = kind.endsWith('refused'), js = ['js', 'c'].includes(blocks[i + 1]?.[0]), [k2, want] = blocks[i + 1 + js] || [], got = (js ? called(src, blocks[i + 1][1], blocks[i + 1][0] === 'c') : happens(src, refused)).trimEnd(); n++;
     const [k3, eff] = blocks[i + 2] || []; if (k3 === 'text effects') { n++; const all = describeEffects(compile(src).ck).map(effectText).join('\n') + '\n'; if (!all.includes(eff)) { bad++; console.log(`${f}, block ${n}: expected\n${eff}\nas a part of\n${all}\n`); } }
     if (k2 === (refused ? 'text says' : 'text prints') && want.trimEnd() === got) return; bad++; console.log(`${f}, block ${n}: expected\n${want ?? '(no block)'}\nbut got\n${got}\n`);
   });
+}
+{ // what docs/compiler.md shows of the compiler's own work
+  const text = fs.readFileSync(path.join(root, 'docs/compiler.md'), 'utf8'), all = fs.readdirSync(path.join(root, 'src')).filter(f => f !== 'runtime.js').map(f => fs.readFileSync(path.join(root, 'src', f), 'utf8')).join('\n'), wrong = m => { bad++; console.log(`docs/compiler.md: ${m}`); }; let src = '';
+  const steps = b => b.flatMap(s => [JSON.stringify(s, (k, v) => k === 'c' && v?.name ? v.name : typeof v === 'bigint' ? Number(v) : v), ...[s.body, s.a, s.b].filter(Array.isArray).flatMap(steps)]);
+  for (const [, kind, body] of text.matchAll(/^```([^\n]*)\n([\s\S]*?)^```$/gm)) {
+    if (kind === 'rust relva') src = body; if (kind === 'json steps') { n++; const have = new Set(compile(src, { target: 'c' }).prog.funcs.flatMap(f => steps(f.body))), gone = body.trim().split('\n').find(l => !have.has(l)); if (gone) wrong(`no such step: ${gone}`); }
+    if (kind === 'c made') { n++; if (!compile(src, { target: 'c' }).c.includes(body)) wrong('emit_c.js writes something else now'); }
+  }
+  for (const f of new Set([...text.matchAll(/`(\w+)\(\)`/g)].map(m => m[1]))) if (!['doomed', 'cascade'].includes(f) && !new RegExp(`^ *(export )?(function )?${f}\\(.*(\\{|,)?$`, 'm').test(all)) wrong(`there is no \`${f}()\``);
+  for (const f of new Set([...text.matchAll(/`((?:src|runtime|tests|bin)\/)?(\w+\.(?:js|c|mjs|txt|sh))`/g)].map(m => (m[1] ?? '') + m[2]))) if (!['', 'src', 'tests', 'runtime'].some(d => fs.existsSync(path.join(root, d, f))) && !/^\d\d-/.test(f)) wrong(`there is no \`${f}\``);
+  for (const f of new Set([...text.matchAll(/`(\d\d-[\w-]+\.txt)`/g)].map(m => m[1]))) if (!fs.existsSync(path.join(root, 'tests', f))) wrong(`there is no tests/${f}`);
 }
 console.log(`${n - bad} of ${n} code blocks in the documents do what the text says`); process.exit(bad ? 1 : 0);
