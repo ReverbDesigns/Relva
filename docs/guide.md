@@ -720,6 +720,7 @@ Whoever can put a program there decides what `relva run` starts. So the folder i
 | `tests/console.mjs`, `tests/visualc.mjs` | only on Windows: letters in a real console, and a library called from programs made with Visual C++ |
 | `tests/maths.mjs` | `sin` and the others: how far they are off, special values, and the same bits natively and as WebAssembly |
 | `tests/js.mjs` | programs called from JavaScript: values of random types there and back, and rows that stay right through thousands of deletions |
+| `tests/festival.mjs` | a festival planner, called from JavaScript: thousands of random changes give the same answers as the same rules in plain JavaScript, and every preview says what the real change then does |
 | `tests/lib.mjs` | programs called from C and C++, also under memory detectors, and random ones that have to give the same answers and errors as in JavaScript |
 | `tests/moved.mjs` | random low-level code, before and after the step that moves busy loops into functions of their own |
 | `tests/parallel.mjs` | random parallel loops, on 1 to 4 threads and row by row, natively and as WebAssembly, and under a detector for data races |

@@ -1,0 +1,301 @@
+// One-day festival planner: stages, time slots, acts, crew, and soundchecks.
+
+pub table Stage {
+  id: int key
+  name: text
+  capacity: int
+  slots: back Slot.stage
+}
+
+pub table Slot {
+  id: int key
+  stage: Stage
+  start: int
+  end: int
+  label: text
+  acts: back Act.slot
+  checks: back Soundcheck.slot
+  probe: Summary = Summary(0, 0, 0, 0, 0, 0)
+}
+
+pub table Act {
+  id: int key
+  name: text
+  genre: text
+  crowd: int
+  slot: Slot? = none
+  crew_links: back Assignment.act
+}
+
+pub table Crew {
+  id: int key
+  name: text
+  role: text
+  min_break: int = 30
+  links: back Assignment.crew
+  checks: back Soundcheck.crew
+}
+
+pub table Assignment {
+  act: Act
+  crew: Crew
+}
+
+pub table Soundcheck {
+  id: int key
+  slot: Slot
+  crew: Crew
+  start: int
+  end: int
+  note: text
+}
+
+struct Summary {
+  cost: int
+  stage_clashes: int
+  crew_clashes: int
+  crew_no_break: int
+  unstaged: int
+  over_capacity: int
+}
+
+struct MovePreview {
+  cost: int
+  delta_cost: int
+  stage_clashes: int
+  crew_clashes: int
+  crew_no_break: int
+  unstaged: int
+  over_capacity: int
+  reasons: [text]
+}
+
+struct SlotOffer {
+  slot: Slot?
+  preview: MovePreview
+}
+
+struct ClosePreview {
+  stage_name: text
+  deleted_slots: int
+  deleted_checks: int
+  orphaned_acts: [text]
+  orphaned_ids: [int]
+  after: Summary
+  delta_cost: int
+  doomed_report: [Doomed]
+}
+
+struct Span {
+  start: int
+  end: int
+  id: int
+}
+
+struct CrewIssues {
+  clashes: int
+  no_break: int
+}
+
+// ---- helpers
+
+fn format_time(mins: int) -> text {
+  let h = mins / 60
+  let m = mins % 60
+  let hh = if h < 10 { "0{h}" } else { "{h}" }
+  let mm = if m < 10 { "0{m}" } else { "{m}" }
+  return "{hh}:{mm}"
+}
+
+fn stage_clash_count(st: Stage) -> int {
+  let spans = [Span(sl.start, sl.end, a.id) for sl in st.slots for a in sl.acts order by sl.start, sl.end, a.id]
+  var clashes = 0
+  for i in 0..len(spans) {
+    let cur = spans[i]
+    var j = i + 1
+    while j < len(spans) and spans[j].start < cur.end {
+      clashes += 1
+      j += 1
+    }
+  }
+  return clashes
+}
+
+fn crew_issues(c: Crew) -> CrewIssues {
+  let act_spans = [Span(sl.start, sl.end, l.act.id * 2) for l in c.links where let sl = l.act.slot]
+  let chk_spans = [Span(ch.start, ch.end, ch.id * 2 + 1) for ch in c.checks]
+  let raw = act_spans + chk_spans
+  let spans = [s for s in raw order by s.start, s.end, s.id]
+  var clashes = 0
+  var no_break = 0
+  var max_end = -1
+  for i in 0..len(spans) {
+    let cur = spans[i]
+    var j = i + 1
+    while j < len(spans) and spans[j].start < cur.end {
+      clashes += 1
+      j += 1
+    }
+    if i > 0 {
+      if cur.start >= max_end and cur.start - max_end < c.min_break {
+        no_break += 1
+      }
+    }
+    if cur.end > max_end { max_end = cur.end }
+  }
+  return CrewIssues(clashes, no_break)
+}
+
+pub fn summary() -> Summary {
+  var sc = 0
+  for st in Stage { sc += stage_clash_count(st) }
+  var cc = 0
+  var nb = 0
+  for c in Crew {
+    let ci = crew_issues(c)
+    cc += ci.clashes
+    nb += ci.no_break
+  }
+  let un = count(a for a in Act where a.slot == none)
+  let oc = count(a for a in Act where let sl = a.slot and a.crowd > sl.stage.capacity)
+  let cost = sc * 100 + cc * 100 + nb * 40 + un * 60 + oc * 25
+  return Summary(cost, sc, cc, nb, un, oc)
+}
+
+fn build_preview(before: Summary, after: Summary) -> MovePreview {
+  var reasons: [text] = []
+  if after.stage_clashes > before.stage_clashes {
+    reasons.push("+{after.stage_clashes - before.stage_clashes} stage clash")
+  }
+  if after.crew_clashes > before.crew_clashes {
+    reasons.push("+{after.crew_clashes - before.crew_clashes} crew clash")
+  }
+  if after.crew_no_break > before.crew_no_break {
+    reasons.push("+{after.crew_no_break - before.crew_no_break} crew without break")
+  }
+  if after.unstaged > before.unstaged {
+    reasons.push("+{after.unstaged - before.unstaged} act without a stage")
+  }
+  if after.over_capacity > before.over_capacity {
+    reasons.push("over stage capacity")
+  }
+  return MovePreview(
+    after.cost,
+    after.cost - before.cost,
+    after.stage_clashes,
+    after.crew_clashes,
+    after.crew_no_break,
+    after.unstaged,
+    after.over_capacity,
+    reasons
+  )
+}
+
+// ---- mutations
+
+pub fn add_stage(id: int, name: text, capacity: int) -> Stage = new Stage(id, name, capacity)
+
+pub fn add_slot(id: int, stage: Stage, start: int, end: int) -> Slot = new Slot(id, stage, start, end, "{format_time(start)}-{format_time(end)}")
+
+pub fn add_act(id: int, name: text, genre: text, crowd: int, slot: Slot?) -> Act = new Act(id, name, genre, crowd, slot)
+
+pub fn add_crew(id: int, name: text, role: text, min_break: int) -> Crew = new Crew(id, name, role, min_break)
+
+pub fn assign_crew(act: Act, crew: Crew) {
+  if not any(l.crew == crew for l in act.crew_links) {
+    new Assignment(act, crew)
+  }
+}
+
+pub fn unassign_crew(act: Act, crew: Crew) {
+  delete l for l in Assignment where l.act == act and l.crew == crew
+  commit
+}
+
+pub fn add_soundcheck(id: int, slot: Slot, crew: Crew, start: int, end: int, note: text) -> Soundcheck = new Soundcheck(id, slot, crew, start, end, note)
+
+pub fn move_act(a: Act, to: Slot?) {
+  a.slot = to
+}
+
+pub fn unschedule_stage(st: Stage) {
+  for sl in st.slots {
+    for a in [a for a in sl.acts] {
+      a.slot = none
+    }
+  }
+}
+
+pub fn delete_act(a: Act) {
+  delete a
+  commit
+}
+
+pub fn close_stage(st: Stage) {
+  delete st
+  commit
+}
+
+pub fn reset_all() {
+  clear Soundcheck
+  clear Assignment
+  clear Act
+  clear Slot
+  clear Stage
+  clear Crew
+  commit
+}
+
+// ---- what-if previews
+
+pure fn summary_after_move(a: Act, to: Slot?) -> Summary = attempt {
+  move_act(a, to)
+  reject summary()
+}
+
+pub pure fn preview_move(a: Act, to: Slot?) -> MovePreview {
+  let before = summary()
+  let after = summary_after_move(a, to)
+  return build_preview(before, after)
+}
+
+pub pure fn preview_all_moves(a: Act) -> [SlotOffer] = attempt {
+  let before = summary()
+  par for sl in Slot {
+    sl.probe = summary_after_move(a, sl)
+  }
+  var offers = [SlotOffer(sl, build_preview(before, sl.probe)) for sl in Slot order by sl.stage.id, sl.start, sl.id]
+  offers.push(SlotOffer(none, build_preview(before, summary_after_move(a, none))))
+  reject offers
+}
+
+pub pure fn preview_close_stage(st: Stage) -> ClosePreview = attempt {
+  let stage_name = st.name
+  let before = summary()
+  let slots_before = len(Slot)
+  let checks_before = len(Soundcheck)
+  let had_slot = [a for a in Act where a.slot != none]
+  delete st
+  cascade()
+  let doomed_list = doomed()
+  close_stage(st)
+  let after = summary()
+  let del_slots = slots_before - len(Slot)
+  let del_checks = checks_before - len(Soundcheck)
+  let orphaned_names = [a.name for a in had_slot where a.slot == none order by a.id]
+  let orphaned_ids = [a.id for a in had_slot where a.slot == none order by a.id]
+  reject ClosePreview(stage_name, del_slots, del_checks, orphaned_names, orphaned_ids, after, after.cost - before.cost, doomed_list)
+}
+
+// ---- read helpers for UI
+
+pub fn stages() -> [Stage] = [s for s in Stage order by s.id]
+pub fn slots() -> [Slot] = [sl for sl in Slot order by sl.stage.id, sl.start, sl.id]
+pub fn acts() -> [Act] = [a for a in Act order by a.id]
+pub fn crew_list() -> [Crew] = [c for c in Crew order by c.id]
+pub fn soundchecks() -> [Soundcheck] = [ch for ch in Soundcheck order by ch.id]
+pub fn act_crew_names(a: Act) -> [text] = [l.crew.name for l in a.crew_links order by l.crew.id]
+pub fn stage_by_id(id: int) -> Stage? = Stage[id]
+pub fn slot_by_id(id: int) -> Slot? = Slot[id]
+pub fn act_by_id(id: int) -> Act? = Act[id]
+pub fn crew_by_id(id: int) -> Crew? = Crew[id]

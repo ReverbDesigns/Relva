@@ -40,6 +40,8 @@ jobs:
         run: node tests/lib.mjs $((GITHUB_RUN_NUMBER * 1000)) 60
       - name: Programs called from JavaScript, and 300 random ones
         run: node tests/js.mjs $((GITHUB_RUN_NUMBER * 1000)) 300
+      - name: A festival planner, next to the same rules in JavaScript
+        run: node tests/festival.mjs $((GITHUB_RUN_NUMBER * 1000)) 20
       - name: Speculative debugger
         run: node tests/trace.mjs
       - name: Real files on a real disk
@@ -120,6 +122,8 @@ jobs:
         run: node tests/lib.mjs $((GITHUB_RUN_NUMBER * 1000)) 40
       - name: Programs called from JavaScript, and 300 random ones
         run: node tests/js.mjs $((GITHUB_RUN_NUMBER * 1000)) 300
+      - name: A festival planner, next to the same rules in JavaScript
+        run: node tests/festival.mjs $((GITHUB_RUN_NUMBER * 1000)) 20
       - name: Speculative debugger
         run: node tests/trace.mjs
       - name: How tables lie in memory, and why
@@ -236,6 +240,8 @@ jobs:
         run: node tests/maths.mjs $GITHUB_RUN_NUMBER 100000
       - name: Programs called from JavaScript, and 300 random ones
         run: node tests/js.mjs $((GITHUB_RUN_NUMBER * 1000)) 300
+      - name: A festival planner, next to the same rules in JavaScript
+        run: node tests/festival.mjs $((GITHUB_RUN_NUMBER * 1000)) 20
       - name: Loops that move into functions of their own, in 5,000 random pieces of code
         run: node tests/moved.mjs $((GITHUB_RUN_NUMBER * 10000)) 5000
       - name: What would go along? 12 random programs whose rows all ask at once, compared with a model
