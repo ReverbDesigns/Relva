@@ -1,5 +1,5 @@
 // Calling programs from JavaScript.   node tests/js.mjs [first seed] [how many random programs]
-import fs from 'node:fs'; import path from 'node:path'; import assert from 'node:assert/strict'; import { fileURLToPath } from 'node:url'; import v8 from 'node:v8'; import vm from 'node:vm';
+import fs from 'node:fs'; import path from 'node:path'; import assert from 'node:assert/strict'; import { fileURLToPath } from 'node:url'; import v8 from 'node:v8'; import vm from 'node:vm'; import { Worker } from 'node:worker_threads';
 import { check, compile, formatError } from '../src/relva.js'; import { emitJs } from '../src/emit_js.js'; import { dice } from './random/common.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url)), read = f => fs.readFileSync(path.join(here, f)), glue = read('../src/glue.js').toString(), crew = read('../src/crew.js').toString(), b64 = b => Buffer.from(b).toString('base64'), RUNTIMES = { normal: read('../runtime/rt.wasm'), checking: read('rt-check.wasm') };
 v8.setFlagsFromString('--expose-gc'); const gc = vm.runInNewContext('gc'), collect = async () => { for (let i = 0; i < 3; i++) { await new Promise(setImmediate); gc(); } await new Promise(setImmediate); }; // really throws away the rows that nothing refers to
@@ -242,10 +242,12 @@ pub fn breaks(at: int, never: int) -> int {
   return all
 }`;
 await test('a loop that tries things uses workers, and the answers and mistakes stay the same', async load => {
-  const { start, Stopped } = await load(TRIES), waits = async f => { const was = Atomics.wait; let n = 0; Atomics.wait = (...a) => { n++; return was(...a); }; try { return [await f(), n > 0]; } finally { Atomics.wait = was; } };
+  const { start, Stopped } = await load(TRIES), post = Worker.prototype.postMessage;
+  // Asks, and says what became of the work that was sent to workers. Whether the program had to wait for them says nothing: now and then they are through before it looks
+  const sent = f => { const jobs = new Set(); Worker.prototype.postMessage = function (m, ...more) { if (m.C) jobs.add(m); return post.call(this, m, ...more); }; try { const all = f(), done = [...jobs].filter(j => !Atomics.load(j.C, 2) && Array.from(j.C.subarray(3)).every(x => x === 1)); return [all, !jobs.size ? 'nothing was sent' : done.length < jobs.size ? 'a worker stopped' : 'workers did it']; } finally { Worker.prototype.postMessage = post; } };
   for (const w of [await start({ workers: 3 }), await start({ workers: 2 })]) { // both worlds use the same threads
-    const alone = await start(); w.fill(40, 1500); alone.fill(40, 1500); assert.deepEqual(await waits(() => alone.ask()), [alone.ask(), false]);
-    for (let i = 0; i < 3; i++) { const [all, used] = await waits(() => w.ask()); assert.equal(all, alone.ask()); assert.ok(used, 'the workers had nothing to do'); assert.equal(w.sum_up(), alone.sum_up()); w.fill(3, 100); alone.fill(3, 100); }
+    const alone = await start(); w.fill(40, 1500); alone.fill(40, 1500); assert.deepEqual(sent(() => alone.ask()), [alone.ask(), 'nothing was sent']);
+    for (let i = 0; i < 3; i++) { assert.deepEqual(sent(() => w.ask()), [alone.ask(), 'workers did it']); assert.equal(w.sum_up(), alone.sum_up()); w.fill(3, 100); alone.fill(3, 100); }
     assert.equal(w.breaks(-1, -1), alone.breaks(-1, -1)); assert.equal(w.$end(), 0); assert.equal(alone.$end(), 0);
   }
   const plain = await start(); plain.fill(40, 3000); let said; try { plain.breaks(2000, -1); } catch (e) { said = e; } assert.ok(said instanceof Stopped && said.line === 16, said);
