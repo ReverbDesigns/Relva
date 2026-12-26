@@ -74,7 +74,7 @@ print(a.v + tidy())
 === commit inside attempt
 table N { v: int }
 attempt { commit }
-//! can't run inside `attempt`
+//! `commit` can't run in an `attempt` that may succeed
 === mut parameter that may be gone
 table N { v: int }
 fn f(mut n: N) { delete n; commit }
@@ -523,9 +523,6 @@ let a = attempt { if append_file("a", "b") { reject 1 }; reject 2 }
 let b = attempt { let x = input(); reject x }
 //! `append_file` can't run inside `attempt`
 //! `input` can't run inside `attempt`
-=== a commit on the way to an answer
-let c = attempt { commit; reject 1 }
-//! `commit` can't run inside `attempt`
 === mistakes on the way to an answer
 let a = attempt { zork(1); reject 5 }
 let b = attempt { reject zork2 }

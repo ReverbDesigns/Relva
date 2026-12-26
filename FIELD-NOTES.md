@@ -823,3 +823,20 @@ As native programs, one row deleted, with a key:
 With up to 20,000 rows and a `commit` in each frame that takes 1 or 2% of them, nothing changes much.
 
 **What is left:** a `commit` still closes the gaps. So every row behind a deleted one gets a new number, and every link to those rows is corrected. Leaving gaps for a while would avoid that. But then every loop has to skip them, and the order of rows, the debugger and the calls from JavaScript and C rely on tables without gaps.
+
+### 54. A trial can give another answer than the deletion itself
+
+**Status:** solved for an `attempt` that always ends in `reject`. The tests are in `tests/16-trial-commits.txt`, and `tests/trials.mjs` makes random ones.
+
+**Tried:** `fn income_if_sold(p: Property) -> int = attempt { delete p; cascade(); reject income() }`, to know the rent without a building.
+
+**Happened:** 20, and 0 after really selling it. `cascade()` only marks rows, and until the `commit` everything still shows them. In a program that makes failing test programs smaller, one forgotten `doomed(...)` lost the bug in 49 of 113 cases, without any error.
+
+**Expected:** `attempt { sell(p); reject income() }`, with the same `sell` that does it for real. It was refused, because `sell` commits.
+
+**Now:** a `commit` works in there. No row moves. The rows that go get a second mark, and code that runs in a trial leaves them out. Every link that is emptied is written down like any other change, so `reject` takes it back.
+
+**Still open:** an `attempt` that may succeed after a `commit`, and trials with a `commit` in a `par for`. Both are refused with a message.
+
+**Good to know:** in a loop that deletes for real, the marked rows show until the `commit` after it, as always. So `for v in Var { if attempt { drop(v); reject ok() } { delete v } }` can meet a row that is on its way out. To commit after each one, go through a list whose entries may become empty: `let vs: [Var?] = [v for v in Var]`, and then `for i in 0..len(vs) { if let v = vs[i] { ... drop(v) } }`.
+

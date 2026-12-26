@@ -33,7 +33,7 @@ export class Lower {
     while (this.todo.length) this.todo.shift()();
     for (const t of this.tables) if (t.usedNew || t.used) this.tableFns(t);
     while (this.todo.length) this.todo.shift()();
-    if (this.usesCommit) this.genCommit(); for (const u of this.cascades) this.genCascade(u); if (this.tally) this.genDoomed(this.tally); while (this.todo.length) this.todo.shift()();
+    if (this.usesCommit) this.genCommit(); if (this.usesHide) this.genHide(); for (const u of this.cascades) this.genCascade(u); if (this.tally) this.genDoomed(this.tally); while (this.todo.length) this.todo.shift()();
     if (this.leaks) { this.genFini(); while (this.todo.length) this.todo.shift()(); }
     return { funcs: [...this.funcs.values()], globals: [...this.globals.values()], cols: this.cols, stores: this.stores, splits: !!this.splits, texts: [...this.texts.keys()], main: this.main, frame: this.frame, tables: this.tables, js };
   }
@@ -47,7 +47,7 @@ export class Lower {
     for (const f of d.fields) if (!f.back) T.f.set(f, this.ty.leaves(f.t).map(l => col(f.name + (l.path ? '$' + l.path : ''), l, { f })));
     for (const f of d.fields) if (f.back) T.f.set(f, { list: col('$' + f.name, { mt: 'i64', w: 'i64', kind: 'back' }, { hid: 1 }), pool: this.pool(`${d.sym}$$${f.name}`) });
     for (const f of d.fields) if (f.chain) T.pos.set(f, col('$' + f.name + '$pos', { mt: 'i32', w: 'i32', kind: 'back' }, { hid: 1 }));
-    if (T.mortal) { T.dead = col('$dead', { mt: 'i32', w: 'u8', kind: 'num' }, { hid: 1 }); T.nd = this.global('nd$' + d.sym, 'i32'); T.rm = this.global('rm$' + d.sym, 'p'); T.ho = this.global('ho$' + d.sym, 'p'); }
+    if (T.mortal) { T.dead = col('$dead', { mt: 'i32', w: 'u8', kind: 'num' }, { hid: 1 }); T.nd = this.global('nd$' + d.sym, 'i32'); T.rm = this.global('rm$' + d.sym, 'p'); T.ho = this.global('ho$' + d.sym, 'p'); if (this.ck.hides) T.hid = this.global('hid$' + d.sym, 'i32'); }
     // decide where the columns live
     const at = new Map(), sz = c => ({ u8: 1, i64: 8, f64: 8, p: this.ptr })[c.w] || 4; for (const f of d.fields) { const e = T.f.get(f); if (f.back) at.set(f.id + ':list', e.list); else e.forEach((c, i) => at.set(f.id + ':' + i, c)); }
     const store = cs => { const S = { id: this.stores.length, table: T, cols: [...cs].sort((a, b) => sz(b) - sz(a) || a.id - b.id) }; let o = 0; for (const c of S.cols) { c.store = S; c.off = o; o += sz(c); } const al = sz(S.cols[0]); S.size = Math.ceil(o / al) * al; S.name = cs.length === 1 ? cs[0].name : `${T.name}$group${S.id}`; this.stores.push(S); T.stores.push(S); };
@@ -92,12 +92,12 @@ export class Lower {
   // ---- building blocks
   func(name, params, rets, f, extra) {
     if (this.funcs.has(name)) return name;
-    const save = [this.fn, this.out, this.frames, this.loops, this.dead, this.hazard, this.smut, this.inst, this.parDel, this.vmap, this.trail];
+    const save = [this.fn, this.out, this.frames, this.loops, this.dead, this.hazard, this.smut, this.inst, this.parDel, this.vmap, this.trail, this.keep, this.sifting];
     const fn = { name, locals: [], params: [], rets, body: [], ...extra }; this.funcs.set(name, fn);
-    this.fn = fn; this.out = fn.body; this.frames = []; this.loops = []; this.dead = false; this.hazard = null; this.smut = null; this.parDel = null; this.vmap = new Map(); this.trail = false;
+    this.fn = fn; this.out = fn.body; this.frames = []; this.loops = []; this.dead = false; this.hazard = null; this.smut = null; this.parDel = null; this.vmap = new Map(); this.trail = false; this.keep = null; this.sifting = false;
     const ps = params.map(t => { const l = this.loc(t); fn.params.push(l.id); return l; });
     f(ps);
-    [this.fn, this.out, this.frames, this.loops, this.dead, this.hazard, this.smut, this.inst, this.parDel, this.vmap, this.trail] = save; return name;
+    [this.fn, this.out, this.frames, this.loops, this.dead, this.hazard, this.smut, this.inst, this.parDel, this.vmap, this.trail, this.keep, this.sifting] = save; return name;
   }
   later(name, params, rets, f) { if (!this.funcs.has(name) && !this[`q_${name}`]) { this[`q_${name}`] = 1; this.todo.push(() => this.func(name, params, rets, f)); } return name; }
   loc(t) { this.fn.locals.push(t); return L(t, this.fn.locals.length - 1); }
@@ -182,7 +182,8 @@ export class Lower {
     if (kind === 'loses') return this.later(name, ['p'], ['i32'], ([p]) => { // would `patch` drop or change an item?
       this.forN(this.tmp(LEN(p)), i => { const ls = this.loadAt(el, this.tmp(this.elem(p, i, el))).map(x => this.tmp(x)); for (const bad of [this.doomed(el, ls), this.loses(el, ls)]) if (bad) this.iff(bad, () => this.ret([I(1)])); }, 'i32'); this.ret([I(0)]);
     });
-    if (kind === 'patch') return this.later(name, ['p'], [], ([p]) => { // drop items whose row is gone, renumber the rest
+    if (kind === 'patch' || kind === 'sift') return this.later(name, ['p'], [], ([p]) => { // drop items whose row is gone, renumber the rest. In a trial (`sift`) nothing gets another number
+      this.sifting = kind === 'sift';
       this.iff(cmp('eq', p, NULL), () => this.ret()); const n = this.tmp(LEN(p)), j = this.loc('i32'); this.set(j, I(0));
       this.forN(n, i => {
         const ls = lv.map(l => this.loc(l.mt)), e = this.tmp(this.elem(p, i, el)); ls.forEach((l, k) => this.set(l, LD(lv[k].w, e, 8 + y.off[k])));
@@ -340,8 +341,13 @@ export class Lower {
       this.gset(T.nd, B('add', 'i32', T.nd, I(1))); this.gset(G('i32', 'relva_dead'), B('add', 'i32', G('i32', 'relva_dead'), I(1)));
     });
   }
-  sClear(s) { const T = this.tmap.get(s.table), d = G('i32', 'relva_dead'); this.usesTable(T); if (this.trail) this.callv(this.saveAll(T.dead), []); this.gset(d, B('add', 'i32', d, B('sub', 'i32', T.n, T.nd))); this.gset(T.nd, T.n); this.emit({ s: 'cfill', c: T.dead, v: 1, n: T.n }); }
-  sCommit(s) { this.usesCommit = true; if (!this.mortal.size) return; const r = this.spill(s.roots); this.callv('relva_commit', []); this.unspill(r); }
+  sClear(s) { const T = this.tmap.get(s.table), d = G('i32', 'relva_dead'); this.usesTable(T); if (this.trail) this.callv(this.saveAll(T.dead), []);
+    if (this.trail && T.hid) { this.forN(this.tmp(T.n), r => this.iff(this.not(this.tmp(CO(T.dead, r))), () => { this.cst(T.dead, r, I(1)); this.gset(T.nd, B('add', 'i32', T.nd, I(1))); this.gset(d, B('add', 'i32', d, I(1))); })); return; }
+    this.gset(d, B('add', 'i32', d, B('sub', 'i32', T.n, T.nd))); this.gset(T.nd, T.n); this.emit({ s: 'cfill', c: T.dead, v: 1, n: T.n }); }
+  sCommit(s) {
+    if (this.trail) { if (!this.mortal.size) return; this.usesHide = true; this.callv('relva_hide', []); return this.purge(s.roots); }
+    this.usesCommit = true; if (!this.mortal.size) return; const r = this.spill(s.roots); this.callv('relva_commit', []); this.unspill(r);
+  }
   // marks what the next commit would take along. Inside an `attempt` every mark goes to the undo log as well
   eCascade() { if (!this.ck.cascading.length) return { l: [J(0)] }; this.cascades.add(this.trail); return { l: [this.ext(this.tmp(this.call(this.trail ? 'relva_cascade$u' : 'relva_cascade', 'i32', [])))] }; }
   // how many rows of each table are marked, and which fields point at them. Which tables there are in the end is only known later
@@ -368,7 +374,18 @@ export class Lower {
       if (bad) this.iff(bad, () => { this.drop(v.t, out); this.zeros(v.t).forEach((z, i) => this.set(out[i], z)); if (m.flag) this.set(m.flag, I(0)); });
     }
   }
-  remap(T, x) { const n = this.loc('r'); this.set(n, x); this.iff(cmp('ne', T.rm, NULL), () => this.iff(cmp('ne', n, NIL), () => this.set(n, { k: 'ld', t: 'r', w: 'r', p: { k: 'ea', t: 'p', p: T.rm, i: n, st: 4 }, off: 0 }))); return n; }
+  // After a `commit` in a trial. No row has moved, so each function looks after its own variables: whatever names a hidden row is emptied.
+  // `keep` are those of the code around the trial. The trial doesn't mention them, so nobody can see that they weren't emptied, and nothing has to be put back
+  purge(vars) {
+    this.sifting = true;
+    for (const v of vars || []) {
+      const m = this.vmap.get(v); if (!m || this.keep?.has(v) || !this.holds(v.t)) continue; if (!m.own && this.heap(v.t)) throw new Error(`a borrowed list in \`${v.name}\``);
+      const bad = this.repair(v.t, m.l); if (v.t.k !== 'link' && bad) this.iff(bad, () => { this.drop(v.t, m.l); this.zeros(v.t).forEach((z, i) => this.set(m.l[i], z)); if (m.flag) this.set(m.flag, I(0)); });
+    }
+    this.sifting = false;
+  }
+  holds(t) { return this.moves(t) || this.movesList(t); } // could a value of this type name a row that goes?
+  remap(T, x) { const n = this.loc('r'); this.set(n, x); if (this.sifting) { this.iff(cmp('ne', n, NIL), () => this.iff(this.not(this.shown(T, n)), () => this.set(n, NIL))); return n; } this.iff(cmp('ne', T.rm, NULL), () => this.iff(cmp('ne', n, NIL), () => this.set(n, { k: 'ld', t: 'r', w: 'r', p: { k: 'ea', t: 'p', p: T.rm, i: n, st: 4 }, off: 0 }))); return n; }
   // Repair the links inside a value held in locals `ls`. Returns a condition that is true when the value itself is lost.
   repair(t, ls, given, old, base = 0, sub) {
     const at = i => sub ? sub[i] : base + i;
@@ -377,7 +394,7 @@ export class Lower {
       return t.k === 'link' ? this.tmp(B('and', 'i32', cmp('ne', was, NIL), cmp('eq', n, NIL))) : null;
     }
     if (!this.moves(t) && t.k !== 'list') return null;
-    if (t.k === 'list') { if (!given && this.movesList(t.of)) this.callv(this.listFn('patch', t.of), [ls[at(0)]]); return null; }
+    if (t.k === 'list') { if (!given && this.movesList(t.of)) this.callv(this.listFn(this.sifting ? 'sift' : 'patch', t.of), [ls[at(0)]]); return null; }
     const subIdx = (from, n) => Array.from({ length: n }, (_, i) => at(from + i));
     if (t.k === 'opt') { const n = this.ty.leaves(t.of).length, ix = subIdx(1, n), bad = this.repair(t.of, ls, given, old, 0, ix); if (bad) this.iff(bad, () => { const lv = this.ty.leaves(t.of); for (const h of this.heapIdx(t.of)) this.dropLeaf(lv[h], ls[ix[h]]); this.set(ls[at(0)], I(0)); this.zeros(t.of).forEach((z, i) => this.set(ls[ix[i]], z)); }); return null; }
     let bad = null; const or = b => { if (b) { if (!bad) { bad = this.loc('i32'); } } };
@@ -468,20 +485,26 @@ export class Lower {
   eAhead(h) { const l = this.dest(h.t); this.tryOut(h.b, null, l); return { l, own: true }; }
   // Runs the block `what`. If it is rejected, all it changed is put back, and then `els` runs. A `reject` with a value leaves it in the locals `answer`.
   tryOut(what, els, answer) {
-    const eff = this.ck.effOf(what, this.inst), nested = this.trail, inner = this.declaredIn(what), vars = [...new Set(eff.sets)].filter(v => !inner.has(v)), news = [...eff.news].map(t => this.tmap.get(t)), dels = [...eff.dels.keys()].map(t => this.tmap.get(t));
+    const eff = this.ck.effOf(what, this.inst), nested = this.trail, inner = this.declaredIn(what), vars = [...new Set(eff.sets)].filter(v => !inner.has(v)), news = [...eff.news].map(t => this.tmap.get(t)), dels = [...eff.dels.keys()].map(t => this.tmap.get(t)), hide = this.ck.hides && eff.commits, near = hide || !!eff.hides; // `hide`: there is a `commit` in this trial. `near`: there, or in a trial inside it
+    if (near) for (const T of this.tables) if (T.mortal && !dels.includes(T)) dels.push(T);
     const pools = new Map(), cols = new Set([...[...eff.writes.keys()].flatMap(f => this.tmap.get(f.owner).f.get(f)), ...dels.map(T => T.dead)]);
     for (const R of this.tables) for (const f of R.d.fields) if (f.chain && (news.includes(R) || eff.writes.has(f))) { const b = this.tmap.get(f.chain.owner).f.get(f.chain); cols.add(b.list); cols.add(R.pos.get(f)); if (eff.writes.has(f)) cols.add(b.pool.row); pools.set(b.pool, f.chain); }
+    if (near) for (const R of this.tables) for (const f of R.d.fields) if (!f.back) { // it empties links, and takes rows out of `back` lists
+      if (this.ck.loosens(f.t, this.mortal)) R.f.get(f).forEach(c => cols.add(c)); if (f.chain && R.mortal) { const b = this.tmap.get(f.chain.owner).f.get(f.chain); cols.add(b.list); cols.add(R.pos.get(f)); cols.add(b.pool.row); pools.set(b.pool, f.chain); }
+    }
+    // Such a trial works on copies of the variables that it mentions and that can name a row. So all that is outside stays as it is, also what somebody remembers the address of
+    const own = hide ? [...this.namedIn(what)].filter(v => !inner.has(v) && this.vmap.has(v) && this.holds(v.t)) : []; for (const v of own) if (vars.includes(v)) vars.splice(vars.indexOf(v), 1);
     for (const [P, f] of pools) this.iff(cmp('gt', this.ext(P.n), B('add', 'i64', P.lim, J(this.tidy))), () => this.callv(this.tidyFn(f), []));
     const tabs = new Set([...news, ...[...cols].map(c => c.table), ...pools.keys()]); for (const T of tabs) this.usesTable(T);
     this.push(); const printed = eff.prints ? this.tmp(this.call('rt_hold', 'i64', [])) : null, outer = nested && tabs.size ? this.tmp(this.now()) : null, last = tabs.size ? this.global('relva_attempts', 'i64') : null; if (last) { this.gset(last, B('add', 'i64', last, J(1))); this.gset(this.now(), last); }
     const at = [...tabs].map(T => { const was = nested ? this.tmp(this.since(T)) : null, n = this.tmp(T.n); this.gset(this.since(T), n); return { T, was, n }; }), n0 = new Map(at.map(x => [x.T, x.n]));
     const logs = [...cols].map(c => { const u = this.undoOf(c); this.iff(cmp('ge', this.blockOf(u, c.table.n), LEN(u.stamp)), () => this.callv(this.roomFn(c), [])); return { c, u, m: nested ? this.tmp(LEN(u.log)) : I(0) }; });
-    const nd = dels.map(T => [T, this.tmp(T.nd)]), dead = dels.length ? this.tmp(G('i32', 'relva_dead')) : null;
+    const nd = dels.map(T => [T, this.tmp(T.nd)]), dead = dels.length ? this.tmp(G('i32', 'relva_dead')) : null, hid = near ? dels.map(T => [T, this.tmp(T.hid)]) : [];
     const vs = vars.map(v => { const m = this.vmap.get(v), fl = m.flag ? this.tmp({ ...m.flag }) : null; return this.onlyGrows(v, what) ? { v, m, fl, len: this.tmp(LEN(m.l[0])) } : { v, m, fl, l: this.copy(v.t, m.l.map(e => this.tmp({ ...e }))) }; });
     const leave = () => { if (outer) { for (const { T, was } of at) this.gset(this.since(T), was); this.gset(this.now(), outer); } };
     this.blk(done => {
       this.blk(rej => {
-        this.rejects = [...(this.rejects || []), { lb: rej, depth: this.frames.length, answer }]; this.trail = true; this.block(what); this.trail = nested; this.rejects.pop();
+        this.rejects = [...(this.rejects || []), { lb: rej, depth: this.frames.length, answer }]; this.trail = true; if (hide) this.onCopies(own, () => this.block(what)); else this.block(what); this.trail = nested; this.rejects.pop();
         if (!this.dead) {
           leave(); for (const { c, u, m } of logs) this.iff(cmp('gt', LEN(u.log), m), () => { if (nested) this.callv(this.mergeFn(c), [m, outer]); else if (u.heap) this.callv(this.doneFn(c), []); else this.st('i32', u.log, 0, I(0)); });
           for (const x of vs) if (x.l) this.drop(x.v.t, x.l); if (printed) this.callv('rt_unhold', [J(-1)]);
@@ -494,7 +517,7 @@ export class Lower {
       }
       for (const P of pools.keys()) this.gset(P.n, n0.get(P));
       for (const { c, u, m } of logs) this.iff(cmp('gt', LEN(u.log), m), () => this.callv(this.backFn(c), [m]));
-      if (printed) this.callv('rt_unhold', [printed]); leave(); for (const [T, n] of nd) this.gset(T.nd, n); if (dead) this.gset(G('i32', 'relva_dead'), dead);
+      if (printed) this.callv('rt_unhold', [printed]); leave(); for (const [T, n] of nd) this.gset(T.nd, n); for (const [T, n] of hid) this.gset(T.hid, n); if (dead) this.gset(G('i32', 'relva_dead'), dead);
       for (const x of vs) {
         if (x.l) { this.drop(x.v.t, x.m.l); x.m.l.forEach((e, i) => this.set(e, x.l[i])); }
         else { const p = x.m.l[0], el = x.v.t.of; this.iff(cmp('gt', LEN(p), x.len), () => { if (this.heap(el)) { const i = this.loc('i32'), y = this.into(() => this.drop(el, this.loadAt(el, this.tmp(this.elem(p, i, el))))); this.emit({ s: 'for', id: i.id, t: 'i32', lo: x.len, hi: this.tmp(LEN(p)), body: y.r }); } this.st('i32', p, 0, x.len); }); }
@@ -504,6 +527,12 @@ export class Lower {
       if (els) this.block(els);
     });
     this.dead = false; this.pop();
+  }
+  namedIn(x, r = new Set()) { if (Array.isArray(x)) x.forEach(y => this.namedIn(y, r)); else if (x && typeof x === 'object') { if (x.h === 'Var') r.add(x.v); for (const k in x) if (!LINKS.has(k)) this.namedIn(x[k], r); if (x.p === 'const') this.namedIn(x.v, r); } return r; }
+  onCopies(vars, f) {
+    const { vmap, keep, lens, proven, ranges } = this; this.keep = new Set([...vmap.keys()].filter(v => !vars.includes(v))); this.vmap = new Map(vmap); this.lens = this.proven = this.ranges = null; this.push();
+    for (const v of vars) { const m = vmap.get(v), c = { l: this.copy(v.t, m.l.map(e => this.tmp({ ...e }))).map(e => { const x = this.loc(e.t); this.set(x, e); return x; }), own: true }; this.vmap.set(v, c); this.weakFlag(v); if (c.flag && m.flag) this.set(c.flag, m.flag); if (this.heap(v.t)) this.hold(v.t, c.l); }
+    f(); this.pop(); Object.assign(this, { vmap, keep, lens, proven, ranges });
   }
   sReject(s) {
     const r = this.rejects[this.rejects.length - 1];
@@ -515,11 +544,12 @@ export class Lower {
   // ---- loops
   // A `par for` that tries things, or builds text and lists. Each worker gets a world of its own: see split.js. Two things come back out of it, and
   // `split` names them: some cells of each worker's own rows, and what each row adds to a sum. The sums are added up row by row, so the answer is the same everywhere
-  apart(s, g, n, eff, run, body) {
+  apart(s, g, n, eff, run, body, T) { // `T`: some of its rows may be hidden
+    const each = f => T ? this.iff(this.shown(T, r), f) : f();
     const own = [...eff.last.writes.keys()].flatMap(f => this.tmap.get(f.owner).f.get(f)), sums = s.red.map(v => [v, this.vmap.get(v), this.loc(this.vmap.get(v).l[0].t)]), r = this.loc('r');
     if (this.trail) for (const c of own) this.callv(this.saveAll(c), []); // these cells may come back from a worker without a word to the undo log
-    const x = this.into(() => { for (const [v, m, part] of sums) { this.set(part, C(part.t, isFloat(v.t) ? 0 : part.t === 'i64' ? 0n : 0)); this.vmap.set(v, { ...m, l: [part] }); } this.vmap.set(g.v, { l: [r], own: false }); this.weakFlag(g.v); run(body); });
-    const y = this.into(() => { for (const [v, m, part] of sums) { this.set(m.l[0], this.num('+', v.t, m.l[0], part, s.pos)); this.vmap.set(v, m); } });
+    const x = this.into(() => { for (const [v, m, part] of sums) { this.set(part, C(part.t, isFloat(v.t) ? 0 : part.t === 'i64' ? 0n : 0)); this.vmap.set(v, { ...m, l: [part] }); } this.vmap.set(g.v, { l: [r], own: false }); this.weakFlag(g.v); each(() => run(body)); });
+    const y = this.into(() => each(() => { for (const [v, m, part] of sums) { this.set(m.l[0], this.num('+', v.t, m.l[0], part, s.pos)); this.vmap.set(v, m); } }));
     this.splits = true; this.emit({ s: 'for', id: r.id, t: 'r', lo: C('r', 0), hi: n, body: [...x.r, { s: 'blk', lb: ++this.lb, body: y.r }], split: { own, sums: sums.map(q => q[2]) } });
   }
   sFor(s) {
@@ -532,6 +562,20 @@ export class Lower {
   }
   busy(b) { return b.ss.some(x => (x.s === 'Assign' && this.ck.root(x.place).h === 'Col') || (x.s === 'Expr' && x.e.h === 'Call' && x.e.fn.eff.writes.size > 0)); } // does every turn change something?
   where(g, cont) { if (Array.isArray(g.where)) this.conds(g.where, () => this.exitTo(cont, this.frames.length - 1)); else if (g.where) this.withMuts(g.where, () => { this.push(); const c = this.tmp(this.ev(g.where).l[0]); this.pop(); this.iff(this.not(c), () => this.br(cont)); }); }
+  // ---- rows that a `commit` in a trial has hidden. They are still in the table, and marked with a 2. Only code that runs in a trial can meet them, and only in programs that have such trials
+  hidden(T) { return this.trail && T.hid ? T.hid : null; }
+  shown(T, r) { return cmp('ne', this.tmp(CO(T.dead, r)), I(2)); }
+  rowsOf(T) { return this.hidden(T) ? B('sub', 'i32', T.n, T.hid) : T.n; }
+  listed(T, f) { // hands the numbers of the rows that show to f, side by side, where the place of a row among them matters
+    const p = this.call('rt_alloc', 'p', [B('mul', 'i64', this.ext(this.tmp(T.n)), J(4))]), n = this.loc('i32'), size = this.tmp(B('mul', 'i64', this.ext(this.tmp(T.n)), J(4))); this.set(n, I(0));
+    this.forN(this.tmp(T.n), r => this.iff(this.shown(T, r), () => { this.st('r', { k: 'ea', t: 'p', p, i: n, st: 4 }, 0, r); this.set(n, B('add', 'i32', n, I(1))); })); f(n, i => this.tmp({ k: 'ld', t: 'r', w: 'r', p: { k: 'ea', t: 'p', p, i, st: 4 }, off: 0 })); this.callv('rt_free', [p, size]);
+  }
+  sees(x) { // does this code, or a function that it calls, look at a table as a whole?
+    if (Array.isArray(x)) return x.some(y => this.sees(y)); if (!x || typeof x !== 'object') return false;
+    if ((x.gen && x.kind === 'table') || ['Rows', 'Find', 'New', 'Cascade', 'Doomeds'].includes(x.h) || x.s === 'Commit' || x.s === 'Clear' || (x.h === 'Call' && this.looks(x.fn))) return true;
+    for (const k in x) if (!LINKS.has(k) && this.sees(x[k])) return true; return false;
+  }
+  looks(inst) { if (inst.looks === undefined) { inst.looks = false; const all = new Set([inst]); for (const i of all) for (const c of i.own.calls) all.add(c.fn); inst.looks = [...all].some(i => (i.looks = i.looks ?? false) || this.sees(i.body)); } return inst.looks; }
   gen(g, eff, body, s) {
     const run = f => { this.blk(cont => { this.push(); this.where(g, cont); f(cont, this.frames.length - 1); this.pop(); }); };
     if (g.kind === 'range') {
@@ -547,19 +591,23 @@ export class Lower {
     }
     if (g.kind === 'table') {
       const T = this.tmap.get(g.table); this.usesTable(T); const n = this.loc('i32'); this.set(n, T.n); const par = s?.par, red = [], pd = new Map(), save = this.parDel;
-      if (s?.apart) return this.apart(s, g, n, eff, run, body);
+      const hid = this.hidden(T), quick = hid && (s ? s.indep : this.lastGen) && !this.sees([g.where, s ? s.b : this.aggBody]); // `quick`: worth a version of its own for when no row is hidden
+      if (s?.apart) return this.apart(s, g, n, eff, run, body, hid && T);
       if (par) { for (const v of s.red) { const m = this.vmap.get(v); red.push({ id: m.l[0].id, op: '+' }); } for (const t of eff.dels.keys()) { const l = this.loc('i32'); this.set(l, I(0)); red.push({ id: l.id, op: '+' }); pd.set(this.tmap.get(t), l); } this.parDel = pd; }
-      const trail = this.trail; if (trail && s && (par || (s.indep && !g.where && this.busy(s.b)))) { for (const f of eff.writes.keys()) for (const c of this.tmap.get(f.owner).f.get(f)) this.callv(this.saveAll(c), []); for (const t of eff.dels.keys()) this.callv(this.saveAll(this.tmap.get(t).dead), []); this.trail = false; }
+      const trail = this.trail; if (trail && s && (par || (s.indep && !g.where && this.busy(s.b)))) { for (const f of eff.writes.keys()) for (const c of this.tmap.get(f.owner).f.get(f)) this.callv(this.saveAll(c), []); for (const t of eff.dels.keys()) this.callv(this.saveAll(this.tmap.get(t).dead), []); this.trail = !!this.ck.hides && this.sees([g.where, s.b]); } // with everything saved, what is called in there finds nothing more to write down
       const each = r => { this.vmap.set(g.v, { l: [r], own: false }); this.weakFlag(g.v); run(body); }, sums = par ? s.red.filter(v => isFloat(v.t)).map(v => [v, this.vmap.get(v)]) : [];
       if (sums.length) { // a sum of floats depends on the order: add up blocks of 4096 rows, and then the blocks from first to last, whoever computed them
-        const last = B('ne', 'i32', B('and', 'i32', n, I(4095)), I(0)), ids = new Set(sums.map(([, m]) => m.l[0].id));
-        this.forN(this.tmp(B('add', 'i32', B('shr', 'i32', n, I(12)), last)), b => {
+        const ids = new Set(sums.map(([, m]) => m.l[0].id)), blocks = (n, at) => { const last = B('ne', 'i32', B('and', 'i32', n, I(4095)), I(0)); this.forN(this.tmp(B('add', 'i32', B('shr', 'i32', n, I(12)), last)), b => {
           const lo = this.tmp(B('shl', 'i32', b, I(12))), k = this.tmp(B('sub', 'i32', n, lo)), hi = this.tmp(B('add', 'i32', lo, { k: 'sel', t: 'i32', c: cmp('lt', k, I(4096)), a: k, b: I(4096) }));
           const parts = sums.map(([v, m]) => { const t = m.l[0].t, l = this.loc(t); this.set(l, C(t, 0)); this.vmap.set(v, { ...m, l: [l] }); return l; });
-          const r = this.loc('r'), x = this.into(() => each(r)); this.emit({ s: 'for', id: r.id, t: 'r', lo, hi, body: x.r });
+          const r = this.loc('r'), x = this.into(() => each(at(r))); this.emit({ s: 'for', id: r.id, t: 'r', lo, hi, body: x.r });
           const y = this.into(() => sums.forEach(([v, m], i) => { this.set(m.l[0], B('add', m.l[0].t, m.l[0], parts[i])); this.vmap.set(v, m); })); this.emit({ s: 'blk', lb: ++this.lb, body: y.r, turn: true });
-        }, 'i32', { par, red: red.filter(r => !ids.has(r.id)), turns: [...ids] });
-      } else this.forN(n, each, 'r', { indep: !!s?.indep && !this.trail, par, red });
+        }, 'i32', { par, red: red.filter(r => !ids.has(r.id)), turns: [...ids] }); };
+        if (hid) this.iff(hid, () => this.listed(T, blocks), () => blocks(n, r => r)); else blocks(n, r => r);
+      } else {
+        const go = f => this.forN(n, f, 'r', { indep: !!s?.indep && !this.trail, par, red }), some = () => go(r => this.iff(this.shown(T, r), () => each(r)));
+        if (!hid) go(each); else if (quick) this.iff(hid, some, () => go(each)); else some();
+      }
       this.parDel = save; this.trail = trail;
       for (const [T2, l] of pd) { const d = G('i32', 'relva_dead'); this.gset(T2.nd, B('add', 'i32', T2.nd, l)); this.gset(d, B('add', 'i32', d, l)); }
       return;
@@ -567,7 +615,7 @@ export class Lower {
     if (g.kind === 'back') {
       const T = this.tmap.get(g.row.t.table), R = this.tmap.get(g.f.link.owner); this.usesTable(T); this.usesTable(R); const { list, pool } = T.f.get(g.f), row = this.loc('r'), each = v => { this.vmap.set(g.v, { l: [v], own: false }); this.weakFlag(g.v); run(body); };
       this.withMuts(g.row, () => { this.set(row, this.atom(this.ev(g.row).l[0])); });
-      if (!eff.news.has(R.d) && !eff.writes.has(g.f.link)) { this.eachIn(pool, this.tmp(CO(list, row)), each); return; }
+      if (!eff.news.has(R.d) && !eff.writes.has(g.f.link) && !eff.hides) { this.eachIn(pool, this.tmp(CO(list, row)), each); return; }
       // something in the loop may change the list, or move it. So the row that comes next is picked before each round, and the one after it is looked up from there, wherever that row is by then
       const r = this.loc('r'), nx = this.loc('r'), i = this.loc('i32'), x = this.tmp(CO(list, row)); this.set(i, I(0)); this.set(r, NIL); this.iff(this.used(x), () => { const at = this.place(x); this.iff(this.isLong(x), () => this.set(i, this.firstAt(pool, at))); this.set(r, this.item(this.items(pool, at), i)); });
       this.blk(end => this.loop(top => { this.brif(cmp('eq', r, NIL), end); this.emit({ s: 'call', f: this.afterFn(g.f.link), args: [r, i], rets: [nx.id, i.id] }); each(this.tmp({ ...r })); this.set(r, nx); this.br(top); })); return;
@@ -714,7 +762,7 @@ export class Lower {
   eIdx(h) { return this.rd(h); }
   eFld(h) { return this.rd(h); }
   eBack() { throw new Error('back'); }
-  eRows(h) { const T = this.tmap.get(h.table); this.usesTable(T); return { l: [this.tmp(this.ext(T.n))] }; }
+  eRows(h) { const T = this.tmap.get(h.table); this.usesTable(T); return { l: [this.tmp(this.ext(this.rowsOf(T)))] }; }
   eBackLen(h) { const T = this.tmap.get(h.row.t.table); this.usesTable(T); const b = T.f.get(h.f); return { l: [this.tmp(this.ext(this.size(b.pool, this.tmp(CO(b.list, this.atom(this.scalar(h.row)))))))] }; }
   eDoomed(h) { const T = this.tmap.get(h.e.t.table); const r = this.atom(this.scalar(h.e)); return { l: [T.mortal ? this.tmp(CO(T.dead, r)) : I(0)] }; }
   eAnd(h) { return this.short(h, 1); }
@@ -774,10 +822,10 @@ export class Lower {
   inOrder(vals, order) { const ix = [...order, ...vals.map((_, i) => i).filter(i => !order.includes(i))], r = this.takeAll(ix.map(i => vals[i])), out = []; ix.forEach((i, k) => { out[i] = r[k]; }); return out; }
   eStruct(h) { return { l: this.inOrder(h.vals, h.order).flat(), own: true }; }
   eVariant(h) { const a = this.inOrder(h.args, h.order), l = this.zeros(h.t); l[0] = I(h.vr.tag); a.forEach((ls, i) => ls.forEach((e, k) => { l[h.t.slots[h.vr.tag][i][k]] = e; })); return { l, own: true }; }
-  eNew(h) { const T = this.tmap.get(h.table); this.usesTable(T); T.usedNew = true; const a = this.inOrder(h.vals, h.order).flat(), u = this.trail && (T.d.fields.some(f => f.chain) || !!T.guess); if (u) T.usedNewU = true; return { l: [this.call(`tb$${T.name}$new${u ? '$u' : ''}`, 'r', T.d.keys.length ? [...a, I(this.line(h.pos))] : a)] }; }
-  eFind(h) { const T = this.tmap.get(h.table); this.usesTable(T); T.usedFind = true; return { l: [this.call(`tb$${T.name}$find`, 'r', this.evs(h.args).flatMap(v => this.use(v)))] }; }
+  eNew(h) { const T = this.tmap.get(h.table); this.usesTable(T); T.usedNew = true; const a = this.inOrder(h.vals, h.order).flat(), u = this.trail && (T.d.fields.some(f => f.chain) || !!T.guess || (!!T.hid && T.d.keys.length > 0)); if (u) T.usedNewU = true; return { l: [this.call(`tb$${T.name}$new${u ? '$u' : ''}`, 'r', T.d.keys.length ? [...a, I(this.line(h.pos))] : a)] }; }
+  eFind(h) { const T = this.tmap.get(h.table); this.usesTable(T); T.usedFind = true; const u = this.hidden(T) ? '$u' : ''; if (u) T.usedFindU = true; return { l: [this.call(`tb$${T.name}$find${u}`, 'r', this.evs(h.args).flatMap(v => this.use(v)))] }; }
   eCall(h) {
-    const f = h.fn, name = this.need(f, this.trail && f.eff.writes.size + f.eff.news.size + f.eff.dels.size > 0), pl = new Map(), vs = [], n = h.args.length, hz = []; let acc = null;
+    const f = h.fn, name = this.need(f, this.trail && (f.eff.writes.size + f.eff.news.size + f.eff.dels.size > 0 || (!!this.ck.hides && this.looks(f)))), pl = new Map(), vs = [], n = h.args.length, hz = []; let acc = null;
     for (let i = n - 1; i >= 0; i--) { hz[i] = acc; const w = this.writesOf(h.args[i].e); if (w) acc = new Set([...(acc || []), ...w]); }
     h.args.forEach((a, i) => { if (a.mut) { const m = new Map(); this.pre(a.e, m); pl.set(i, m); return; } const s = this.hazard; if (hz[i]) this.hazard = new Set([...(s || []), ...hz[i]]); vs[i] = this.ev(a.e); this.hazard = s; });
     const args = [], back = [], changed = new Set(h.args.filter(a => a.mut).map(a => this.ck.root(a.e)).filter(r => r.h === 'Col').map(r => r.f));
@@ -789,8 +837,8 @@ export class Lower {
       if (!v.own && v.src && v.src !== 'var' && (f.commits || f.eff.writes.has(v.src) || changed.has(v.src))) { args.push(...this.use({ t, l: this.take(v), own: true })); return; }
       args.push(...this.use(v));
     });
-    const r = this.ty.leaves(f.ret).map(l => this.loc(l.mt)), br = back.map(p => this.ty.leaves(p.t).map(l => this.loc(l.mt))), sp = f.commits && this.mortal.size && h.roots ? this.spill(h.roots) : null;
-    this.traceLend?.(h, true); this.emit({ s: 'call', f: name, args, rets: [...r, ...br.flat()].map(l => l.id) }); if (sp) this.unspill(sp);
+    const r = this.ty.leaves(f.ret).map(l => this.loc(l.mt)), br = back.map(p => this.ty.leaves(p.t).map(l => this.loc(l.mt))), sp = f.commits && this.mortal.size && h.roots && !this.trail ? this.spill(h.roots) : null;
+    this.traceLend?.(h, true); this.emit({ s: 'call', f: name, args, rets: [...r, ...br.flat()].map(l => l.id) }); if (sp) this.unspill(sp); if (f.commits && this.trail) this.purge(h.roots);
     back.forEach((p, i) => { this.storeRaw(p, br[i]); if (p.pk === 'var' && this.vmap.get(p.v)?.flag) this.set(this.vmap.get(p.v).flag, I(1)); }); this.traceLend?.(h, false); return { l: r, own: true };
   }
 
@@ -810,7 +858,7 @@ export class Lower {
       this.emit({ s: 'copy', d: this.elem(p, n, el), a: EA(q, I(0), 1), n: B('mul', 'i64', this.ext(m), st) }); this.st('i32', p, 0, U('wrap', 'i32', need)); });
     this.callv('rt_list_free', [q, st]);
   }
-  loops_(gs, i, body) { if (i === gs.length) return body(); const eff = this.ck.effOf([gs.slice(i + 1).map(g => [g, g.where]), gs[i].where, this.aggBody], this.inst); this.gen(gs[i], eff, () => { this.push(); this.loops_(gs, i + 1, body); this.pop(); }); }
+  loops_(gs, i, body) { if (i === gs.length) return body(); this.lastGen = i === gs.length - 1; const eff = this.ck.effOf([gs.slice(i + 1).map(g => [g, g.where]), gs[i].where, this.aggBody], this.inst); this.gen(gs[i], eff, () => { this.push(); this.loops_(gs, i + 1, body); this.pop(); }); }
   eComp(h) {
     const el = h.t.of, p = this.loc('p'); this.set(p, NULL); this.push(); const e = this.hold(h.t, [p]), save = this.aggBody; this.aggBody = [h.body, h.order];
     const keys = h.order.map(o => { const k = this.loc('p'); this.set(k, NULL); const kt = this.ty.list(o.e.t); return { p: k, t: o.e.t, e: this.hold(kt, [k]), desc: o.desc }; });
@@ -827,7 +875,7 @@ export class Lower {
     const { op, gs, body } = h, save = this.aggBody; this.aggBody = body; let r; this.push();
     const each = f => this.loops_(gs, 0, () => this.withMuts(body, () => { this.push(); f(this.ev(body)); this.pop(); }));
     const early = f => this.blk(out => { const d = this.frames.length; each(v => f(v, () => this.exitTo(out, d))); });
-    if (op === 'count') { const g = gs[0]; if (gs.length === 1 && g.kind === 'table' && !g.where) { r = [this.tmp(this.ext(this.tmap.get(g.table).n))]; this.usesTable(this.tmap.get(g.table)); } else { const c = this.loc('i64'); this.set(c, J(0)); this.loops_(gs, 0, () => this.set(c, B('add', 'i64', c, J(1)))); r = [c]; } }
+    if (op === 'count') { const g = gs[0]; if (gs.length === 1 && g.kind === 'table' && !g.where) { r = [this.tmp(this.ext(this.rowsOf(this.tmap.get(g.table))))]; this.usesTable(this.tmap.get(g.table)); } else { const c = this.loc('i64'); this.set(c, J(0)); this.loops_(gs, 0, () => this.set(c, B('add', 'i64', c, J(1)))); r = [c]; } }
     else if (op === 'sum') { r = this.lanes(h) || (() => { const a = this.dest(h.t), et = this.ty.vecOf(h.t) || h.t; this.zeros(h.t).forEach((z, i) => this.set(a[i], z)); each(v => a.forEach((x, i) => this.set(x, this.num('+', et, x, v.l[i], h.pos)))); return a; })(); }
     else if (op === 'any' || op === 'all') { const a = this.loc('i32'), on = op === 'any'; this.set(a, I(on ? 0 : 1)); early((v, out) => this.iff(on ? v.l[0] : this.not(v.l[0]), () => { this.set(a, I(on ? 1 : 0)); out(); })); r = [a]; }
     else if (op === 'first') { r = this.dest(h.t); this.zeros(h.t).forEach((z, i) => this.set(r[i], z)); const q = h.t.of.k === 'link' ? r : r.slice(1); early((v, out) => { this.take(v).forEach((e, i) => this.set(q[i], e)); if (q !== r) this.set(r[0], I(1)); out(); }); }
@@ -846,9 +894,12 @@ export class Lower {
     const plain = x => { if (Array.isArray(x)) return x.every(plain); if (!x || typeof x !== 'object') return true; if (x.h && !(['Const', 'Arith', 'VArith', 'Cmp', 'And', 'Or', 'Not', 'Cast', 'Un', 'Fld'].includes(x.h) || (x.h === 'Var' && !this.heap(x.t)) || (x.h === 'Col' && !this.heap(x.t)) || (x.h === 'B' && ['sqrt', 'abs', 'min', 'max', 'dot', 'floor', 'ceil', 'clamp'].includes(x.f)))) return false; if (x.h === 'Arith' && isInt(x.t) && (x.op === '/' || x.op === '%' || this.checked)) return false; if (x.h === 'Cmp' && !isNum(x.a.t) && x.a.t !== BOOL && x.a.t.k !== 'link') return false; for (const k in x) if (!['t', 'v', 'f', 'table', 'et'].includes(k) && !plain(x[k])) return false; return true; };
     if (!plain(h.body) || (g.where && !plain(g.where))) return null;
     const T = this.tmap.get(g.table); this.usesTable(T); const n = this.loc('i32'), m = this.ty.leaves(h.t), W = 8, acc = Array.from({ length: W }, () => m.map(l => { const x = this.loc(l.mt); this.set(x, C(l.mt, 0)); return x; })), mt = m[0].mt; this.set(n, T.n);
-    const n8 = this.tmp(B('and', 'i32', n, I(-8))), step = (r, a) => { this.vmap.set(g.v, { l: [r], own: false }); const c = g.where ? this.tmp(this.ev(g.where).l[0]) : null, v = this.ev(h.body).l; a.forEach((x, i) => this.set(x, B('add', mt, x, c ? { k: 'sel', t: mt, c, a: v[i], b: C(mt, 0) } : v[i]))); };
-    this.forN(n8, q => { for (let k = 0; k < W; k++) { const r = this.loc('r'); this.emit({ s: 'lane', id: r.id, of: q.id, k }); step(r, acc[k]); } }, 'r', { step: W });
-    const rest = this.loc('r'), x = this.into(() => step(rest, acc[0])); this.emit({ s: 'for', id: rest.id, t: 'r', lo: n8, hi: n, body: x.r });
+    const step = (r, a) => { this.vmap.set(g.v, { l: [r], own: false }); const c = g.where ? this.tmp(this.ev(g.where).l[0]) : null, v = this.ev(h.body).l; a.forEach((x, i) => this.set(x, B('add', mt, x, c ? { k: 'sel', t: mt, c, a: v[i], b: C(mt, 0) } : v[i]))); };
+    const go = (n, at) => {
+      const n8 = this.tmp(B('and', 'i32', n, I(-8))); this.forN(n8, q => { for (let k = 0; k < W; k++) { const r = this.loc('r'); this.emit({ s: 'lane', id: r.id, of: q.id, k }); step(at(r), acc[k]); } }, 'r', { step: W });
+      const rest = this.loc('r'), x = this.into(() => step(at(rest), acc[0])); this.emit({ s: 'for', id: rest.id, t: 'r', lo: n8, hi: n, body: x.r });
+    };
+    if (this.hidden(T)) this.iff(T.hid, () => this.listed(T, go), () => go(n, r => r)); else go(n, r => r);
     return m.map((l, i) => { let a = acc.map(z => z[i]); while (a.length > 1) a = a.filter((_, k) => !(k & 1)).map((z, k) => this.tmp(B('add', mt, z, a[2 * k + 1]))); return a[0]; });
   }
 
@@ -952,6 +1003,7 @@ export class Lower {
   packed(h, r) { return B('or', 'i64', B('shl', 'i64', this.extu(U('w2r', 'r', h)), J(32)), this.extu(r)); }
   tableFns(T) {
     const d = T.d, N = T.name, lv = d.fields.filter(f => !f.back).flatMap(f => this.ty.leaves(f.t)), keyed = d.keys.length > 0, kl = d.keys.flatMap(k => this.ty.leaves(k.t));
+    const here = (r, same) => this.hidden(T) ? B('and', 'i32', same, this.shown(T, r)) : same; // a hidden row stays in the index, so that `reject` has nothing to put back there. It doesn't count
     if (T.usedNew) {
       this.func(`tb$${N}$grow`, [], [], () => { const c = this.call('rt_next_cap', 'i32', [T.cap]); for (const x of T.stores) this.emit({ s: 'cgrow', c: x, cap: T.cap, n: c }); this.gset(T.cap, c); });
       for (const u of T.usedNewU ? ['', '$u'] : ['']) this.func(`tb$${N}$new${u}`, [...lv.map(l => l.mt), ...(keyed ? ['i32'] : [])], ['r'], ps => {
@@ -964,7 +1016,7 @@ export class Lower {
         if (keyed) {
           if (T.guess && T.usedFind) this.iff(this.not(n), () => this.gset(T.guess, this.keyCols(T).map(c => CO(c, r))[0]));
           this.iff(cmp('gt', B('mul', 'i64', this.ext(this.tmp(T.n)), J(2)), this.ext(T.hc)), () => { this.callv(`tb$${N}$rehash`, [n]); if (T.guess && T.usedFind && !u) this.callv(`tb$${N}$guess`, [T.n]); }); // not inside an `attempt`: its rows may go again
-          const ks = this.keyCols(T).map(c => this.tmp(CO(c, r))), h = this.hash(T, ks); this.blk(ok => this.probe(T, h, q => this.iff(this.keyEq(T, q, ks), () => this.callv('rt_trap', [I(6), ps[ps.length - 1], J(0), J(0)])), i => { this.st('i64', this.slotAt(T, i), 0, this.packed(h, r)); this.br(ok); }));
+          const ks = this.keyCols(T).map(c => this.tmp(CO(c, r))), h = this.hash(T, ks); this.blk(ok => this.probe(T, h, q => this.iff(here(q, this.keyEq(T, q, ks)), () => this.callv('rt_trap', [I(6), ps[ps.length - 1], J(0), J(0)])), i => { this.st('i64', this.slotAt(T, i), 0, this.packed(h, r)); this.br(ok); }));
         }
         for (const f of d.fields) if (f.chain) this.callv(this.chainFn(f), [r, CO(T.f.get(f)[0], r)]);
         this.ret([r]);
@@ -985,12 +1037,13 @@ export class Lower {
       }, 'i32');
       this.iff(cmp('lt', B('mul', 'i32', best, I(8)), m), () => this.set(to, none)); this.gset(T.guess, to); // a wrong guess costs a look for nothing. When fewer than one in eight would be right, no key gets past the first comparison
     });
-    if (T.usedFind) this.func(`tb$${N}$find`, kl.map(l => l.mt), ['r'], ks => {
+    if (T.usedFind) for (const u of T.usedFindU ? ['', '$u'] : ['']) this.func(`tb$${N}$find${u}`, kl.map(l => l.mt), ['r'], ks => {
+      this.trail = !!u;
       if (T.guess) { // whole numbers often go up by one from row to row. Then the row is known, and one look shows whether it is the right one
         const wide = kl[0].mt === 'i64', key = this.keyCols(T)[0], i = this.tmp(B('sub', kl[0].mt, ks[0], T.guess)); // it may wrap around: the look comes after it
-        this.iff(cmp('ge', i, wide ? J(0) : I(0)), () => this.iff(cmp('lt', i, wide ? this.ext(T.n) : T.n), () => { const r = this.tmp(U(wide ? 'i2r' : 'w2r', 'r', i)); this.iff(cmp('eq', CO(key, r), ks[0]), () => this.ret([r])); }));
+        this.iff(cmp('ge', i, wide ? J(0) : I(0)), () => this.iff(cmp('lt', i, wide ? this.ext(T.n) : T.n), () => { const r = this.tmp(U(wide ? 'i2r' : 'w2r', 'r', i)); this.iff(here(r, cmp('eq', CO(key, r), ks[0])), () => this.ret([r])); }));
       }
-      this.iff(this.not(T.hc), () => this.ret([NIL])); const h = this.hash(T, ks); this.probe(T, h, q => this.iff(this.keyEq(T, q, ks), () => this.ret([q])), () => this.ret([NIL])); });
+      this.iff(this.not(T.hc), () => this.ret([NIL])); const h = this.hash(T, ks); this.probe(T, h, q => this.iff(here(q, this.keyEq(T, q, ks)), () => this.ret([q])), () => this.ret([NIL])); });
   }
   // the functions that keep back-links up to date, each with a version for use inside `attempt`
   linkFn(f, kind, body) { const u = this.trail; return this.later(`tb$${this.tmap.get(f.owner).name}$${f.name}$${kind}${u ? '$u' : ''}`, ['r', 'r'], [], ps => { this.trail = u; body(ps, (c, i, e) => { this.touch(c, i); this.cst(c, i, e); }); }); }
@@ -1201,7 +1254,8 @@ export class Lower {
     });
   }
   marked(T, f) { // goes through the rows of T that are marked, in order. At least one is
-    const nd = this.tmp(T.nd), h = this.tmp(this.call('rt_holes', 'p', [{ k: 'cptr', t: 'p', c: T.dead }, T.n, nd])); this.forN(nd, k => f(this.tmp({ k: 'ld', t: 'r', w: 'r', p: { k: 'ea', t: 'p', p: h, i: k, st: 4 }, off: 0 })), 'i32'); this.callv('rt_free', [h, B('mul', 'i64', this.ext(nd), J(4))]);
+    const old = this.ck.hides && T.hid, nd = this.tmp(old ? B('add', 'i32', T.nd, T.hid) : T.nd), all = f; if (old) f = r => this.iff(cmp('eq', this.tmp(CO(T.dead, r)), I(1)), () => all(r)); // hidden rows are found too
+    const h = this.tmp(this.call('rt_holes', 'p', [{ k: 'cptr', t: 'p', c: T.dead }, T.n, nd])); this.forN(nd, k => f(this.tmp({ k: 'ld', t: 'r', w: 'r', p: { k: 'ea', t: 'p', p: h, i: k, st: 4 }, off: 0 })), 'i32'); this.callv('rt_free', [h, B('mul', 'i64', this.ext(nd), J(4))]);
   }
   genDoomed(el) {
     this.func('relva_doomed', [], ['p'], () => {
@@ -1272,6 +1326,39 @@ export class Lower {
         this.iff(ds.map(x => cmp('ne', x.nd, I(0))).reduce((x, y) => B('or', 'i32', x, y)), () => { if (kept.has(T)) this.iff(this.not(kept.get(T)), anew); else anew(); if (T.guess && T.usedFind) this.callv(`tb$${T.name}$guess`, [T.n]); });
       }
       for (const T of M) this.iff(T.nd, () => { this.callv('rt_free', [T.ho, B('mul', 'i64', this.ext(T.nd), J(4))]); this.callv('rt_free', [T.rm, B('mul', 'i64', this.ext(B('add', 'i32', T.n, T.nd)), J(4))]); this.gset(T.rm, NULL); this.gset(T.nd, I(0)); });
+      this.gset(dead, I(0));
+    });
+  }
+  // A `commit` in a trial. For the program everything is as after a real one: the rows are gone, and so is every link to them. But no row moves. The rows that go are only hidden,
+  // with all that is in them, and each change is written down. So it can run while others hold rows, or go through them, and `reject` takes it back like any other change
+  genHide() {
+    const M = this.tables.filter(t => t.mortal && t.used), all = this.tables.filter(t => t.used), dead = G('i32', 'relva_dead');
+    this.func('relva_hide', [], [], () => {
+      this.trail = true; this.iff(this.not(dead), () => this.ret()); const gone = (T, r) => this.tmp(CO(T.dead, r));
+      if (this.cascading().length) { this.cascades.add(true); this.tmp(this.call('relva_cascade$u', 'i32', [])); }
+      this.traceStep?.('Marked');
+      const was = new Map(M.map(T => [T, this.tmp(T.nd)])), any = Ts => Ts.map(T => was.get(T)).reduce((a, b) => this.tmp(B('or', 'i32', a, b)));
+      // the marked rows of each table are looked up once. Rows that were hidden before are found too
+      const found = new Map(M.map(T => { const h = this.loc('p'), n = this.tmp(B('add', 'i32', T.nd, T.hid)); this.set(h, NULL); this.iff(was.get(T), () => this.set(h, this.call('rt_holes', 'p', [{ k: 'cptr', t: 'p', c: T.dead }, T.n, n]))); return [T, { h, n }]; }));
+      const marked = (T, f) => { const { h, n } = found.get(T); this.forN(n, k => { const r = this.tmp({ k: 'ld', t: 'r', w: 'r', p: { k: 'ea', t: 'p', p: h, i: k, st: 4 }, off: 0 }); this.iff(cmp('eq', gone(T, r), I(1)), () => f(r)); }, 'i32'); };
+      // links from rows that stay. Those to rows that were hidden before are gone already, so any mark that a link leads to is a new one. First the links whose rows a `back` list knows
+      const loose = listed => { for (const R of all) for (const f of R.d.fields) if (!f.back && this.ck.loosens(f.t, this.mortal) && listed === !!f.chain) {
+        const to = [...this.ty.rowsIn(f.t)].map(d => this.tmap.get(d)).filter(T => T.mortal && T.used), cs = R.f.get(f), stays = (r, f) => R.mortal ? this.iff(this.not(gone(R, r)), f) : f(); if (!to.length) continue;
+        this.iff(any(to), () => {
+          if (f.t.k === 'opt' && f.t.of.k === 'link') {
+            const T = to[0], c = cs[0], empty = r => stays(r, () => { this.touch(c, r); this.cst(c, r, NIL); }), look = () => this.forN(this.tmp(R.n), r => { const x = this.tmp(CO(c, r)); this.iff(cmp('ne', x, NIL), () => this.iff(gone(T, x), () => empty(r))); });
+            if (!f.chain) return look(); const { list, pool } = T.f.get(f.chain); this.iff(this.tidy ? cmp('lt', T.nd, B('shr', 'i32', T.n, I(3))) : T.nd, () => marked(T, t => this.eachIn(pool, this.tmp(CO(list, t)), empty)), look);
+          } else this.forN(this.tmp(R.n), r => stays(r, () => { const bad = this.loses(f.t, cs.map(c => this.tmp(CO(c, r)))); if (bad) this.iff(bad, () => {
+            for (const c of cs) this.touch(c, r); const ls = cs.map(c => { const l = this.loc(c.mt); this.set(l, CO(c, r)); return l; }); this.sifting = true; this.repair(f.t, ls); this.sifting = false; cs.forEach((c, i) => this.cst(c, r, ls[i]));
+          }); }));
+        });
+      } };
+      loose(true);
+      // rows that go leave the `back` lists of those that stay, and keep their own links: nobody reads them, and `reject` needs them
+      for (const R of M) { const fs = R.d.fields.filter(f => f.chain); if (fs.length) this.iff(R.nd, () => marked(R, r => { for (const f of fs) { const T = this.tmap.get(f.chain.owner), t = this.tmp(CO(R.f.get(f)[0], r)), cut = () => this.callv(this.cutFn(f), [r, t]); this.iff(cmp('ne', t, NIL), () => T.mortal ? this.iff(this.not(gone(T, t)), cut) : cut()); } })); }
+      for (const T of M) this.iff(T.nd, () => { marked(T, r => { this.touch(T.dead, r); this.cst(T.dead, r, I(2)); }); this.gset(T.hid, B('add', 'i32', T.hid, T.nd)); this.gset(T.nd, I(0)); });
+      loose(false); // these look through whole columns. By now the rows are hidden, and that is what `repair` asks about
+      for (const T of M) this.iff(was.get(T), () => { const { h, n } = found.get(T); this.callv('rt_free', [h, B('mul', 'i64', this.ext(n), J(4))]); });
       this.gset(dead, I(0));
     });
   }

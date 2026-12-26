@@ -75,6 +75,24 @@ print(a.n)`).steps;
 assert.deepEqual(nested.filter(s => ['Keep', 'Restore'].includes(s.kind)).map(s =>
   [s.kind, s.depth, s.state[0][0].cells[0]]), [['Keep', 2, '3'], ['Restore', 2, '3'], ['Restore', 1, '1']]);
 
+// a `commit` in a trial: the rows are gone, whoever stays keeps the number it had, and `reject` brings everybody back
+const sold = run(`
+table House { name: text, leases: back Lease.of }
+table Lease { of: House, rent: int }
+table Note { on: Lease? }
+fn sell(h: House) { delete h; commit }
+let elm = new House("elm"); let oak = new House("oak")
+let l = new Lease(elm, 20); new Lease(oak, 5); new Note(l)
+print(attempt { sell(elm); new Lease(oak!, 7); reject sum(l.rent for l in Lease) })
+sell(elm)
+print(sum(l.rent for l in Lease))`).steps;
+const gone = sold.filter(s => s.kind === 'Commit'), asked = sold.find(s => s.kind === 'Attempt'), back = sold.find(s => s.kind === 'Restore');
+assert.deepEqual(gone.map(s => [s.depth, s.state.map(t => t.map(r => r.id))]), [[1, [[2], [2], [1]]], [0, [[2], [2], [1]]]]);
+assert.deepEqual(gone[0].state, gone[1].state);
+assert.equal(gone[0].state[0][0].cells[1], '[Lease #2]'); assert.equal(gone[0].state[2][0].cells[0], 'none');
+assert.deepEqual(back.state, asked.state); assert.equal(back.answer, '12');
+assert.deepEqual(sold.find(s => s.kind === 'Reject').state[1].map(r => r.id), [2, 3]);
+
 const answers = run(`
 struct Cell { flag: bool, n: int }
 table Data { label: text, cells: [Cell] }

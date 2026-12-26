@@ -31,7 +31,7 @@ export function traceRecorder({ sites, types, tables }) {
   const lent = []; // the cells of fields that a running function has as `mut`, as they were before the call
   const starts = []; // `next` as it was when each open attempt began
   let probes = 0, budget = 100000, chars = 2000000, commitLine = 0, previous = JSON.stringify(tables.map(() => []));
-  const boundary = new Set(['Attempt', 'Keep', 'Reject', 'Restore', 'Commit', 'Cascade']);
+  const boundary = new Set(['Attempt', 'Keep', 'Reject', 'Restore', 'Commit', 'Hide', 'Cascade']);
 
   function capture(id, globals, memory, parts) {
     if (result.limit) return;
@@ -130,7 +130,7 @@ export function traceRecorder({ sites, types, tables }) {
       return list;
     });
     const before = dead.map((flags, t) => new Set(ids[t].filter((_, i) => flags[i])));
-    dead = tables.map((t, k) => ids[k].map((_, i) => !!(t.dead && cell(t.dead, i))));
+    dead = tables.map((t, k) => ids[k].map((_, i) => t.dead ? cell(t.dead, i) : 0)); // 1: marked. 2: gone after a `commit` in a trial. Such a row keeps its place, because `reject` brings it back
 
     if (site.kind === 'Lend') {
       lent.push(new Map(site.fields.map(([t, f]) => {
@@ -145,7 +145,8 @@ export function traceRecorder({ sites, types, tables }) {
       const rows = [];
       if ((budget -= 1 + counts[t] * (1 + table.fields.length)) < 0) return limit();
       for (const [i, id] of ids[t].entries()) {
-        const row = { id, pending: dead[t][i], cells: table.fields.map(f => field(f, i, id)) };
+        if (dead[t][i] === 2) continue;
+        const row = { id, pending: !!dead[t][i], cells: table.fields.map(f => field(f, i, id)) };
         if (row.pending && !before[t].has(id)) {
           let cause;
           if (site.kind === 'Cascade' || site.kind === 'Marked') for (const f of table.fields) {
@@ -165,6 +166,7 @@ export function traceRecorder({ sites, types, tables }) {
     previous = key;
     if (site.kind === 'Attempt') { stack.push(steps.length); starts.push([...next]); }
     const step = { kind: site.kind, line: site.line, state, answer, depth: stack.length, attempt: stack.at(-1) };
+    if (site.kind === 'Hide') step.kind = 'Commit';
     if (site.kind === 'Marked') { step.kind = 'Cascade'; step.line = commitLine; }
     if (site.kind === 'Keep') step.line = steps[step.attempt].line;
     if (site.kind === 'Restore') {

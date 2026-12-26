@@ -59,6 +59,22 @@ pub fn paint(c: Color) -> Color = if c == Color.Red { Color.Green } else { Color
 pub fn names(xs: [text], more: text?) -> [text] = xs + [more ?? "nobody"]
 pub fn friend(p: Player, q: Player?) { p.best = q }
 `;
+await test('a commit that is only tried', { game: `pub table Team { name: text, players: back Player.team }
+pub table Player { name: text, team: Team, best: Player? }
+pub fn team(name: text) -> Team = new Team(name)
+pub fn join(name: text, team: Team) -> Player = new Player(name, team, first(Player))
+pub fn close(t: Team) { delete t; commit }
+pub fn left() -> int = len(Team) * 100 + len(Player) * 10 + count(p for p in Player where p.best != none)
+pub fn left_if_closed(t: Team) -> int = attempt { close(t); reject left() }
+pub fn stays(t: Team) -> [Player] = attempt { close(t); reject [p for p in Player] }` }, `int main(void) {
+  game_world_options o = { line, oops, 0, 0 }; game_begin(&o); game_Team *red = game_team(game_w, "red"), *blue = game_team(game_w, "blue"); game_Player *ada = game_join(game_w, "Ada", red), *bob = game_join(game_w, "Bob", blue), *cy = game_join(game_w, "Cy", red);
+  for (int i = 0; i < 3; i++) { game_Player_list l = game_stays(game_w, red), m = game_stays(game_w, blue); printf("%d %d %d %d%d%d %d%d%d%d%d %s\\n", (int)game_left(game_w), (int)game_left_if_closed(game_w, red), (int)game_left_if_closed(game_w, blue), (int)l.count, l.items[0] == bob, m.items[1] == cy,
+    game_Team_gone(red), game_Team_gone(blue), game_Player_gone(ada), game_Player_gone(bob), game_Player_gone(cy), game_Player_name(ada)); }
+  game_close(game_w, red); printf("%d %d%d%d%d%d %s %d %d\\n", (int)game_left(game_w), game_Team_gone(red), game_Team_gone(blue), game_Player_gone(ada), game_Player_gone(bob), game_Player_gone(cy), game_Player_name(bob), game_Player_best(bob) == NULL, errors); game_world_end(game_w); return 0; }`,
+`232 110 121 111 00000 Ada
+232 110 121 111 00000 Ada
+232 110 121 111 00000 Ada
+110 10101 Bob 1 0`);
 await test('values, rows and what is gone', { game: GAME }, `int main(void) {
   game_world_options o = { line, oops, 0, 0 }; printf("%d ", game_world_running(game_w)); printf("%d\\n", game_begin(&o)); printf("%d\\n", game_world_running(game_w));
   game_Player *ada = game_arrive(game_w, "Ada", 200, 300), *bob = game_arrive(game_w, "Bob", 1.5, 2); printf("%s %g %g\\n", game_Player_name(ada), game_Player_x(ada), game_Player_y(ada));

@@ -79,7 +79,7 @@ A lease needs its property, so it goes too. A receipt may exist without a lease,
 
 After a `commit`, or a call that may commit, a link in a variable counts as possibly empty. `if let`, `??`, `?.` and `!` all deal with that.
 
-`commit` is refused where a row number could be in use: inside a loop over a table, inside `attempt` and `par`, and in the middle of an expression.
+`commit` is refused where a row number could be in use: inside a loop over a table, inside `par`, and in the middle of an expression. Inside an `attempt` it works if the block always ends in `reject`. Then it is [only tried](#a-commit-that-is-only-tried).
 
 ## All or nothing
 
@@ -210,8 +210,46 @@ The preview can't disagree with the deletion, because both use the same code. A 
 * **For more than numbers, ask the rows.** `doomed(o)` is true for a marked one, as in `worth`.
 * **`cascade()` is more than a question.** It says how many rows it marked. Outside an `attempt` those marks stay, and the rows go at the next `commit`, even if you change their links after it. Without it, only the `commit` decides who goes along.
 * **It empties no links.** Ada's review stays, without a name. But until the `commit`, `review.by` still shows her, and `doomed(review.by)` is true.
-* **Marked rows still show everywhere until the `commit`:** in loops, sums and lists made from a table, in `len(T)`, `first(T)` and `T[key]`, and behind every link, in lists, `back` lists and enums too. So a question about what would be left has to leave them out itself: `sum(o.total for o in Order where not doomed(o))`. Nothing tells you if you forget one.
-* **It can run where a `commit` can't:** inside `attempt`, inside a loop over a table, and in the middle of an expression. In a `par for` it has to be inside an `attempt`.
+* **Marked rows still show everywhere until the `commit`:** in loops, sums and lists made from a table, in `len(T)`, `first(T)` and `T[key]`, and behind every link, in lists, `back` lists and enums too. So a question about what would be left has to leave them out itself: `sum(o.total for o in Order where not doomed(o))`. Nothing tells you if you forget one. Or [try the `commit` too](#a-commit-that-is-only-tried): then they are gone.
+* **It can run where a `commit` can't:** inside every `attempt`, inside a loop over a table, and in the middle of an expression. In a `par for` it has to be inside an `attempt`.
+
+### A commit that is only tried
+
+`cascade()` says what would go. To see what the world would look like without it, try the `commit` as well. So a question can call the same function that does it for real:
+
+```rust relva
+table Property { address: text, price: int }
+table Lease { of: Property, rent: int }
+
+fn income() -> int = sum(l.rent for l in Lease)
+fn sell(p: Property) { delete p; commit }
+pure fn income_if_sold(p: Property) -> int = attempt { sell(p); reject income() }
+
+let elm = new Property("12 Elm St", 300)
+new Lease(elm, 20)
+let oak = new Property("1 Oak Ave", 200)
+new Lease(oak, 5)
+
+for p in Property { print("without {p.address}: {income_if_sold(p)}") }
+print(income(), len(Property))
+
+sell(elm)
+print(income(), len(Property))
+```
+
+```text prints
+without 12 Elm St: 5
+without 1 Oak Ave: 20
+25 2
+5 1
+```
+
+* **What you try is what you get.** After the `commit`, everything in the block is as after a real one: the rows are gone, links to them are empty, and their keys are free again. `reject` brings all of it back.
+* **The block has to end in `reject`, on every way through it.** An `attempt` that may succeed can't commit yet. Ask first, and then do it: `if attempt { delete x; commit; reject good() } { delete x; commit }`.
+* **It may run in a loop over a table**, as above, because no row moves. Loops inside the block follow the usual rule.
+* **A variable may be empty afterwards**, as after every `commit`: `delete a; commit; reject a?.n ?? 0`. After the block, `a` is what it was.
+* **A `par for` can't do it yet.** There, use `cascade()`, and leave out what is `doomed(...)`.
+* **Only one thing looks different.** A row that you print itself shows its number, such as `Lease#10`. A real `commit` closes the gaps, so there it can be `Lease#9`.
 
 ## The language
 
@@ -224,7 +262,7 @@ The preview can't disagree with the deletion, because both use the same code. A 
 | `table T { a: int, b: U? }` | rows; `new T(1)` adds one |
 | `id: int key` | fast lookup: `T[5]` gives a `T?`. A key never changes, so a link in it can only be a `U?` if no row of `U` is ever deleted for good |
 | `kids: back Person.parent` | every row that links here, always up to date |
-| `delete x`, `commit`, `clear T`, `doomed(x)` | mark a row, remove all marked rows, mark a whole table, ask whether a row is marked |
+| `delete x`, `commit`, `clear T`, `doomed(x)` | mark a row, remove all marked rows, mark a whole table, ask whether a row is marked. In an `attempt` that always ends in `reject`, a `commit` is only tried |
 | `cascade()`, `doomed()` | mark every row that the next `commit` would take along; list how many rows of each table are marked, and how many links to them would be emptied |
 | `if let`, `let ... else`, `while let`, `??`, `?.`, `!` | dealing with what may be missing |
 | `for x in T where ... order by ... desc` | loops over tables, lists, ranges and back links. `where let y = x.next` takes only those that have one, and names it |
@@ -543,6 +581,7 @@ Not caught: rows you no longer need but never delete. They stay, as in a databas
 
 * **A `commit` looks at every link that could point at a deleted row**, in every table that can hold one. Deleting one row costs almost as much as deleting many, so delete many and commit once, such as once per frame, per request or per batch.
 * **`cascade()` costs what it finds, if there are `back` lists to follow.** That is so when each link that takes a row along, such as `team: Team` in `Job`, has one, such as `jobs: back Job.team`. Without them it looks at every row that could go along, so asking it once for each row of a large table takes long. The same goes for `doomed()` and the links that would be emptied.
+* **A `commit` that is only tried** closes no gaps, so it costs less than a real one. It looks for links to the rows that go. If each link to them has a `back` list, those with a `?` as well, it finds them there: with a million rows about 0.12 ms, natively. Without the lists it goes through whole columns, about 3 ms. Links in lists, structs and enums can't have a `back` list, so a table that holds such links is always gone through.
 * **Rows that go along are found in a few passes over the tables.** When that isn't enough, as with a long chain of rows that need each other, the program lists once who needs whom and follows the list. So the time depends on the number of rows, and hardly on how deep a chain is or in which order it is stored.
 * **An `attempt` costs what it changes.** Just before the first change to a cell, the program saves the 64 bytes around it, and `reject` puts them back. A list that changes is saved whole, except a list in a variable that the block only adds to. A loop that changes a whole table saves the whole column.
 * **Tables stay dense and in order.** Closing the gaps moves the rows after the first deleted one.
@@ -587,6 +626,7 @@ What you get for it: links half the size of a pointer, no counting or checking w
 | `tests/moved.mjs` | random low-level code, before and after the step that moves busy loops into functions of their own |
 | `tests/parallel.mjs` | random parallel loops, on 1 to 4 threads and row by row, natively and as WebAssembly, and under a detector for data races |
 | `tests/along.mjs` | random questions about what a deletion would take along, asked by every row of a `par for`, compared with a separate model, and under detectors |
+| `tests/trials.mjs` | what you try is what you get: random changes with a `commit` in an `attempt` and then for real, and nothing is left behind after `reject` |
 | `tests/fuzz.mjs` | random programs, compared with a separate model of the rules |
 
 The random programs of the last one come in four kinds, made in `tests/random`: tables with links, nested `attempt` blocks, values that are read and changed in the same statement, and loops over list positions, many of which have to stop at a bad index. Each one runs twice, the second time on a version of the runtime that overwrites freed memory and never uses it again. Every fiftieth of each kind also runs under the memory detectors.

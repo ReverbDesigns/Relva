@@ -22,6 +22,8 @@ jobs:
           node-version: 22
       - name: Test programs, four ways each
         run: node tests/run.mjs
+      - name: What you try is what you get, 40 random programs with a `commit` in an `attempt`
+        run: node tests/trials.mjs $((GITHUB_RUN_NUMBER * 1000)) 40 40
   linux-calls:
     runs-on: ubuntu-latest
     steps:
@@ -100,6 +102,8 @@ jobs:
         run: node tests/cost.mjs
       - name: 600 random parallel loops, on 1 to 4 threads
         run: node tests/parallel.mjs $((GITHUB_RUN_NUMBER * 1000)) 600
+      - name: What you try is what you get, 40 random programs with a `commit` in an `attempt`
+        run: node tests/trials.mjs $((GITHUB_RUN_NUMBER * 1000)) 40 40
   windows-random:
     runs-on: windows-latest
     steps:

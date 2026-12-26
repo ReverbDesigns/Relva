@@ -1,0 +1,208 @@
+=== the trial calls the function that does it for real
+table Property { address: text, price: int }
+table Lease { of: Property, rent: int }
+fn income() -> int = sum(l.rent for l in Lease)
+fn sell(p: Property) { delete p; commit }
+pure fn income_if_sold(p: Property) -> int = attempt { sell(p); reject income() }
+let elm = new Property("12 Elm", 300); new Lease(elm, 20)
+let oak = new Property("1 Oak", 200); new Lease(oak, 5)
+print(income_if_sold(elm), income(), [income_if_sold(p) for p in Property], elm.address)
+sell(elm)
+print(income(), len(Property), if let p = elm { p.address } else { "gone" })
+//> 5 25 [5, 20] 12 Elm
+//> 5 1 gone
+=== every way to look at a row that is hidden
+table Team { name: text key, people: back Person.team }
+table Person { name: text key, team: Team?, friends: [Person], w: float = 0.5, badges: back Badge.of }
+table Badge { of: Person, note: text }
+enum Seat { Taken(by: Person), Free }
+struct Pair { a: Person, n: int }
+table Chair { n: int, seat: Seat?, pair: Pair?, all: [Pair], best: [Seat] = [] }
+fn look() -> [text] = [
+  "{[p.name for p in Person]} {[b.note for b in Badge]}", "{len(Person)} {first(Person)?.name} {count(p for p in Person where p.w > 0.1)} {sum(p.w for p in Person)}",
+  "{[p.team?.name for p in Person]}", "{[[f.name for f in p.friends] for p in Person]}", "{[[p.name for p in t.people] for t in Team]} {[len(t.people) for t in Team]}",
+  "{Person["Ann"]?.name} {Person["Bob"]?.name}", "{[if let s = c.seat { "taken" } else { "none" } for c in Chair]} {[c.pair?.n for c in Chair]} {[len(c.all) for c in Chair]} {[len(c.best) for c in Chair]}",
+  "{any(p.name == "Ann" for p in Person)} {all(p.name != "Ann" for p in Person)} {argmin(len(p.name) for p in Person)?.name} {[p.name for p in Person order by p.name desc]}"]
+fn change(who: text, team: text) { delete Person[who]!; delete Team[team]!; commit }
+let red = new Team("red"); let blue = new Team("blue")
+let ann = new Person("Ann", blue, []); let bob = new Person("Bob", red, [ann, ann]); let cat = new Person("Cat", blue, [bob, ann]); new Badge(ann, "gold"); new Badge(bob, "iron"); new Badge(ann, "tin")
+new Chair(1, Taken(ann), Pair(ann, 3), [Pair(ann, 1), Pair(cat, 2)], [Free, Taken(ann), Taken(bob)]); new Chair(2, Taken(bob), Pair(bob, 4), [])
+let before = look()
+let tried = attempt { change("Ann", "red"); reject look() }
+print(look() == before)
+change("Ann", "red")
+print(look() == tried)
+for l in tried { print(l) }
+//> true
+//> true
+//> ["Bob", "Cat"] ["iron"]
+//> 2 Bob 2 1.0
+//> [none, "blue"]
+//> [[], ["Bob"]]
+//> [["Cat"]] [1]
+//> none Bob
+//> ["none", "taken"] [none, 4] [1, 0] [2, 0]
+//> false true Bob ["Cat", "Bob"]
+=== variables in a trial: rows, lists, structs and enums, and all of them are back afterwards
+table N { v: int }
+struct Two { a: N, b: N?, t: text }
+enum Way { To(n: N, s: text), Nowhere }
+let a = new N(1); let b = new N(2); let c = new N(3)
+var o: N? = a
+var xs = [a, b, c, a]
+var deep: [[N]] = [[a], [b, a]]
+var two = Two(a, b, "two")
+var half = Two(b, a, "half")
+var way = To(a, "way")
+var other = To(c, "other")
+fn drop_it(n: N, mut ys: [N], mut z: N?) -> int { delete n; commit; ys.push(first(N)!); return if let q = z { q.v } else { 0 } }
+fn all_of(xs: [N], deep: [[N]], o: N?) -> text = "{[x.v for x in xs]} {[[x.v for x in d] for d in deep]} {o?.v}"
+print(attempt { delete a; commit
+  let s = if let t = two { t.t } else { "lost" }; let h = if let t = half { "{t.t} {t.b?.v}" } else { "lost" }
+  let w = if let x = way { "there" } else { "lost" }; let u = if let x = other { match x { To(n, s) => "{s} {n.v}", Nowhere => "nowhere" } } else { "lost" }
+  reject "{all_of(xs, deep, o)} {s} {h} {w} {u} {if let q = a { q.v } else { -1 }} {b!.v}" })
+print(all_of(xs, deep, o), two.t, half.b?.v, match way { To(n, s) => "{s} {n.v}", Nowhere => "nowhere" })
+print(attempt { let r = drop_it(a, mut xs, mut o); xs.push(b!); o = c!; delete c!; commit; reject "{r} {all_of(xs, deep, o)}" })
+print(all_of(xs, deep, o))
+//> [2, 3] [[], [2]] none lost half none lost other 3 -1 2
+//> [1, 2, 3, 1] [[1], [2, 1]] 1 two 1 way 1
+//> 0 [2, 2, 2] [[], [2]] none
+//> [1, 2, 3, 1] [[1], [2, 1]] 1
+=== a new row may take the key of a hidden one, and then goes again
+table A { id: int key, n: int }
+table W { word: text key, n: int }
+for i in 0..70 { new A(i, i); new W("w{i}", i) }
+print(attempt { delete A[3]!; delete W["w3"]!; commit; let x = A[3]; let y = W["w3"]
+  for i in 0..200 { new A(100 + i, 0); new W("n{i}", 0) }
+  new A(3, 33); new W("w3", 34); delete A[4]!; commit; delete A[3]!; commit; new A(3, 35); new A(4, 36)
+  reject [x?.n ?? -1, y?.n ?? -1, A[3]!.n, W["w3"]!.n, A[4]!.n, len(A), len(W), last([a.n for a in A])!] })
+print(A[3]!.n, W["w3"]!.n, A[4]!.n, len(A), len(W), A[100]?.n, W["n5"]?.n)
+new A(100, 1); new W("n5", 2); delete A[3]!; commit; new A(3, 77)
+print(A[3]!.n, A[4]!.n, A[100]!.n, W["n5"]!.n)
+//> [-1, -1, 35, 34, 36, 270, 270, 36]
+//> 3 3 4 70 70 none none
+//> 77 4 1 2
+=== marks from before the trial, several commits, and clear
+table T { n: int, up: T?, kids: back T.up }
+let a = new T(1, none); let b = new T(2, a); let c = new T(3, b); let d = new T(4, a)
+delete b
+print(attempt { commit; let x = [len(T), len(a!.kids)]; delete d!; let m = doomed(d!); commit; let y = [len(T), len(a!.kids)]; clear T; let z = len(T); let k = cascade(); commit; new T(9, none); reject [x[0], x[1], y[0], y[1], z, k, len(T), first(T)!.n, if m { 1 } else { 0 }] })
+print(len(T), doomed(b), doomed(d), c.up?.n, [t.n for t in a.kids], [w.rows for w in doomed()])
+commit
+print(len(T), c!.up == none, [t.n for t in a!.kids])
+//> [3, 1, 2, 0, 2, 0, 1, 9, 1]
+//> 4 true false 2 [2, 4] [1, 0]
+//> 3 true [4]
+=== trials in trials, and an attempt that succeeds inside one
+table T { n: int key, to: T?, from: back T.to }
+for i in 0..6 { new T(i) }
+for t in T where t.n > 0 { t.to = T[t.n / 2] }
+fn see() -> [int] = [t.n * 10 + len(t.from) for t in T]
+fn without(n: int) -> [int] = attempt { if let t = T[n] { delete t }; commit; reject see() }
+let out = attempt {
+  let one = without(1); delete T[2]!; commit; let two = without(1); let same = see()
+  attempt { T[5]!.to = T[0]; new T(8, T[1]); if see() == two { reject } }
+  let three = without(0)
+  attempt { T[5]!.to = none; reject }
+  reject [one, two, same, three, see()] }
+for o in out { print(o) }
+print(see())
+//> [0, 22, 30, 40, 50]
+//> [0, 30, 40, 50]
+//> [1, 11, 30, 40, 50]
+//> [12, 30, 40, 50, 80]
+//> [2, 12, 30, 40, 50, 80]
+//> [1, 12, 22, 30, 40, 50]
+=== the loops around a trial go on where they were
+table Box { n: int, things: back Thing.in_box }
+table Thing { n: int, in_box: Box? }
+let box = new Box(0); let list = [new Thing(i, box) for i in 0..100]
+fn left() -> int = len(Thing) * 1000 + len(first(Box)!.things)
+var seen: [int] = []
+for t in box.things { if t.n % 10 == 3 { seen.push(attempt { delete t; for x in Thing where x.n % 7 == 1 { delete x }; commit; for i in 0..50 { new Thing(200 + i, first(Box)) }; reject left() }) }; seen.push(t.n) }
+print(len(seen), seen[3..6], sum(seen), left())
+seen = []
+for t in Thing { seen.push(attempt { delete t; commit; reject t?.n ?? -1 }); seen.push(t.n) }
+for t in list { seen.push(attempt { delete t; commit; reject len(list) }); seen.push(t.n) }
+for i, t in list { attempt { delete t; commit; assert(len(list) == 99); reject }; assert(list[i] == t) }
+print(len(seen), seen[..4], seen[200..204], sum(seen), len(list), left())
+//> 110 [134134, 3, 4] 1347291 100100
+//> 400 [-1, 0, -1, 1] [99, 0, 99, 1] 19700 100 100100
+=== sums of floats add up as after a real commit
+table F { w: float }
+for i in 0..20_011 { new F(float(i * 37 % 1009) * 0.1) }
+fn totals() -> [float] { var s = 0.0; var t = 0.0; par for f in F { s += f.w }; par for f in F { let l = "{f.w}"; t += f.w * float(len(l)) }; return [s, t, sum(f.w for f in F), sum(f.w * 0.3 for f in F where f.w > 3.0)] }
+fn go() { for f in F where f.w < 9.0 or f.w > 77.7 { delete f }; commit }
+let was = totals(); let tried = attempt { go(); reject totals() }
+print(totals() == was)
+go()
+print(totals() == tried, tried != was)
+//> true
+//> true true
+=== a long back list with holes, and what the trial moved
+table Hub { n: int, spokes: back Spoke.hub }
+table Spoke { n: int, hub: Hub }
+let h = new Hub(1); let g = new Hub(2)
+for i in 0..300 { new Spoke(i, if i % 3 == 0 { g } else { h }) }
+fn sums() -> [int] = [sum(s.n * (k % 7) for s in x.spokes) + len(x.spokes) for x in Hub for k in 1..4]
+let was = sums()
+let tried = attempt { for s in Spoke where s.n % 5 != 2 { delete s }; commit; for i in 0..80 { new Spoke(i, first(Hub)!) }; delete last([x for x in Hub])!; commit; reject sums() }
+print(sums() == was, len(tried))
+for s in Spoke where s.n % 5 != 2 { delete s }
+commit
+for i in 0..80 { new Spoke(i, first(Hub)!) }
+delete last([x for x in Hub])!
+commit
+print(sums() == tried)
+//> true 3
+//> true
+=== a trial that commits in an attempt that may succeed
+table T { n: int }
+attempt { delete new T(1); commit }
+//! `commit` can't run in an `attempt` that may succeed
+=== a function that commits in an attempt that may succeed
+table T { n: int }
+fn wipe() { clear T; commit }
+new T(1)
+attempt { wipe(); if len(T) == 0 { reject } } else { print("no") }
+//! `wipe` commits, so it can't run in an `attempt` that may succeed
+=== no trial with a commit in a par for
+table T { n: int, m: int = 0 }
+new T(1)
+par for t in T { t.m = attempt { delete t; commit; reject len(T) } }
+//! this loop can't run in parallel: it tries a `commit`
+=== nor in a function that it calls
+table T { n: int, m: int = 0 }
+fn go(t: T) { delete t; commit }
+fn ask(t: T) -> int = attempt { go(t); reject len(T) }
+new T(1)
+par for t in T { t.m = ask(t) }
+//! this loop can't run in parallel: it tries a `commit`
+=== loops inside the trial still can't have the rows go away under them
+table T { n: int }
+let x = attempt { for t in T { delete t; commit }; reject 1 }
+//! `commit` can't run while looping over `T`
+=== nor can the middle of an expression
+table T { n: int }
+fn go() -> int { clear T; commit; return 1 }
+let x = attempt { let y = 1 + go(); reject y }
+//! `go` commits, so it needs a line of its own
+=== a row may be gone after a tried commit too
+table T { n: int }
+let a = new T(1)
+let x = attempt { delete a; commit; reject a.n }
+//! `a` may have been deleted by a `commit`
+=== a key that would lose its link
+table A { n: int }
+table B { a: A? key, n: int }
+let a = new A(1)
+new B(a, 1); new B(none, 2)
+print(attempt { delete a; commit; reject len(B) })
+//! `a` is a key, but it would lose its link when a row of `A` goes
+=== a list that is shorter after a tried commit, in a loop that knew its length
+table N { v: int }
+let xs = [new N(i) for i in 0..3]
+for i in 0..len(xs) { print(attempt { delete xs[0]; commit; reject xs[i].v }) }
+//> 1
+//> 2
+//x index 2 is outside a list of length 2

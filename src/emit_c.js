@@ -123,7 +123,7 @@ static inline i64 relva_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__buil
       p(`{ Split ${sp}; const With$${l.id} with = { ${l.takes.map(k => 'l' + k).join(', ') || 0} };`); more();
       p(`rt_split_begin(&${sp}, ${x(s.hi)}, ${sums.length * 8 + own.reduce((a, c) => a + SZ[c.w], 0)}, ${[...[...l.changed].map(S => `(i64)sizeof(${stT(S)}) * ${S.table.n.id}`), ...l.keys.map(T => `(i64)${T.hc.id} * 8`)].join(' + ') || 0}, ${[...l.changed].map(S => `(i64)sizeof(${stT(S)})`).join(' + ') || 0}, ${l.changed.size}, ${[...new Set([...l.changed].map(S => S.table))].map(T => `(i64)${T.cap.id}`).join(' + ') || 0}, kid$${l.id}, &with);`);
       p(`while (rt_split_next(&${sp})) {`); more(); p(`const i32 lo = ${sp}.lo, hi = ${sp}.hi; const P out = ${sp}.out;`);
-      p(`if (${sp}.got) {`); more(); if (sums.length) { p(`for (i64 ${v} = lo; ${v} < hi; ${v}++) {`); more(); sums.forEach((l, k) => p(`l${l.id} = ${sum(l, k, v)};`)); stmts(s.body.slice(-1)); less(); p('}'); } if (own.length) cells(own, sums, false); less();
+      p(`if (${sp}.got) {`); more(); if (sums.length) { p(`for (i64 ${v} = lo; ${v} < hi; ${v}++) {`); more(); sums.forEach((l, k) => p(`l${l.id} = ${sum(l, k, v)};`)); alias.set(s.id, v); stmts(s.body.slice(-1)); alias.delete(s.id); less(); p('}'); } if (own.length) cells(own, sums, false); less();
       p(`} else for (i64 ${v} = lo; ${v} < hi; ${v}++) {`); more(); alias.set(s.id, v); stmts(s.body); alias.delete(s.id); less(); p('}'); ind = i; p('} }');
     };
     const work = ({ s, takes, changed, keys }) => { // what a worker does: it copies what a trial can change, and then takes piece after piece

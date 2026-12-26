@@ -25,7 +25,7 @@ class TraceLower extends Lower {
     if (s.s === 'Commit') this.traceStep('BeforeCommit', s);
     if (s.s === 'Attempt') this.traceStep('Attempt', s);
     super.stmt(s);
-    if (s.pos !== undefined && s.s !== 'Attempt') this.traceStep(s.s, s);
+    if (s.pos !== undefined && s.s !== 'Attempt') this.traceStep(s.s === 'Commit' && this.trail ? 'Hide' : s.s, s); // in a trial, no row moves
   }
 
   eAhead(h) {

@@ -86,6 +86,19 @@ pub fn both(p: Player) -> [Team?] = [p.team, none]`); const w = await start(), r
   const again = w.join(7, 'Ada', blue); assert.equal(ada.gone, true); assert.notEqual(again, ada); assert.equal(again.name, 'Ada'); w.close(red); assert.deepEqual([red.gone, bob.gone, cy.gone, again.gone, blue.players.length], [true, true, false, false, 2]);
   says(() => { cy.name = 'x'; }, 'TypeError', "JavaScript can't change `name` of a Player"); says(() => { cy.score = 1; }, 'TypeError', 'not extensible'); assert.equal(String(cy), '[object Player]'); says(() => JSON.stringify(cy), 'TypeError', "a Player can't become JSON, because `team` leads to other rows"); const s = w.secret(); assert.equal(s.gone, false); says(() => s.code, 'TypeError', '`Secret` is private to the program'); assert.equal(w.$end(), 0);
 });
+await test('a commit that is only tried leaves the rows that JavaScript holds alone', async load => {
+  const { start } = await load(`pub table Team { name: text, players: back Player.team }
+pub table Player { id: int key, name: text, team: Team, friends: [Player], best: Player? }
+pub fn team(name: text) -> Team = new Team(name)
+pub fn join(id: int, name: text, team: Team) -> Player = new Player(id, name, team, [q for q in Player], first(Player))
+pub fn close(t: Team) { delete t; commit }
+pub fn left_if_closed(t: Team, more: [Player]) -> [text] = attempt { close(t); new Player(7, "new", first(Team)!); reject ["{len(Team)} {len(Player)} {len(more)}"] + ["{p.name} {len(p.friends)} {p.best?.name}" for p in Player] }
+pub fn stays(t: Team) -> [Player] = attempt { close(t); reject [p for p in Player] }
+pub fn left() -> [text] = ["{len(Team)} {len(Player)}"] + ["{p.name} {len(p.friends)} {p.best?.name}" for p in Player]`); const w = await start(), red = w.team('red'), blue = w.team('blue'), ada = w.join(7, 'Ada', red), bob = w.join(8, 'Bob', blue), cy = w.join(9, 'Cy', red), di = w.join(10, 'Di', blue);
+  const right = () => { assert.deepEqual([red, blue, ada, bob, cy, di].map(r => r.gone), Array(6).fill(false)); assert.deepEqual(red.players, [ada, cy]); assert.deepEqual(di.friends, [ada, bob, cy]); assert.equal(di.best, ada); assert.equal(cy.name, 'Cy'); assert.equal(w.left()[0], '2 4'); };
+  for (let i = 0; i < 40; i++) { right(); assert.deepEqual(w.left_if_closed(red, [ada, bob, cy, di]), ['1 3 2', 'Bob 0 none', 'Di 1 none', 'new 0 none']); right(); assert.deepEqual(w.stays(red), [bob, di]); assert.deepEqual(w.stays(blue), [ada, cy]); }
+  w.close(red); assert.deepEqual([red, blue, ada, bob, cy, di].map(r => r.gone), [true, false, true, false, true, false]); assert.deepEqual(di.friends, [bob]); assert.equal(di.best, null); assert.deepEqual(w.stays(blue), []); assert.deepEqual(w.left(), ['1 2', 'Bob 0 none', 'Di 1 none']); assert.equal(w.$end(), 0);
+});
 await test('printing, random numbers, files, words and input', async load => {
   const { start } = await load(`print("ready", args(), input().trim())
 pub fn say(n: int) { for i in 0..n { print("line", i) }; attempt { print("never"); reject } }

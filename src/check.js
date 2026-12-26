@@ -169,12 +169,13 @@ export class Checker {
     if (l.chain) this.err(`\`${t.name}.${l.name}\` already has a \`back\` field: \`${o.name}.${l.chain.name}\``, pos);
     f.link = l; l.chain = f; f.t = { k: 'back', key: `back ${t.name}.${l.name}`, name: `the rows of ${t.name} linked by \`${l.name}\``, f, table: t };
   }
-  // Which functions can reach a `commit`?  Decided before types are known.
+  // Which functions can reach a `commit`?  Decided before types are known. One inside an `attempt` doesn't count: it is only tried, and taken back.
   findCommits() {
     const direct = new Map(), calls = new Map();
     const scan = (x, c) => {
       if (Array.isArray(x)) return x.forEach(y => scan(y, c));
       if (!x || typeof x !== 'object') return;
+      if (x.k === 'Attempt') return scan(x.els, c);
       if (x.k === 'Commit') c.commit = true;
       if (x.k === 'Call' && !(x.f.k === 'Field' && METHODS.has(x.f.n))) c.calls.add(x.f.n);
       for (const k in x) if (k !== 'pos') scan(x[k], c);
@@ -234,10 +235,11 @@ export class Checker {
   join(a, b) { if (a.dead) return this.load(b); if (b.dead) return this.load(a); this.fx.weak = new Set([...a.weak, ...b.weak]); this.fx.dead = false; }
   liveVars() { const r = []; for (const s of this.fx.scopes) for (const v of s.values()) r.push(v); return r; }
   onCommit(pos, what) {
-    for (const l of this.fx.loops) {
+    // in a trial, nothing outside of it is touched for good. So only what goes on inside the trial counts
+    const tried = this.fx.loops.findLastIndex(l => l.attempt); if (tried >= 0) this.fx.loops[tried].commit ??= { pos, what };
+    for (const l of this.fx.loops.slice(tried + 1)) {
       if (l.walks) this.err(`${what} can't run while looping over ${l.walks}`, pos, 'commit moves rows around: `delete` inside the loop, then `commit` after it');
       if (l.expr) this.err(`${what} can't run in the middle of an expression`, pos, 'values computed earlier on this line might no longer exist: give it its own statement');
-      if (l.attempt) this.err(`${what} can't run inside \`attempt\``, pos, 'a commit is final, so it cannot be rolled back: commit after the block. In here, `cascade()` marks what would go. The marked rows still show everywhere: in loops, `len`, `first`, `T[key]`, links, lists, `back` lists and enums. Leave them out with `not doomed(...)`');
     }
     const roots = this.liveVars().filter(v => this.ty.hasLink(v.t));
     for (const v of roots) if (this.ty.fragile(v.t)) { this.fx.weak.add(v); v.everWeak = true; v.weakPos = pos; }
@@ -246,7 +248,7 @@ export class Checker {
   loop(info, asts, f, after) {
     // anything the loop might delete has to be treated as deleted from the first iteration on
     if (this.mayCommit(asts)) {
-      if (info.walks) { let p = null; const look = x => { if (p !== null || !x || typeof x !== 'object') return; if (x.k === 'Commit' || (x.k === 'Call' && this.commits.get(this.fnOf(x.f)))) { p = x; return; } for (const k in x) if (k !== 'pos') look(x[k]); }; look(asts);
+      if (info.walks) { let p = null; const look = x => { if (p !== null || !x || typeof x !== 'object') return; if (x.k === 'Attempt') return look(x.els); if (x.k === 'Commit' || (x.k === 'Call' && this.commits.get(this.fnOf(x.f)))) { p = x; return; } for (const k in x) if (k !== 'pos') look(x[k]); }; look(asts);
         this.fx.loops.push(info); this.onCommit(p.pos, p.k === 'Commit' ? '`commit`' : `\`${p.f.n}\` commits, so it`); }
       for (const v of this.liveVars()) if (this.ty.fragile(v.t)) { this.fx.weak.add(v); v.everWeak = true; v.weakPos ??= asts[0]?.pos; }
     }
@@ -438,10 +440,11 @@ export class Checker {
   sClear(s) { const t = this.types.get(s.table); if (t?.k !== 'table') this.err(`there is no table called \`${s.table}\``, s.pos); return { s: 'Clear', table: t }; }
   sCommit(s) { return { s: 'Commit', roots: this.onCommit(s.pos, '`commit`') }; }
   sAttempt(s) {
-    const st = this.save(); this.fx.loops.push({ attempt: true });
+    const st = this.save(), l = { attempt: true }; this.fx.loops.push(l);
     const a = this.block(s.body, null, false); this.fx.loops.pop();
     const after = this.save(), ends = after.dead; after.dead = false; this.load(st);
-    const b = s.els ? this.block(s.els, null, false) : null, dead = ends && this.fx.dead; this.join(after, this.save()); this.fx.dead = dead; // the program only goes on after it if one of the two blocks does
+    if (l.commit && !ends) this.err(`${l.commit.what} can't run in an \`attempt\` that may succeed`, l.commit.pos, 'let every way through the block end in `reject`, so that it only asks. Then do the real thing after it: `if attempt { delete x; commit; reject good() } { delete x; commit }`');
+    const b = s.els ? this.block(s.els, null, false) : null, dead = ends && this.fx.dead; if (!ends) this.join(after, this.save()); this.fx.dead = dead; // the program only goes on after it if one of the two blocks does
     return { s: 'Attempt', a, b };
   }
   // `attempt { ... reject value }` as a value: takes everything back, and only the answer comes out
@@ -459,7 +462,7 @@ export class Checker {
     const l = this.fx.loops.filter(l => l.attempt).pop(); if (!l) this.err('`reject` only makes sense inside an `attempt` block', s.pos);
     if (!s.e) { if (l.answers) this.err('this `reject` needs a value, because its `attempt` has to give an answer', s.pos, 'write the answer after it, as in `reject 0`'); this.fx.dead = true; return { s: 'Reject' }; }
     if (!l.answers) this.err('nobody asks this `attempt` for an answer', s.pos, 'keep it, as in `let answer = attempt { ... }`, or write `reject` without a value');
-    const val = this.ex(s.e, l.want); if (val.t === UNIT || val.t.k === 'tableref' || val.t.k === 'back') this.err('this has no value to give as an answer', s.e.pos, val.t.k === 'back' ? 'copy the rows with `[x for x in ...]`' : undefined);
+    this.fx.okCall = s.e; const val = this.ex(s.e, l.want); if (val.t === UNIT || val.t.k === 'tableref' || val.t.k === 'back') this.err('this has no value to give as an answer', s.e.pos, val.t.k === 'back' ? 'copy the rows with `[x for x in ...]`' : undefined);
     const r = { s: 'Reject', val, t: val.t }; l.answers.push(r); l.pos.push(s.e.pos); this.fx.dead = true; return r;
   }
 
@@ -959,7 +962,7 @@ export class Checker {
   // `reads`, `writes`, `news` and `dels` hold everything that happens on the way. `last` holds what is still so afterwards: what a trial changes and takes back isn't in there.
   effects() {
     const list = [...this.insts.values()].filter(i => i.body); this.deleted = this.deletions(list.map(i => i.body)); this.cascading = this.takesAlong(this.deleted).along; // what `cascade()` can mark
-    for (const i of list) { i.eff = { reads: new Set(), writes: new Map(), news: new Set(), dels: new Map(), commits: i.commits, prints: false, rand: false, heap: false, loads: false, saves: false, draws: false, asks: false, tries: false, last: nothing() }; i.own = this.collect(i.body, i); if (this.ty.hasHeap(i.ret)) i.own.heap = true; }
+    for (const i of list) { i.eff = { reads: new Set(), writes: new Map(), news: new Set(), dels: new Map(), commits: i.commits, hides: null, prints: false, rand: false, heap: false, loads: false, saves: false, draws: false, asks: false, tries: false, last: nothing() }; i.own = this.collect(i.body, i); if (this.ty.hasHeap(i.ret)) i.own.heap = true; }
     for (let ch = true; ch;) {
       ch = false;
       for (const i of list) {
@@ -968,11 +971,12 @@ export class Checker {
         if (size(e) !== before) ch = true;
       }
     }
-    function size(e) { let n = e.reads.size + e.news.size + e.prints + e.rand + e.heap + e.loads + e.saves + e.draws + e.asks + e.tries; for (const s of e.writes.values()) n += s.size + 1; for (const s of e.dels.values()) n += s.size + 1; if (e.last) { n += e.last.news.size + e.last.prints; for (const k of ['writes', 'dels']) for (const s of e.last[k].values()) n += s.size + 1; } return n; }
+    function size(e) { let n = e.reads.size + e.news.size + !!e.hides + e.prints + e.rand + e.heap + e.loads + e.saves + e.draws + e.asks + e.tries; for (const s of e.writes.values()) n += s.size + 1; for (const s of e.dels.values()) n += s.size + 1; if (e.last) { n += e.last.news.size + e.last.prints; for (const k of ['writes', 'dels']) for (const s of e.last[k].values()) n += s.size + 1; } return n; }
     function apply(e, x) {
-      x.reads.forEach(f => e.reads.add(f)); x.news.forEach(t => e.news.add(t)); e.prints ||= x.prints; e.rand ||= x.rand; e.heap ||= x.heap; e.loads ||= x.loads; e.saves ||= x.saves; e.draws ||= x.draws; e.asks ||= x.asks; e.tries ||= x.tries; if (x.last) into(e.last, x.last);
+      x.reads.forEach(f => e.reads.add(f)); x.news.forEach(t => e.news.add(t)); e.prints ||= x.prints; e.rand ||= x.rand; e.heap ||= x.heap; e.loads ||= x.loads; e.saves ||= x.saves; e.draws ||= x.draws; e.asks ||= x.asks; e.tries ||= x.tries; e.hides ||= x.hides; if (x.last) into(e.last, x.last);
       for (const k of ['writes', 'dels']) for (const [f, s] of x[k]) { if (!e[k].has(f)) e[k].set(f, new Set()); s.forEach(r => e[k].get(f).add(r)); }
     }
+    this.hides = list.some(i => i.eff.hides); // is there a trial with a `commit` in it?
     // which tables can ever lose rows?
     this.mortal = new Set(); for (const i of list) for (const t of i.eff.dels.keys()) this.mortal.add(t);
     for (let ch = true; ch;) { ch = false; for (const t of this.tables) if (!this.mortal.has(t) && t.fields.some(f => !f.back && this.dies(f.t))) { this.mortal.add(t); ch = true; } }
@@ -997,12 +1001,12 @@ export class Checker {
   // effects of one call seen from the caller: parameter rows become the caller's rows. A `quiet` call sits in a trial, so nothing of it lasts, except what it draws
   through(c, inst, quiet) {
     const e = c.fn.eff, map = s => { const r = new Set(); for (const k of s) r.add(typeof k === 'number' ? this.rowRoot(c.args[k]?.e) : k); return r; }, m = x => new Map([...x].map(([f, s]) => [f, map(s)]));
-    return { reads: e.reads, news: e.news, prints: e.prints, rand: e.rand, heap: e.heap, loads: e.loads, saves: e.saves, draws: e.draws, asks: e.asks, tries: e.tries, writes: m(e.writes), dels: m(e.dels), last: quiet ? { ...nothing(), prints: e.draws } : { writes: m(e.last.writes), news: e.last.news, dels: m(e.last.dels), prints: e.last.prints } };
+    return { reads: e.reads, news: e.news, prints: e.prints, rand: e.rand, heap: e.heap, loads: e.loads, saves: e.saves, draws: e.draws, asks: e.asks, tries: e.tries, hides: e.hides || (quiet && e.commits) ? c : null, writes: m(e.writes), dels: m(e.dels), last: quiet ? { ...nothing(), prints: e.draws } : { writes: m(e.last.writes), news: e.last.news, dels: m(e.last.dels), prints: e.last.prints } };
   }
   // a row reached directly through a parameter or loop variable, or '*' for "some other row"
   rowRoot(h) { return h?.h === 'Var' && !h.v.mut ? (h.v.param !== undefined ? h.v.param : h.v) : '*'; }
   collect(body, inst) {
-    const x = { reads: new Set(), writes: new Map(), news: new Set(), dels: new Map(), prints: false, rand: false, heap: false, loads: false, saves: false, draws: false, asks: false, tries: false, last: nothing(), quiet: new Set(), calls: [], readVia: [], sets: [], resizes: [] }; let trial = 0;
+    const x = { reads: new Set(), writes: new Map(), news: new Set(), dels: new Map(), prints: false, rand: false, heap: false, loads: false, saves: false, draws: false, asks: false, tries: false, hides: null, last: nothing(), quiet: new Set(), calls: [], readVia: [], sets: [], resizes: [] }; let trial = 0;
     const put = (m, f, r) => { if (!m.has(f)) m.set(f, new Set()); m.get(f).add(r); }, wr = (k, f, r) => { put(x[k], f, r); if (!trial) put(x.last[k], f, r); };
     const wrPlace = h => { const r = this.root(h); if (r.h === 'Col') return wr('writes', r.f, this.rowRoot(r.row)); x.sets.push(r.v); let p = h, ix = false; while (p !== r) { ix ||= p.h === 'Idx'; p = p.e; } if (ix) x.mem = true; else x.resizes.push(r.v); };
     const go = (h, lhs) => {
@@ -1029,7 +1033,7 @@ export class Checker {
       if (h.h === 'Call') { x.calls.push(h); if (trial) x.quiet.add(h); if (h.args.some(a => a.mut && this.ty.hasHeap(a.e.t))) x.mem = true; for (const a of h.args) if (a.mut) wrPlace(a.e); }
       if (h.h === 'B' && h.place) { wrPlace(h.place); }
       if (h.s === 'Assign') { wrPlace(h.place); go(h.e); if (h.op) go(h.place); else { let p = h.place; while (p.h === 'Fld' || p.h === 'Idx') { if (p.h === 'Idx') go(p.i); p = p.e; } if (p.h === 'Col') { go(p.row); } } return; }
-      if (h.s === 'Commit') x.commit = true; if (h.s === 'Attempt' || h.h === 'Ahead') x.heap = x.tries = true;
+      if (h.s === 'Commit') { if (trial) x.hides ??= h; else x.commit = true; } if (h.s === 'Attempt' || h.h === 'Ahead') x.heap = x.tries = true;
       if (h.s === 'Delete') wr('dels', h.e.t.table, this.rowRoot(h.e));
       if (h.s === 'Clear') wr('dels', h.table, '*');
       const back = h.h === 'Ahead' ? 'b' : h.s === 'Attempt' && h.a.dead ? 'a' : null; // this part always ends in `reject`
@@ -1040,9 +1044,9 @@ export class Checker {
   }
   effOf(node, inst) {
     // full effects of a piece of a function, calls included
-    const x = this.collect(node, inst), e = { reads: new Set(x.reads), writes: new Map(x.writes), news: new Set(x.news), dels: new Map(x.dels), prints: x.prints, rand: x.rand, heap: x.heap, loads: x.loads, saves: x.saves, draws: x.draws, asks: x.asks, tries: x.tries, commits: !!x.commit, sets: x.sets, resizes: x.resizes, mem: !!x.mem, marks: x.marks, readVia: [...x.readVia], calls: x.calls, quiet: x.quiet, last: into(nothing(), x.last) };
+    const x = this.collect(node, inst), e = { reads: new Set(x.reads), writes: new Map(x.writes), news: new Set(x.news), dels: new Map(x.dels), prints: x.prints, rand: x.rand, heap: x.heap, loads: x.loads, saves: x.saves, draws: x.draws, asks: x.asks, tries: x.tries, hides: x.hides, commits: !!x.commit, sets: x.sets, resizes: x.resizes, mem: !!x.mem, marks: x.marks, readVia: [...x.readVia], calls: x.calls, quiet: x.quiet, last: into(nothing(), x.last) };
     for (const c of x.calls) {
-      const y = this.through(c, inst, x.quiet.has(c)); into(e.last, y.last); y.reads.forEach(f => { e.reads.add(f); }); y.news.forEach(t => e.news.add(t)); e.prints ||= y.prints; e.rand ||= y.rand; e.heap ||= y.heap; e.loads ||= y.loads; e.saves ||= y.saves; e.draws ||= y.draws; e.asks ||= y.asks; e.tries ||= y.tries; e.commits ||= c.fn.commits;
+      const y = this.through(c, inst, x.quiet.has(c)); into(e.last, y.last); y.reads.forEach(f => { e.reads.add(f); }); y.news.forEach(t => e.news.add(t)); e.prints ||= y.prints; e.rand ||= y.rand; e.heap ||= y.heap; e.loads ||= y.loads; e.saves ||= y.saves; e.draws ||= y.draws; e.asks ||= y.asks; e.tries ||= y.tries; e.hides ||= y.hides; e.commits ||= c.fn.commits && !x.quiet.has(c);
       for (const k of ['writes', 'dels']) for (const [f, s] of y[k]) { e[k].set(f, new Set([...(e[k].get(f) || []), ...s])); }
       for (const r of this.readsVia(c.fn)) e.readVia.push({ f: r.f, r: typeof r.r === 'number' ? this.rowRoot(c.args[r.r]?.e) : r.r, pos: c.pos });
     }
@@ -1056,8 +1060,8 @@ export class Checker {
   }
   contracts() {
     // a link that may be missing is emptied when its row goes. In a key, that would change the key, and two rows could end up with the same one
-    // Only deletions that last count. A function that is called in trials alone deletes nothing for good, so look at those where something starts: the main program, `pub`, and what nobody calls yet
-    const list = [...this.insts.values()].filter(i => i.eff), called = new Set(list.flatMap(i => i.own.calls.map(c => c.fn))), lost = new Set(list.filter(i => i === this.main || i.decl.pub || !called.has(i)).flatMap(i => [...i.eff.last.dels.keys()])), gone = [...lost, ...this.takesAlong(lost).along];
+    // Only deletions that last count, or a `commit` that is tried, which empties links as well. A function that is called in trials alone deletes nothing for good, so look at those where something starts: the main program, `pub`, and what nobody calls yet
+    const list = [...this.insts.values()].filter(i => i.eff), called = new Set(list.flatMap(i => i.own.calls.map(c => c.fn))), lost = new Set(this.hides ? this.deleted : list.filter(i => i === this.main || i.decl.pub || !called.has(i)).flatMap(i => [...i.eff.last.dels.keys()])), gone = [...lost, ...this.takesAlong(lost).along];
     for (const t of this.tables) for (const f of t.fields) if (f.key) this.guard(() => {
       const of = gone.find(g => this.loosens(f.t, new Set([g]))); if (!of) return;
       this.err(`\`${f.name}\` is a key, but it would lose its link when a row of \`${of.name}\` goes`, f.pos, `then two rows could end up with the same key. ${f.t.k === 'opt' && f.t.of.k === 'link' ? `Make it \`${of.name} key\`, and the row goes along` : 'Leave the `?` out, and the row goes along'}, or use something else as the key, such as a number`);
@@ -1089,7 +1093,8 @@ export class Checker {
   independent(h, inst) {
     const e = this.effOf([h.b, h.g.where], inst), v = h.g.v, bad = (why, pos, hint) => ({ why, pos: pos ?? h.pos, hint });
     const l = e.last, apart = e.tries || e.heap; // `apart`: each worker gets a world of its own, so it may try things and build text and lists. What counts is what lasts
-    if (e.commits) return bad('it commits'); if (l.news.size) return bad(`it adds rows to \`${[...l.news][0].name}\``, undefined, 'collect what you need, then add the rows after the loop');
+    if (e.commits) return bad('it commits'); if (e.hides) return bad('it tries a `commit`', e.hides.pos, 'workers can\'t do that yet: use a plain `for`, or `cascade()` in place of the `commit`, and leave out what is `doomed(...)`');
+    if (l.news.size) return bad(`it adds rows to \`${[...l.news][0].name}\``, undefined, 'collect what you need, then add the rows after the loop');
     if (e.marks) return bad('`cascade()` marks rows that other workers may be working on', e.marks.pos, 'call it once, after the loop');
     const dc = e.calls.find(c => !e.quiet.has(c) && c.fn.eff.last.dels.size); if (dc) return bad(`it calls \`${dc.fn.name}\`, which deletes rows`, dc.pos, 'put the `delete` directly in the loop');
     if (e.saves || e.loads) return bad(`it ${e.saves ? 'writes' : 'reads'} files`, undefined, 'do that before or after the loop'); if (l.prints) return bad('it prints or draws, and the order would be random'); if (e.rand) return bad('it uses the shared random-number generator');
@@ -1140,7 +1145,7 @@ export function describeEffects(ck) {
   const of = t => t.label.slice(t.name.length), nm = f => `${f.owner.name}.${f.name}${of(f.owner)}`, tn = t => t.label, out = [];
   for (const i of ck.insts.values()) {
     if (!i.eff) continue; const e = i.eff, l = e.last, w = [...l.writes.keys()].map(nm).sort(), r = [...e.reads].filter(f => !l.writes.has(f)).map(nm).sort();
-    const go = ck.takesAlong(l.dels.keys()), only = (all, some) => [...all].filter(x => !some.has(x)), tries = [...only(e.writes.keys(), l.writes).map(nm).sort(), ...only(e.news, l.news).map(t => 'new ' + tn(t)).sort(), ...only(e.dels.keys(), l.dels).map(t => 'delete ' + tn(t)).sort()];
+    const go = ck.takesAlong(l.dels.keys()), only = (all, some) => [...all].filter(x => !some.has(x)), tries = [...only(e.writes.keys(), l.writes).map(nm).sort(), ...only(e.news, l.news).map(t => 'new ' + tn(t)).sort(), ...only(e.dels.keys(), l.dels).map(t => 'delete ' + tn(t)).sort(), ...(e.hides ? ['commit'] : [])];
     out.push({ name: i.decl.top ? 'program' : i.name, sig: i.params.map(p => tstr(p.t)).join(', '), reads: r, writes: w, adds: [...l.news].map(tn).sort(), deletes: [...l.dels.keys()].map(tn).sort(), along: go.along.map(tn).sort(), empties: go.empties.map(nm).sort(), tries, commits: e.commits, loads: e.loads, saves: e.saves, prints: l.prints, random: e.rand, pure: !w.length && !l.news.size && !l.dels.size && !e.commits && !l.prints && !e.rand && !e.loads && !e.saves });
   }
   return out;
