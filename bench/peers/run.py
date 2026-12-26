@@ -2,6 +2,7 @@
 """Same-host native peer comparison. See README.md for protocol and limitations."""
 import argparse
 import csv
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -14,7 +15,9 @@ import time
 HERE = Path(__file__).resolve().parent
 W = HERE / '.work'
 PEERS = ['relva', 'bevy', 'flecs'] + (['odin'] if (W/'odin').exists() else [])
-JOBS = [('world', PEERS+['world', 'world_expert']), ('air', PEERS), ('teams', PEERS)]
+AIR = PEERS + ['relva-tuned', 'bevy-tuned', 'flecs-tuned']
+JOBS = [('world', PEERS+['world', 'world_expert']), ('air', AIR),
+        ('teams', AIR + ['bevy-pool', 'flecs-pool'])]
 OUTPUT = '388670 122058 18496797 499.477'
 LINKS = 'extra 10742104425008237 499.122'
 
@@ -51,8 +54,11 @@ def run(*cmd):
 def run_case(case, engine, oracle, teams, rounds=40):
     if engine in ('relva','world','world_expert'):
         argv = [W/(engine if case=='world' else case)]
+    elif engine=='relva-tuned':
+        argv = [W/f'{case}-tuned']
     else:
-        argv = [W/engine,case]
+        binary, dash, variant = engine.partition('-')
+        argv = [W/binary, case + dash + variant]
     text = run(*argv)
     lines = text.splitlines()
     if case == 'world':
@@ -63,7 +69,7 @@ def run_case(case, engine, oracle, teams, rounds=40):
     if case == 'teams':
         expected, weighted=teams
         require(lines[1]==f'jobs {weighted} 0',(argv,lines))
-        if engine=='relva':
+        if engine in ('relva','relva-tuned'):
             require(int(lines[0].split()[-1])==expected,(argv,lines))
             # The original program prints whole ms and whole ns per question.
             ms=int(re.search(r'(\d+) ns each',lines[0])[1])*240000/1e6
@@ -105,6 +111,16 @@ def save_csv(path,rows):
         writer.writeheader()
         writer.writerows(rows)
 
+def paired_order(rng, engines):
+    # Randomize positions within a pair. Original before its variants in odd
+    # rounds, exact reverse in even rounds, including the Relva position.
+    result = rng.sample(engines, len(engines))
+    for base in ('relva', 'bevy', 'flecs'):
+        i = result.index(base)
+        j = next(j for j, e in enumerate(result) if e.split('-')[0] == base)
+        result[i], result[j] = result[j], result[i]
+    return result
+
 def main():
     ap=argparse.ArgumentParser()
     ap.add_argument('--rounds',type=int,default=12)
@@ -126,6 +142,12 @@ def main():
         inputs=(W/'inputs').read_text().splitlines(),cpu=args.cpu,rounds=args.rounds,
         started=time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime()),world=OUTPUT,
         world_extra=LINKS,teams=teams,air={k:oracle[k] for k in ('day','late','cancel')},seed=4096)
+    meta['order'] = 'what-if: randomized original-first, reverse every even round'
+    meta['sources'] = {str(p.relative_to(HERE)): hashlib.sha256(p.read_bytes()).hexdigest()
+                       for pattern in ('run.py','build.sh','*.rv','*.h','peer.c','bevy/src/*.rs','bevy/Cargo.*')
+                       for p in sorted(HERE.glob(pattern))}
+    meta['binaries'] = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+                        for p in (W/name for name in ['bevy','flecs','air','teams','air-tuned','teams-tuned'])}
     (dest/'metadata.json').write_text(json.dumps(meta,indent=2)+'\n')
     rng=random.Random(meta['seed'])
     rows=[]
@@ -134,13 +156,21 @@ def main():
         cases=JOBS.copy()
         rng.shuffle(cases)
         for case,engines in cases:
-            if r<=1 or (r-1)%len(engines)==0:
+            if case != 'world':
+                if r == 0:
+                    order[case] = rng.sample(engines, len(engines))
+                elif r % 2:
+                    order[case] = paired_order(rng, engines)
+                else:
+                    order[case].reverse()
+            elif r<=1 or (r-1)%len(engines)==0:
                 order[case]=rng.sample(engines,len(engines))
             for index,engine in enumerate(order[case]):
                 for test,unit,value in run_case(case,engine,oracle,teams):
                     require(value>0,(test,engine,value))
                     rows.append(dict(round=r,position=index+1,case=test,engine=engine,unit=unit,value=value))
-            order[case]=order[case][1:]+order[case][:1]
+            if case == 'world':
+                order[case]=order[case][1:]+order[case][:1]
         save_csv(dest/'samples.csv',rows)
         print(f'Round {r}/{args.rounds} checked',flush=True)
     summary=summarize(rows)

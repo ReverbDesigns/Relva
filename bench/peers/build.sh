@@ -39,6 +39,8 @@ rv=(node "$root/bin/relva.js" build)
 cat "$root/bench/world.rv" world-check.rv > "$w/check.rv"
 cat "$root/bench/whatif/airline.rv" air-tail.rv > "$w/air.rv"
 cat "$root/bench/whatif/teams.rv" team-tail.rv > "$w/teams.rv"
-for r in check air teams;do "${rv[@]}" "$w/$r.rv" -o "$w/$r";done
+cat air-tuned.rv air-tail.rv > "$w/air-tuned.rv"
+cat teams-tuned.rv team-tail.rv > "$w/teams-tuned.rv"
+for r in check air teams air-tuned teams-tuned;do "${rv[@]}" "$w/$r.rv" -o "$w/$r";done
 "${rv[@]}" "$root/bench/whatif/airline.rv" --js -o "$w/air.mjs"
 { node -v; rustc -V; { command -v odin >/dev/null && odin version || echo "no odin"; }; gcc --version | head -1; uname -sm; grep -m1 'model name' /proc/cpuinfo || :; } > "$w/versions"

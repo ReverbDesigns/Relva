@@ -75,7 +75,164 @@ fn quote(w: &mut World, teams: &[Entity], k: usize, h: i64) -> i64 {
     w.despawn(extra);
     over.max(0) * 75
 }
-pub fn run() {
+// Partition immutable skills in original order. A source always starts in
+// the base state and the new job has skill 3. Track current loads separately.
+struct Index {
+    moved: Vec<Entity>,
+    kept: Vec<Entity>,
+}
+fn index(w: &World, e: Entity) -> Index {
+    let mut idx = Index {
+        moved: Vec::new(),
+        kept: Vec::with_capacity(51),
+    };
+    for &b in &w.get::<Team>(e).unwrap().jobs {
+        if w.get::<Job>(b).unwrap().skill == 1 {
+            idx.moved.push(b);
+        } else {
+            idx.kept.push(b);
+        }
+    }
+    idx
+}
+
+struct Roster<'a> {
+    teams: &'a mut [Team],
+    jobs: &'a mut [Job],
+    ids: &'a [Entity],
+    first: u32,
+    loads: &'a mut [i64],
+}
+impl Roster<'_> {
+    fn ask(&mut self, k: usize, idx: &mut Index, extra: Entity) -> i64 {
+        let t = &mut self.teams[k];
+        let old = t.hours;
+        let initial = self.loads[k];
+        std::mem::swap(&mut t.jobs, &mut idx.kept);
+        t.jobs.push(extra);
+        self.loads[k] += self.jobs.last().unwrap().hours;
+        for &b in &idx.moved {
+            let job = &mut self.jobs[(b.index_u32() - self.first) as usize];
+            let to = (k * 31 + job.hours as usize) % 4000;
+            assert_ne!(to, k);
+            job.team = self.ids[to];
+            let g = &mut self.teams[to];
+            g.jobs.push(b);
+            self.loads[k] -= job.hours;
+            self.loads[to] += job.hours;
+            self.teams[k].hours += g.hours - self.loads[to];
+        }
+        black_box(&*self);
+        let cost = (self.loads[k] - self.teams[k].hours).max(0) * 75;
+        for &b in idx.moved.iter().rev() {
+            let job = &mut self.jobs[(b.index_u32() - self.first) as usize];
+            let to = (k * 31 + job.hours as usize) % 4000;
+            self.loads[to] -= job.hours;
+            job.team = self.ids[k];
+            self.teams[to].jobs.pop();
+        }
+        let t = &mut self.teams[k];
+        t.hours = old;
+        self.loads[k] = initial;
+        t.jobs.pop();
+        std::mem::swap(&mut t.jobs, &mut idx.kept);
+        cost
+    }
+}
+
+fn tuned<const POOL: bool>(w: &mut World, ids: &[Entity]) -> (i64, u128) {
+    let mut indices: Vec<_> = ids.iter().map(|&e| index(w, e)).collect();
+    let mut loads: Vec<_> = ids.iter().map(|&e| load(w, e)).collect();
+    let mut state = SystemState::<(Query<(Entity, &mut Team)>, Query<(Entity, &mut Job)>)>::new(w);
+    // Only the last Job is ever appended or removed. Validate dense row
+    // numbering once. Never cache borrows across a structural change.
+    let first = {
+        let (tq, jq) = state.get_mut(w).unwrap();
+        let (teams, _) = tq.contiguous_iter().unwrap().next().unwrap();
+        let (jobs, _) = jq.contiguous_iter().unwrap().next().unwrap();
+        assert_eq!(teams, ids);
+        assert_eq!(jobs.len(), 200000);
+        let first = jobs[0].index_u32();
+        for (i, e) in jobs.iter().enumerate() {
+            assert_eq!(e.index_u32(), first + i as u32);
+        }
+        first
+    };
+    let idle = || Job {
+        team: Entity::PLACEHOLDER,
+        hours: 0,
+        skill: 0,
+    };
+    let mut sum = 0;
+    let elapsed;
+    if POOL {
+        let spare = w.spawn(idle()).id();
+        let (mut tq, mut jq) = state.get_mut(w).unwrap();
+        let (_, mut t) = tq.contiguous_iter_mut().unwrap().next().unwrap();
+        let (entities, mut j) = jq.contiguous_iter_mut().unwrap().next().unwrap();
+        assert_eq!(entities.last(), Some(&spare));
+        let mut roster = Roster {
+            teams: &mut t,
+            jobs: j.bypass_change_detection(),
+            ids,
+            first,
+            loads: &mut loads,
+        };
+        let start = Instant::now();
+        for (k, idx) in indices.iter_mut().enumerate() {
+            for h in 1..=60 {
+                *roster.jobs.last_mut().unwrap() = Job {
+                    team: ids[k],
+                    hours: h,
+                    skill: 3,
+                };
+                let cost = roster.ask(k, idx, spare);
+                *roster.jobs.last_mut().unwrap() = idle();
+                roster.teams[k].cost += cost;
+            }
+            sum += roster.teams[k].cost;
+        }
+        elapsed = start.elapsed().as_nanos();
+        w.despawn(spare);
+    } else {
+        let start = Instant::now();
+        for (k, idx) in indices.iter_mut().enumerate() {
+            for h in 1..=60 {
+                let extra = w
+                    .spawn(Job {
+                        team: ids[k],
+                        hours: h,
+                        skill: 3,
+                    })
+                    .id();
+                let (mut tq, mut jq) = state.get_mut(w).unwrap();
+                let (_, mut t) = tq.contiguous_iter_mut().unwrap().next().unwrap();
+                let (entities, mut j) = jq.contiguous_iter_mut().unwrap().next().unwrap();
+                assert_eq!(entities.last(), Some(&extra));
+                // Restored changes are invisible to observers. Write the
+                // persistent cost through a normal change-tracked borrow.
+                let mut roster = Roster {
+                    teams: t.bypass_change_detection(),
+                    jobs: j.bypass_change_detection(),
+                    ids,
+                    first,
+                    loads: &mut loads,
+                };
+                let cost = roster.ask(k, idx, extra);
+                w.despawn(extra);
+                w.get_mut::<Team>(ids[k]).unwrap().cost += cost;
+            }
+            sum += w.get::<Team>(ids[k]).unwrap().cost;
+        }
+        elapsed = start.elapsed().as_nanos();
+    }
+    for (&e, l) in ids.iter().zip(loads) {
+        assert_eq!(load(w, e), l)
+    }
+    (sum, elapsed)
+}
+
+pub fn run<const TUNED: bool, const POOL: bool>() {
     let mut w = World::new();
     let teams: Vec<_> = (0..4000)
         .map(|i| {
@@ -99,16 +256,20 @@ pub fn run() {
             .id();
         w.get_mut::<Team>(team).unwrap().jobs.push(b);
     }
-    let mut sum = 0;
-    let start = Instant::now();
-    for (k, &e) in teams.iter().enumerate() {
-        for h in 1..=60 {
-            let cost = quote(&mut w, &teams, k, h);
-            w.get_mut::<Team>(e).unwrap().cost += cost;
+    let (sum, elapsed) = if TUNED {
+        tuned::<POOL>(&mut w, &teams)
+    } else {
+        let mut sum = 0;
+        let start = Instant::now();
+        for (k, &e) in teams.iter().enumerate() {
+            for h in 1..=60 {
+                let cost = quote(&mut w, &teams, k, h);
+                w.get_mut::<Team>(e).unwrap().cost += cost;
+            }
+            sum += w.get::<Team>(e).unwrap().cost;
         }
-        sum += w.get::<Team>(e).unwrap().cost;
-    }
-    let elapsed = start.elapsed().as_nanos();
+        (sum, start.elapsed().as_nanos())
+    };
     let mut weighted = 0;
     for (k, &e) in teams.iter().enumerate() {
         let t = w.get::<Team>(e).unwrap();

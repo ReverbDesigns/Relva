@@ -91,6 +91,13 @@ impl Day {
         }
         s
     }
+}
+
+trait Trials {
+    fn delay(&mut self, k: usize, minutes: i64) -> bool;
+    fn cancel(&mut self, k: usize) -> bool;
+}
+impl Trials for Day {
     fn delay(&mut self, k: usize, mut minutes: i64) -> bool {
         let first = self.ids[k];
         let mut notes = [(first, 0); 6];
@@ -166,33 +173,153 @@ impl Day {
         lost <= 700
     }
 }
-pub fn run() {
-    let mut d = Day::open();
-    let q: Vec<_> = (0..50000)
-        .map(|i| (i * 7 % 240, (20 + i * 11 % 180) as i64))
-        .collect();
-    let gone: Vec<_> = (0..5000).map(|i| i * 7 % 240).collect();
-    println!("day {}", d.sum());
+
+// One exclusive batch. Bevy owns every flight and ticket. No entity enters
+// or leaves either table, so these borrows and entity -> row maps stay valid.
+// Speculative writes must not notify Changed<T> observers.
+struct Batch<'a> {
+    flights: &'a mut [Flight],
+    tickets: &'a mut [Ticket],
+    ids: &'a [Entity],
+    rows: Vec<usize>,
+    later: Vec<Vec<usize>>,
+    end: Vec<usize>,
+}
+
+impl Day {
+    fn batch<R>(&mut self, run: impl FnOnce(&mut Batch) -> R) -> R {
+        type Columns<'w, 's> = (
+            Query<'w, 's, (Entity, &'static mut Flight)>,
+            Query<'w, 's, (Entity, &'static mut Ticket)>,
+        );
+        let mut state = SystemState::<Columns>::new(&mut self.world);
+        let (mut fq, mut tq) = state.get_mut(&mut self.world).unwrap();
+        let (ids, mut flights) = fq.contiguous_iter_mut().unwrap().next().unwrap();
+        let (tickets, mut bookings) = tq.contiguous_iter_mut().unwrap().next().unwrap();
+        assert_eq!(ids, self.ids.as_slice());
+        assert_eq!(tickets, self.tickets.as_slice());
+        let mut rows = Vec::new();
+        for entities in [ids, tickets] {
+            for (i, e) in entities.iter().enumerate() {
+                let slot = e.index_u32() as usize;
+                if rows.len() <= slot {
+                    rows.resize(slot + 1, usize::MAX);
+                }
+                rows[slot] = i;
+            }
+        }
+        // Only schedule fields are static. Look up free seats during each trial.
+        let later = flights
+            .iter()
+            .map(|f| {
+                self.cities[f.city]
+                    .iter()
+                    .map(|e| rows[e.index_u32() as usize])
+                    .filter(|&i| flights[i].leaves > f.leaves)
+                    .collect()
+            })
+            .collect();
+        // Each plane occupies a contiguous run. Verify the next links and
+        // zero-delay invariant before using ranges as the rollback log.
+        let mut end = vec![0; ids.len()];
+        for i in (0..ids.len()).rev() {
+            assert_eq!(flights[i].late, 0);
+            end[i] = if let Some(e) = flights[i].next {
+                assert_eq!(e, ids[i + 1]);
+                end[i + 1]
+            } else {
+                i + 1
+            };
+        }
+        run(&mut Batch {
+            flights: flights.bypass_change_detection(),
+            tickets: bookings.bypass_change_detection(),
+            ids,
+            rows,
+            later,
+            end,
+        })
+    }
+}
+
+impl Trials for Batch<'_> {
+    fn delay(&mut self, k: usize, mut minutes: i64) -> bool {
+        let route = &mut self.flights[k..self.end[k]];
+        let mut n = 0;
+        while minutes > 0 {
+            route[n].late = minutes;
+            n += 1;
+            if n == route.len() {
+                break;
+            }
+            minutes += route[n - 1].lands + 30 - route[n].leaves;
+        }
+        let mut lost = 0;
+        for f in black_box(&mut route[..n]) {
+            lost += f.late;
+            f.late = 0;
+        }
+        lost <= 200
+    }
+
+    fn cancel(&mut self, k: usize) -> bool {
+        let list = std::mem::take(&mut self.flights[k].passengers);
+        let mut lost = 0;
+        let mut choices = self.later[k].as_slice();
+        for &b in &list {
+            // Seats only disappear. Never restart a search at an exhausted flight.
+            while let Some(&i) = choices.first() {
+                if self.flights[i].free > 0 {
+                    break;
+                }
+                choices = &choices[1..];
+            }
+            let ticket = &mut self.tickets[self.rows[b.index_u32() as usize]];
+            ticket.flight = if let Some(&i) = choices.first() {
+                let g = &mut self.flights[i];
+                g.free -= 1;
+                g.passengers.push(b);
+                Some(self.ids[i])
+            } else {
+                lost += ticket.worth;
+                None
+            };
+        }
+        self.flights[k].cancelled = true;
+        black_box(&*self);
+        for &b in list.iter().rev() {
+            let ticket = &mut self.tickets[self.rows[b.index_u32() as usize]];
+            if let Some(e) = ticket.flight.replace(self.ids[k]) {
+                let g = &mut self.flights[self.rows[e.index_u32() as usize]];
+                g.free += 1;
+                g.passengers.pop();
+            }
+        }
+        self.flights[k].cancelled = false;
+        self.flights[k].passengers = list;
+        lost <= 700
+    }
+}
+
+fn timed(d: &mut impl Trials, q: &[(usize, i64)], gone: &[usize]) -> (i64, i64, u128, u128) {
     let (mut a, mut b) = (0, 0);
     let start = Instant::now();
     for _ in 0..40 {
-        for &(k, m) in &q {
+        for &(k, m) in q {
             a += d.delay(k, m) as i64;
         }
     }
     let mid = Instant::now();
     for _ in 0..40 {
-        for &k in &gone {
+        for &k in gone {
             b += d.cancel(k) as i64;
         }
     }
     let end = Instant::now();
-    println!(
-        "late {a} {}\ncancel {b} {}\nday {}",
-        (mid - start).as_nanos(),
-        (end - mid).as_nanos(),
-        d.sum()
-    );
+    (a, b, (mid - start).as_nanos(), (end - mid).as_nanos())
+}
+
+fn verify(d: &mut impl Trials, q: &[(usize, i64)], gone: &[usize]) {
     let mut bits = 0_i64;
     for i in 0..55000 {
         let yes = if i < 50000 {
@@ -205,6 +332,26 @@ pub fn run() {
             println!("bits {bits}");
             bits = 0;
         }
+    }
+}
+
+pub fn run(tuned: bool) {
+    let mut d = Day::open();
+    let q: Vec<_> = (0..50000)
+        .map(|i| (i * 7 % 240, (20 + i * 11 % 180) as i64))
+        .collect();
+    let gone: Vec<_> = (0..5000).map(|i| i * 7 % 240).collect();
+    println!("day {}", d.sum());
+    let (a, b, late, cancel) = if tuned {
+        d.batch(|v| timed(v, &q, &gone))
+    } else {
+        timed(&mut d, &q, &gone)
+    };
+    println!("late {a} {late}\ncancel {b} {cancel}\nday {}", d.sum());
+    if tuned {
+        d.batch(|v| verify(v, &q, &gone));
+    } else {
+        verify(&mut d, &q, &gone);
     }
     println!("day {}", d.sum());
 }

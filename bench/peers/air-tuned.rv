@@ -1,0 +1,85 @@
+// bench/whatif/airline.rv with the shortcuts of the tuned Bevy and Flecs versions, as far as Relva has them:
+// `delay` adds up the minutes on its way, and the search for a free seat goes on where the last one stopped.
+table City { flights: back Flight.to }
+table Flight {
+  number: int key
+  to: City
+  leaves: int
+  lands: int
+  free: int                    // empty seats
+  late: int = 0
+  next: Flight? = none         // the same plane flies this one after it
+  bookings: back Booking.flight
+}
+table Booking { flight: Flight, worth: int }
+
+// `planes` planes fly six flights each. Everything follows from the numbers, so that JavaScript can build the same day.
+pub fn open_day(planes: int) {
+  let cities = [new City() for i in 0..8]
+  for p in 0..planes {
+    var before: Flight? = none
+    for leg in 0..6 {
+      let leaves = 360 + p * 7 % 50 + leg * 125
+      let f = new Flight(p * 6 + leg, cities[(p + leg) % 8], leaves, leaves + 95, free: (p * 5 + leg * 3) % 7)
+      if let b = before { b.next = f }
+      before = f
+      for k in 0..4 + (p + leg) % 5 { new Booking(f, 80 + (p * 31 + leg * 17 + k * 41) % 300) }
+    }
+  }
+}
+
+// ---- the rules
+// A late plane hands its delay on to its next flight, less what the break makes up for.
+fn delay(first: Flight, minutes: int) -> int {
+  var at = first
+  var late = minutes
+  var sum = 0
+  while late > 0 {
+    at.late = late
+    sum += late
+    if let n = at.next { late += at.lands + 30 - n.leaves; at = n } else { break }
+  }
+  return sum
+}
+
+// Everybody on a cancelled flight gets a seat on a later one to the same place. Whoever finds none loses the booking.
+fn cancel(f: Flight) -> int {
+  var lost = 0
+  let later = [g for g in f.to.flights where g.leaves > f.leaves and g.free > 0]
+  var at = 0
+  for b in [b for b in f.bookings] {
+    while at < len(later) and later[at].free == 0 { at += 1 }
+    if at < len(later) {
+      let g = later[at]
+      b.flight = g
+      g.free -= 1
+    } else {
+      lost += b.worth
+      delete b
+    }
+  }
+  delete f
+  return lost
+}
+
+// ---- the questions. Whatever the answer, nothing has happened afterwards.
+pub fn late_is_fine(number: int, minutes: int, most: int) -> bool {
+  let f = Flight[number]!
+  return attempt {
+    reject delay(f, minutes) <= most
+  }
+}
+pub fn cancelling_is_fine(number: int, most: int) -> bool {
+  let f = Flight[number]!
+  return attempt {
+    reject cancel(f) <= most
+  }
+}
+
+// ---- all the questions in one call: how many of them end well?
+struct Late { number: int, minutes: int }
+pub fn late_ones(questions: [Late], most: int) -> int = count(q for q in questions where late_is_fine(q.number, q.minutes, most))
+pub fn cancelled_ones(numbers: [int], most: int) -> int = count(n for n in numbers where cancelling_is_fine(n, most))
+
+// A sum over the whole day, to see that it is as it was.
+pub fn the_day() -> int = sum(f.number * 31 + f.free * 7 + f.late * 13 + len(f.bookings) * 101 + (if doomed(f) { 1_000_000 } else { 0 }) for f in Flight) + sum(b.worth * (b.flight.number + 1) for b in Booking where not doomed(b))

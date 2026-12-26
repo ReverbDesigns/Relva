@@ -187,8 +187,11 @@ fn main() {
         Some("batch") => game::<true, false, false>(),
         Some("chunk") => game::<true, false, true>(),
         Some("cache") => game::<true, true, true>(),
-        Some("air") => air::run(),
-        Some("teams") => teams::run(),
+        Some("air") => air::run(false),
+        Some("air-tuned") => air::run(true),
+        Some("teams") => teams::run::<false, false>(),
+        Some("teams-tuned") => teams::run::<true, false>(),
+        Some("teams-pool") => teams::run::<true, true>(),
         _ => panic!(),
     }
 }

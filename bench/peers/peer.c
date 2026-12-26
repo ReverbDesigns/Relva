@@ -163,9 +163,15 @@ int main(int argc, char **argv) {
   else if (!strcmp(argv[1], "cache"))
     game(true, true);
   else if (!strcmp(argv[1], "air"))
-    air();
+    air(false);
+  else if (!strcmp(argv[1], "air-tuned"))
+    air(true);
   else if (!strcmp(argv[1], "teams"))
-    schedule();
+    schedule(false, false);
+  else if (!strcmp(argv[1], "teams-tuned"))
+    schedule(true, false);
+  else if (!strcmp(argv[1], "teams-pool"))
+    schedule(true, true);
   else
     return 2;
   return 0;

@@ -1,0 +1,33 @@
+// bench/whatif/teams.rv with a running total. Every team keeps its hours in `load`, so no question has to add them up.
+// The price: whoever moves a job has to change two totals as well. The loop at the end checks that nobody forgot.
+table Team { no: int key, hours: int, cost: int = 0, load: int = 0, jobs: back Job.team }
+table Job { team: Team, hours: int, skill: int }
+
+fn real(t: Team) -> int = sum(j.hours for j in t.jobs)
+
+fn quote(t: Team, hours: int) -> int = attempt {
+  new Job(t, hours, 3)
+  t.load += hours
+  for j in [j for j in t.jobs where j.skill == 1] {
+    let to = Team[(t.no * 31 + j.hours) % 4000]!
+    j.team = to
+    t.load -= j.hours
+    to.load += j.hours
+    t.hours += to.hours - to.load
+  }
+  reject max(0, t.load - t.hours) * 75
+}
+
+for i in 0..4000 { new Team(i, 20 + i * 7 % 41) }
+for i in 0..200_000 { new Job(Team[i * 31 % 4000]!, i * 13 % 9, i % 5) }
+for t in Team { t.load = real(t) }
+
+let start = clock()
+var all = 0
+par for t in Team {
+  for hours in 1..=60 { t.cost += quote(t, hours) }
+  all += t.cost
+}
+let ms = (clock() - start) * 1000.0
+print("240,000 questions in {int(ms)} ms, {int(ms * 1000000.0 / 240000.0)} ns each. All of them together: {all}")
+for t in Team { assert(t.load == real(t)) }
