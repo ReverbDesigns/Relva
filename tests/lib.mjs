@@ -504,13 +504,20 @@ int pthread_create(pthread_t *t, const pthread_attr_t *a, void *(*f)(void *), vo
 { started++; int (*real)(pthread_t *, const pthread_attr_t *, void *(*)(void *), void *); *(void **)&real = dlsym(RTLD_NEXT, "pthread_create"); return real(t, a, f, x); }
 static int threads(void) { int n = 0; DIR *d = opendir("/proc/self/task"); if (!d) return 1; while (readdir(d)) n++; closedir(d); return n - 2; }
 #endif
+#ifdef _WIN32
+#define SHORT_WAIT() Sleep(10)
+#else
+#include <time.h>
+#define SHORT_WAIT() do { struct timespec t = { 0, 10000000 }; nanosleep(&t, 0); } while (0)
+#endif
+static int gone(int before) { for (int i = 0; i < 500 && threads() != before; i++) SHORT_WAIT(); return threads() == before; } // Linux may list a thread for a moment after it has ended
 int main(void) {
   it_world_options o = { line, oops, 0, 0 }; it_world *w[4]; long long all[4], sum[4]; int before = threads(); for (int k = 0; k < 4; k++) { w[k] = it_world_start(&o); it_fill(w[k], 40, 3000); if (k) it_world_threads(w[k], k); }
   for (int k = 0; k < 4; k++) { int was = started; all[k] = it_ask(w[k]); sum[k] = it_sum_up(w[k]); if (k < 2 && started != was) puts("a thread nobody asked for"); if (k > 1 && started - was != k) printf("%d threads instead of %d\\n", (int)(started - was), k); }
   for (int k = 1; k < 4; k++) if (all[k] != all[0] || sum[k] != sum[0]) puts("another answer");
   it_world_threads(w[3], 0); { int was = started; it_ask(w[3]); if (started != was) puts("a thread that nobody wants any more"); } it_world_threads(w[3], 3); it_world_threads(NULL, 3);
   for (int k = 0; k < 4; k++) { it_breaks(w[k], 2000, k == 3 ? 2100 : -1); printf("%d\\n", it_world_running(w[k])); it_world_threads(w[k], 2); } // where three threads are at work, a later row never ends
-  printf("%s\\n", threads() == before ? "none left" : "some are still there"); return started ? 0 : 1;
+  printf("%s\\n", gone(before) ? "none left" : "some are still there"); return started ? 0 : 1;
 }`, Array(4).fill('error: this assert is false (line 16 of main.rv)\n0').join('\n') + '\nnone left');
 
 // ---- random programs: made-up types, functions that hand values back, tables that store them, and rows that go away underneath
