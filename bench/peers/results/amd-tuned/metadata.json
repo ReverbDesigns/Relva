@@ -1,0 +1,57 @@
+{
+  "commit": "b5e2288f18ecfeddf8900867632860583c611c45",
+  "versions": [
+    "v24.22.3",
+    "rustc 1.101.0 (4fe83d837 2026-12-22)",
+    "no odin",
+    "gcc (Debian 14.2.0-19) 14.2.0",
+    "Linux x86_64",
+    "model name\t: AMD EPYC 9V74 80-Core Processor"
+  ],
+  "inputs": [
+    "ba46b19ee8de296780bc2c4788717fb3329e83d4ed6a591f0b84d02cbca0bba0  bench/world.rv",
+    "51166e22e27d1e78eb2da4c00b99f2d87cfbfc0d82e549d09081e253d02eeb1a  bench/rust/world.rs",
+    "7182c587c1afcb3abe74fb1dfba700406863a5abfdd707219fc72be0577e932e  bench/rust/world_expert.rs",
+    "108443d9b8f9ace3202ed1fb687be6b7db4e905f554530919492ef302d812841  bench/whatif/teams.rv",
+    "a8fc86c0af4f2398ff57bc9982bdccb0d1048c297a02469adc1198ffe8d17ac0  bench/whatif/airline.rv",
+    "04475244b0cb896669d87b30aaf65041176c7e6dfc6cab09325c225494df0fd4  bench/whatif/plain.js",
+    "25859369baef0038aa66a519f328c388b920a4f492f9981437195abded061d7d  bench/whatif/race.js",
+    "846fbc5d678445deaf2b9d0c89d2651aa47aaac3fbc9d68ab6ec2b7cada49afb  bench/whatif/byhand.js"
+  ],
+  "cpu": 2,
+  "rounds": 12,
+  "started": "2026-12-26T20:48:25Z",
+  "world": "388670 122058 18496797 499.477",
+  "world_extra": "extra 10742104425008237 499.122",
+  "teams": [
+    33887542500,
+    67762581867000
+  ],
+  "air": {
+    "day": 40891847,
+    "late": 17502,
+    "cancel": 4667
+  },
+  "seed": 4096,
+  "order": "what-if: randomized original-first, reverse every even round",
+  "sources": {
+    "run.py": "25cbfd216d8c287b092ecd2c6375beec77a5be32e067b4bcd5bb5d5d16586a71",
+    "build.sh": "f38ab4aa3b2fd2f05b3e170557a621b6f69fdf875830217dfb969a1feccc02c9",
+    "air.h": "bde6ae77acdea910643e1eb137d72474ed36397b05817fd24e87a5d665ab09da",
+    "batch.h": "582d49fa6624a4f276a8122dc2c5b43cd4d7cff7436b29e5292a58d0889938c1",
+    "teams.h": "9f59eea701efc8577ba815d6c1ce7e5d84eea9978e6ae9aae067be775b22279b",
+    "peer.c": "26da6d7a1dac7a0b480fb2e26805bade1e184f8813988dca1102dd96d6544254",
+    "bevy/src/air.rs": "d5135c661e60f145898f7eb93e7955e6cb2192ef0f3cf44883d70c4e3e8d3c9b",
+    "bevy/src/batch.rs": "665325fa93325992018b6dd6f49e658c43c9825058d318ab501dfa088d671878",
+    "bevy/src/main.rs": "3ccc73cd93ec4dd02e3b28081ff123e0e4889f9ce6e5c979e756323d4b85562e",
+    "bevy/src/teams.rs": "4c86966e147ee85b43c2abae09d27f935a88d0e0fc86de0798dbb7e194e97a76",
+    "bevy/Cargo.lock": "f967f06f90f2168e9a3f5aa2309762afc78c555bf83093656e71e6cbd9fff53c",
+    "bevy/Cargo.toml": "41ba12635e7934b9ffa97ec8dfc16fab734def755b67633754d418e5b431e096"
+  },
+  "binaries": {
+    "bevy": "e0e905e5de46982333f2ae1342688b6433c8e94cec775a9d0c4dda20ea1eb837",
+    "flecs": "1178e64db5d076b91c7a8c4041a5917de35cfa7b583839714dbef4b1090d95ed",
+    "air": "3e6971b8bf2d9be8fecd9d63bc44904053ea175e3e3548e66ff8a43524b8be76",
+    "teams": "6de057a5145532c1f559befdc26341e8d075265465861e05598cd987fe53a92a"
+  }
+}

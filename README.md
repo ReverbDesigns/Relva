@@ -65,7 +65,7 @@ The question and the real change call the same function, so they can't come to d
 * **Four processors answer more than three times as fast.** 240,000 questions about 4,000 teams took about 230 ms on one, and 60 on four, with the same answer. Called from JavaScript, that is 320 and 90.
 * **A slip of one line spoiled the data without a word** in 13 of 59 cases in JavaScript with undo by hand, and in none of 36 in Relva.
 
-`node bench/whatif/run.mjs` repeats the speed test in a few seconds.
+`node bench/whatif/run.mjs` repeats the test in Node in a few seconds.
 
 ## All of it, or none of it
 
@@ -323,7 +323,7 @@ The [guide](docs/guide.md) has the whole language on one page, the safety argume
 
 Shorter is faster, and each test has its own scale. Against Rust written the usual safe way, Relva was faster in three of the seven tests, level in two and slower in two. Against Rust tuned by hand, partly with `unsafe`, it was level or ahead in two of five, up to a quarter slower in two, and 2.4 times slower at counting words.
 
-**[Next to Bevy, Flecs, Odin and SQLite](bench/peers/README.md)**, the game world and the what-if questions have a page of their own. In the game world, Relva is in the fastest group, but not first, and on a processor from AMD the safe Rust version was a quarter faster. At what-if questions, only Odin with undo written by hand is ahead.
+**[Next to Bevy, Flecs, Odin and SQLite](bench/peers/README.md)**, the game world and the what-if questions have a page of their own. In the game world, Relva is in the fastest group, but not first, and on a processor from AMD the safe Rust version was a quarter faster. At what-if questions, Bevy and Flecs are 2.5 to 6 times as fast once somebody tunes them and writes the undo by hand, and Odin is ahead too. The first versions for Bevy and Flecs, also with undo by hand, took about 2 to 10 times as long as Relva. `attempt` is for everybody who would rather not write that code.
 
 It is quick because the compiler sees every use of every field, and no program can observe where a field is kept. So fields that are used together are stored together, and fields that loops scan alone get an array of their own.
 

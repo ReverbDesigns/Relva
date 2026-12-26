@@ -1,0 +1,76 @@
+{
+  "late": {
+    "title": "A flight leaves late: a few numbers change",
+    "questions": 50000,
+    "fine": 17502,
+    "rows": [
+      {
+        "way": "JavaScript, only calculates",
+        "first": 51.304500000000104,
+        "best": 23.506240000001526,
+        "median": 24.230979999997544
+      },
+      {
+        "way": "JavaScript, undo by hand",
+        "first": 211.78095999999996,
+        "best": 49.13385999999264,
+        "median": 49.94562000000769
+      },
+      {
+        "way": "JavaScript, copies everything",
+        "first": 609456.5150000001,
+        "best": 582745.030000001,
+        "median": 600476.920000001
+      },
+      {
+        "way": "Relva, one call for all",
+        "first": 278.7656000000004,
+        "best": 47.51734000000397,
+        "median": 49.27325999999994
+      },
+      {
+        "way": "Relva, one call for each",
+        "first": 202.87278000000015,
+        "best": 46.19540000000143,
+        "median": 48.0256399999962
+      }
+    ]
+  },
+  "cancel": {
+    "title": "A flight is cancelled: bookings move and disappear",
+    "questions": 5000,
+    "fine": 4667,
+    "rows": [
+      {
+        "way": "JavaScript, only calculates",
+        "first": 852.5476000000708,
+        "best": 239.66619999991963,
+        "median": 296.3372000000163
+      },
+      {
+        "way": "JavaScript, undo by hand",
+        "first": 4226.887600000009,
+        "best": 494.2857999998523,
+        "median": 503.4373999998934
+      },
+      {
+        "way": "JavaScript, copies everything",
+        "first": 749466.0999999997,
+        "best": 587934.7899999993,
+        "median": 597520.9699999959
+      },
+      {
+        "way": "Relva, one call for all",
+        "first": 2151.9052000000556,
+        "best": 370.5090000000382,
+        "median": 382.3824000000968
+      },
+      {
+        "way": "Relva, one call for each",
+        "first": 1528.7555999999313,
+        "best": 338.11040000000503,
+        "median": 343.8242000000173
+      }
+    ]
+  }
+}

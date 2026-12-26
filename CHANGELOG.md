@@ -9,6 +9,7 @@ Versions count in hundredths now, because 0.6 sounded closer to finished than it
 * **`relva profile file.rv` runs a program and shows which lines take the time,** and how much of it went to a `commit`, to lists or to the undo of an `attempt`. It watches the usual fast program, on Linux so far. [More in the guide](docs/guide.md#where-the-time-goes).
 * **`"{minutes:02}"` fills a number up with zeros,** as in many other languages. Before, it filled up with spaces and said nothing. With text, or together with `<`, it is refused.
 * **`relva --help` and `relva --version` work.** And `relva build --js` says so when Node wouldn't load the file, because `package.json` calls it `commonjs`.
+* **A fairer comparison with Bevy and Flecs, and Relva loses more of it.** [`bench/peers`](bench/peers/README.md) has tuned versions of both for the what-if questions now. With undo written by hand, they are 2.5 to 6 times as fast as `attempt`. The README used to say that only Odin was ahead.
 
 ## 0.13
 

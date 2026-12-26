@@ -1,0 +1,61 @@
+{
+  "late": {
+    "n": 50000,
+    "streams": {
+      "Flight$late": {
+        "saves": 100002,
+        "stride_bytes": 32,
+        "log_growths": 0
+      }
+    },
+    "entries_per_query": 2.00004,
+    "log_bytes_per_query": 64.00128,
+    "link_index_bytes_per_query": 0.0
+  },
+  "cancel": {
+    "n": 5000,
+    "candidate_visits": 190937,
+    "passenger_list_grow_calls": 7000,
+    "rebookings": 27727,
+    "streams": {
+      "Flight$free": {
+        "saves": 9748,
+        "stride_bytes": 48,
+        "log_growths": 0
+      },
+      "Booking$$dead": {
+        "saves": 646,
+        "stride_bytes": 32,
+        "log_growths": 0
+      },
+      "Flight$$dead": {
+        "saves": 5000,
+        "stride_bytes": 32,
+        "log_growths": 0
+      },
+      "Booking$$flight$pos": {
+        "saves": 0,
+        "stride_bytes": 80,
+        "log_growths": 0
+      },
+      "Flight$$bookings": {
+        "saves": 13081,
+        "stride_bytes": 80,
+        "log_growths": 0
+      },
+      "Flight$$bookings$$row": {
+        "saves": 0,
+        "stride_bytes": 80,
+        "log_growths": 0
+      },
+      "Booking$flight": {
+        "saves": 10228,
+        "stride_bytes": 32,
+        "log_growths": 0
+      }
+    },
+    "entries_per_query": 7.7406,
+    "log_bytes_per_query": 404.4704,
+    "link_index_bytes_per_query": 209.296
+  }
+}

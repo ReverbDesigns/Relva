@@ -1,0 +1,76 @@
+{
+  "late": {
+    "title": "A flight leaves late: a few numbers change",
+    "questions": 50000,
+    "fine": 17502,
+    "rows": [
+      {
+        "way": "JavaScript, only calculates",
+        "first": 61.55693999999983,
+        "best": 27.595400000000154,
+        "median": 36.45815999999968
+      },
+      {
+        "way": "JavaScript, undo by hand",
+        "first": 327.4651800000001,
+        "best": 55.57767999999669,
+        "median": 71.1325399999987
+      },
+      {
+        "way": "JavaScript, copies everything",
+        "first": 1471526.4150000003,
+        "best": 840888.8400000001,
+        "median": 1035278.6000000014
+      },
+      {
+        "way": "Relva, one call for all",
+        "first": 479.96247999999923,
+        "best": 45.259360000000015,
+        "median": 56.851520000000164
+      },
+      {
+        "way": "Relva, one call for each",
+        "first": 332.36580000000004,
+        "best": 48.93971999999849,
+        "median": 58.59744000000319
+      }
+    ]
+  },
+  "cancel": {
+    "title": "A flight is cancelled: bookings move and disappear",
+    "questions": 5000,
+    "fine": 4667,
+    "rows": [
+      {
+        "way": "JavaScript, only calculates",
+        "first": 1584.331800000109,
+        "best": 236.04300000006333,
+        "median": 304.46260000007896
+      },
+      {
+        "way": "JavaScript, undo by hand",
+        "first": 4501.621399999931,
+        "best": 365.2465999999549,
+        "median": 461.7183999998815
+      },
+      {
+        "way": "JavaScript, copies everything",
+        "first": 1452904.6599999992,
+        "best": 805672.8050000038,
+        "median": 1040440.6449999987
+      },
+      {
+        "way": "Relva, one call for all",
+        "first": 3574.698399999943,
+        "best": 299.2106000001513,
+        "median": 408.15739999998186
+      },
+      {
+        "way": "Relva, one call for each",
+        "first": 5943.666800000028,
+        "best": 284.53239999980724,
+        "median": 336.7414000000281
+      }
+    ]
+  }
+}
