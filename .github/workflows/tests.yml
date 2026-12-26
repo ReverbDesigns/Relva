@@ -46,6 +46,8 @@ jobs:
         run: node tests/layout.mjs
       - name: The steps that a program is made of
         run: node tests/steps.mjs
+      - name: Where a program spends its time
+        run: node tests/profile.mjs
       - name: Code blocks in the documents
         run: node tests/docs.mjs
       - name: Mistakes in an editor, while somebody types

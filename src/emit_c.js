@@ -49,7 +49,9 @@ export const gccOptions = (paranoid, lib) => [
 
 const stT = S => (S.cols.length > 1 ? 'T$' + S.name : WT[S.cols[0].w]);
 // `lib` is what emit_lib.js wrote: then there is no `main`, only doors for a program in C.
-export function emitC(prog, { runtime = 'rt.c', files = ['main.rv'], lib = null } = {}) {
+// `lines` is for `relva profile`: it says in which file and line a place is. Then every line of the C says where it comes
+// from: "/relva/0" is the program's first file, and "/relva/made" what the compiler added.
+export function emitC(prog, { runtime = 'rt.c', files = ['main.rv'], lib = null, lines = null } = {}) {
   const out = [],
     sigs = new Map(),
     w = s => out.push(s),
@@ -112,14 +114,21 @@ static inline i64 relva_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__buil
   }
   const fm = new Map(prog.funcs.map(f => [f.name, f]));
 
+  const line = pos => {
+      const [file, n] = lines(pos);
+      return `#line ${n} "/relva/${file}"\n`;
+    },
+    loops = new Map(); // a loop that tries things -> where it is
   const write = (f, head, kid, loop) => {
     const cols = new Set(),
       alias = new Map(),
       body = [];
-    let ind = '  ';
+    let ind = '  ',
+      from = !lines ? '' : loop ? loops.get(loop.s) : f.user ? line(f.inst.decl.pos) : '#line 1 "/relva/made"\n';
+    const start = from;
     const alone = lib || kid; // no threads in here
     const any = f.name.startsWith('undo$') ? '_' : ''; // what an `attempt` saves goes over in pieces of 8 bytes, whatever is in them
-    const p = s => body.push(ind + s),
+    const p = s => body.push(from + ind + s),
       cast = (t, e) => `((${t})${e})`;
     const ix = e =>
       e.k === 'l' && alias.has(e.id)
@@ -258,7 +267,15 @@ static inline i64 relva_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__buil
       return r;
     };
     const isTop = new Set();
-    const stmts = ss => ss.forEach(stmt);
+    const stmts = ss => {
+      if (!lines) return ss.forEach(stmt);
+      const outer = from;
+      for (const s of ss) {
+        if (prog.origin.has(s)) from = line(prog.origin.get(s));
+        stmt(s);
+      }
+      from = outer;
+    };
     const stmt = s => {
       switch (s.s) {
         case 'set':
@@ -409,6 +426,7 @@ static inline i64 relva_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__buil
           );
       };
     const apart = (s, v) => {
+      if (lines && !loops.has(s)) loops.set(s, from);
       const sp = `sp${s.id}`,
         { own, sums } = s.split,
         l = crew.loops.find(l => l.s === s),
@@ -488,19 +506,20 @@ static inline i64 relva_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__buil
     let first = [];
     if (loop) first = work(loop);
     else stmts(f.body);
-    w(head + ' {');
+    const top = s => w(start + s);
+    top(head + ' {');
     const ps = new Set(f.params),
       by = {};
     f.locals.forEach((t, i) => {
       if (!ps.has(i)) (by[CT[t]] ??= []).push('l' + i);
     });
-    for (const t in by) w(`  ${t === 'P' ? 'P ' + by[t].join(', ') : t + ' ' + by[t].join(', ')};`);
-    first.forEach(l => w('  ' + l));
-    for (const c of cols) w(`  ${kid ? 'KHOIST' : 'HOIST'}(${stT(c)}, ${c.name})`);
+    for (const t in by) top(`  ${t === 'P' ? 'P ' + by[t].join(', ') : t + ' ' + by[t].join(', ')};`);
+    first.forEach(l => top('  ' + l));
+    for (const c of cols) top(`  ${kid ? 'KHOIST' : 'HOIST'}(${stT(c)}, ${c.name})`);
     if (!loop && alone && again?.has(f.name))
-      w(`  if (UNLIKELY((P)__builtin_frame_address(0) < ${kid ? 'w->low' : 'rt_low'})) rt_trap(T_STACK, 0, 0, 0);`);
+      top(`  if (UNLIKELY((P)__builtin_frame_address(0) < ${kid ? 'w->low' : 'rt_low'})) rt_trap(T_STACK, 0, 0, 0);`);
     body.forEach(w);
-    w('}');
+    top('}');
   };
   if (crew)
     for (const l of crew.loops)
@@ -512,6 +531,7 @@ static inline i64 relva_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__buil
     crew.funcs.forEach(f => write(f, kid(f), true));
     crew.loops.forEach(l => write({ ...l.f }, `static void kid$${l.id}(Split *s)`, true, l));
   }
+  if (lines) w('#line 1 "/relva/made"');
   w(
     `static const char *const relva_files[] = { ${files.map(f => '"' + [...new TextEncoder().encode(f)].map(b => '\\' + b.toString(8).padStart(3, '0')).join('') + '"').join(', ')} };`,
   );
@@ -539,6 +559,7 @@ static inline i64 relva_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__buil
   );
   if (out.some(l => l.includes('#pragma omp'))) w('  #pragma omp parallel');
   w('  rt_guard();');
+  if (lines) w('  rt_profile();');
   w('#ifndef RELVA_ASAN');
   prog.stores.forEach((S, k) => w(`  ${S.name} = (${stT(S)} *)rt_col_reserve(sizeof(${stT(S)}), ${k});`));
   w('#endif');

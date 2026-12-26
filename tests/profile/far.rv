@@ -1,0 +1,6 @@
+// twice as much work as `small` in parts.rv
+pub fn far(n: int) -> float {
+  var s = 0.0
+  for i in 0..n { s = s * 0.999 + 1.0 }
+  return s
+}

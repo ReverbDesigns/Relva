@@ -1,0 +1,18 @@
+table Team { size: int }
+table Person { n: int, team: Team? = none }
+var s = 0.0
+for i in 0..5_000_000 { s += sin(float(i)) }
+for round in 0..250 {
+  let team = new Team(round)
+  for i in 0..100_000 { new Person(i, team) }
+  delete team; for p in Person { if p.n % 2 == 0 { delete p } }; commit
+  clear Person
+  commit
+}
+var xs = [(i * 7_919) % 1_000_003 for i in 0..1_000_000]
+xs.sort()
+let grid = [[i + j for j in 0..3] for i in 0..300_000]
+for i in 0..40 { var copy = grid; copy[i] = []; xs[i] = len(copy) }
+let long = [i for i in 0..2_000_000]
+for i in 0..80 { var copy = long; copy[i] = 7; xs[i] = copy[i] }
+print(s < 100.0, len(Person), args())

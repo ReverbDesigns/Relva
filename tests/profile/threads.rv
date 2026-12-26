@@ -1,0 +1,8 @@
+table T { n: int, best: int = 0 }
+for i in 0..12_000 { new T(i % 50) }
+fn cost(t: T) -> int {
+  t.n += 1
+  return sum(x.n * x.n % 7 for x in T)
+}
+par for t in T { t.best = attempt { reject cost(t) } }
+print(sum(t.best for t in T))

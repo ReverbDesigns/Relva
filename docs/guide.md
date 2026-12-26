@@ -635,6 +635,26 @@ Ship: 28 bytes for each row
 
 If a field is used in both ways, the compiler weighs them, and counts the inside of a loop as ten turns. That is a guess. It can make a program slower or faster, but it never changes what the program does. The numbers are those of a native program. A text or a list counts with its address, which takes 8 bytes, or 4 in WebAssembly (`relva layout file.rv --js`). What is in it lies elsewhere. If a file has `pub fn`s, they count as well, as in `--js` and `--lib`, while `relva run` leaves out those that the program itself never calls.
 
+### Where the time goes
+
+`relva profile file.rv` runs a program and then shows which of its lines took the time. This is [a program that builds large trees](../bench/trees.rv) and throws them away:
+
+```text
+0.23 seconds of work. A look every few milliseconds, 56 in all, found the program here:
+
+ 64%  line 7  for i in 0..10 { total += size(build(20)); clear Node; commit }
+              of that 64% commit
+ 20%  line 4  fn size(n: Node) -> int { var c = 1; if let l = n.left { c += size(l) }; if let r = n.r...
+ 16%  line 3  fn build(depth: int) -> Node { if depth == 0 { return new Node() }; return new Node(bui...
+              of that 5% new Node
+```
+
+* **It is the fast program that you see,** not one with counters in it. A timer looks about 250 times a second where the program is, and that hardly slows it down.
+* **What the compiler added counts for the line that needed it:** a `commit`, room for more rows, a copy of a list, the undo of an `attempt`. All threads of a `par for` count too.
+* **Give it a second or more of work.** With few looks, the shares can be far off, and it says so.
+* Words for the program go after `--`, as with `relva run`. What the program prints is not mixed with the report, which goes to the error output.
+* It needs gcc, and works on Linux only so far.
+
 ## Inside the compiler
 
 [A page of its own](compiler.md) follows one line of a program through all steps, and shows where in the code each promise is kept.
@@ -644,6 +664,7 @@ If a field is used in both ways, the compiler weighs them, and counts the inside
 | `src/syntax.js` | text to syntax tree |
 | `src/types.js`, `src/check.js` | types, safety rules, what each function touches |
 | `src/layout.js`, `src/show_layout.js` | which fields sit side by side in memory, and `relva layout`, which says why |
+| `src/show_profile.js`, `runtime/profile.h` | `relva profile`: the program notes where it is, and this finds the lines |
 | `src/lower.js`, `src/show_steps.js` | tables, links, `commit` and `attempt` as simple steps, and `relva steps`, which prints them |
 | `src/emit_c.js`, `src/emit_wasm.js` | simple steps to C or WebAssembly |
 | `src/split.js`, `src/crew.js`, `runtime/split.h` | the workers of a `par for` that tries things: what they need, as WebAssembly, and natively |
@@ -653,7 +674,7 @@ If a field is used in both ways, the compiler weighs them, and counts the inside
 | `src/emit_js.js`, `src/glue.js` | the module for JavaScript: what is made to measure for a program, and what is the same for all |
 | `src/emit_lib.js`, `runtime/lib.c` | the same two halves for C and C++ |
 | `runtime/maths.c` | `sin`, `cos`, `tan`, `exp`, `ln`, `pow` and `atan2`; the tables come from `runtime/tables.py` |
-| `bin/relva.js` | `run`, `build`, `check`, `effects`, `layout`, `steps`, `c`, with `--wasm`, `--js`, `--checked` and `-o` |
+| `bin/relva.js` | `run`, `build`, `check`, `effects`, `layout`, `profile`, `steps`, `c`, with `--wasm`, `--js`, `--checked` and `-o` |
 
 `npm test` runs all of these but the last, which is `npm run fuzz`:
 
@@ -665,6 +686,7 @@ If a field is used in both ways, the compiler weighs them, and counts the inside
 | `tests/lsp.mjs` | the language server, as an editor talks to it; every test program that has to be refused shows the same mistakes as `relva check` |
 | `tests/layout.mjs` | `relva layout`: the C that was made has the same groups, and the reasons are true |
 | `tests/steps.mjs` | `relva steps`: every step is shown, and it calls the same functions as the C |
+| `tests/profile.mjs` | `relva profile`: programs with known shares, threads, errors, and the C stays the same |
 | `tests/docs.mjs` | every code block in the README, in this guide and in [Inside the compiler](compiler.md) |
 | `tests/console.mjs`, `tests/visualc.mjs` | only on Windows: letters in a real console, and a library called from programs made with Visual C++ |
 | `tests/maths.mjs` | `sin` and the others: how far they are off, special values, and the same bits natively and as WebAssembly |

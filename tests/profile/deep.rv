@@ -1,0 +1,9 @@
+fn down(n: int) -> int {
+  if n < 0 { return 0 }
+  var s = 0
+  for i in 0..80 {
+    s += i * n % 7
+  }
+  return down(n + 1) + s
+}
+print(down(1))

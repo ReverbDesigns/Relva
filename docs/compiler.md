@@ -197,7 +197,7 @@ In `lower.js`, `C`, `I`, `L`, `B`, `U`, `CO` and `G` at the top of the file buil
 * **Running a program:** `host.js` puts a WebAssembly program next to the runtime, `run.js` and `disk.js` do it in Node with real files, and `crew.js` is a worker of a `par for` that tries things.
 * **Calling a program:** `emit_js.js` and `glue.js` write the module for JavaScript, `emit_lib.js` and `runtime/lib.c` the library for C.
 * **Watching a program:** `trace_lower.js` and `trace.js` serve the debugger in the playground. Without it, a finished program contains nothing of them. See [the debugger](debugger.md).
-* **Asking the compiler:** `show_layout.js` says what `layout.js` decided, for `relva layout`, and `show_steps.js` prints what `lower.js` made, for `relva steps`. `describeEffects()` in `check.js` does it for `relva effects`.
+* **Asking the compiler:** `show_layout.js` says what `layout.js` decided, for `relva layout`, and `show_steps.js` prints what `lower.js` made, for `relva steps`. For `relva profile`, `emit_c.js` writes above each line of the C which line of the program it comes from, `runtime/profile.h` notes where the program is, and `show_profile.js` brings the two together. `describeEffects()` in `check.js` does it for `relva effects`.
 * **Editors:** `lsp.js` answers with the same messages as `relva check`.
 
 ## Changing something

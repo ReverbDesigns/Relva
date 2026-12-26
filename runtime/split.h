@@ -112,7 +112,11 @@ static COLD void rt_split_start(Split *s, int workers) {
   void *kid[64]; for (; k < workers; k++) { kid[k] = (void *)_beginthreadex(0, (unsigned)KID_STACK, rt_kid_main, s, 0x10000 /* only the addresses, not the memory */, 0); if (!kid[k]) break; }
   for (int i = 0; i < k; i++) { WaitForSingleObject(kid[i], 0xFFFFFFFFu); CloseHandle(kid[i]); }
 #else
-  pthread_t kid[64]; pthread_attr_t a; sigset_t all, was; pthread_attr_init(&a); pthread_attr_setstacksize(&a, KID_STACK); sigfillset(&all); sigdelset(&all, SIGSEGV); sigdelset(&all, SIGBUS); pthread_sigmask(SIG_SETMASK, &all, &was); // signals go to the threads that were there before
+  pthread_t kid[64]; pthread_attr_t a; sigset_t all, was; pthread_attr_init(&a); pthread_attr_setstacksize(&a, KID_STACK); sigfillset(&all); sigdelset(&all, SIGSEGV); sigdelset(&all, SIGBUS);
+#ifdef RELVA_PROFILE
+  sigdelset(&all, SIGPROF);
+#endif
+  pthread_sigmask(SIG_SETMASK, &all, &was); // signals go to the threads that were there before
   for (; k < workers; k++) if (pthread_create(&kid[k], &a, rt_kid_main, s)) break;
   pthread_sigmask(SIG_SETMASK, &was, 0); pthread_attr_destroy(&a); for (int i = 0; i < k; i++) pthread_join(kid[i], 0);
 #endif

@@ -151,7 +151,13 @@ static COLD long rt_fault(void *what) { if (rt_stack_is_full(what)) rt_too_deep(
 static __attribute__((noinline, unused)) void rt_guard(void) { rt_watch_stack(rt_fault); }
 #else
 static _Thread_local char rt_alt[1 << 16];
+#ifdef RELVA_PROFILE
+#include "profile.h"
+#endif
 static COLD void rt_fault(int sig, siginfo_t *si, void *u) {
+#ifdef RELVA_PROFILE
+  if (rt_looking) siglongjmp(rt_look_over, 1);
+#endif
   P sp = 0;
 #if defined(__x86_64__) && defined(REG_RSP)
   sp = (P)((ucontext_t *)u)->uc_mcontext.gregs[REG_RSP];

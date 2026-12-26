@@ -85,6 +85,11 @@ export function check(src, { name = 'main.rv', load = null, js = false } = {}) {
     return x;
   }
 }
+// the number of the file and the line that a place is in
+const place = (files, pos) => {
+  const i = fileAt(files, pos);
+  return [i, lineCol(files[i].text, pos - files[i].base).line];
+};
 // `js` keeps the functions that JavaScript (true) or C ('C') may call, and describes them in `prog.js` for emit_js.js.
 // `lib` does the same for C. It comes from `asLib` in emit_lib.js, so that the page doesn't have to carry it
 export function compile(
@@ -102,6 +107,7 @@ export function compile(
     long,
     js,
     lib,
+    lines,
   } = {},
 ) {
   if (lib) {
@@ -121,6 +127,8 @@ export function compile(
   return {
     ...r,
     prog,
-    ...(target === 'c' ? { c: emitC(prog, { runtime, files: r.files.map(f => f.name) }) } : emitWasm(prog)),
+    ...(target === 'c'
+      ? { c: emitC(prog, { runtime, files: r.files.map(f => f.name), lines: lines && (pos => place(r.files, pos)) }) }
+      : emitWasm(prog)),
   };
 }

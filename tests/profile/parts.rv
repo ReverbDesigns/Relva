@@ -1,0 +1,12 @@
+use far from "far.rv"
+fn small() -> float {
+  var s = 0.0
+  for i in 0..60_000_000 { s = s * 0.999 + 1.0 }
+  return s
+}
+fn large() -> float {
+  var s = 0.0
+  for i in 0..180_000_000 { s = s * 0.999 + 1.0 }
+  return s
+}
+print(small() > 1.0, large() > 1.0, far(120_000_000) > 1.0)

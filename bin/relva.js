@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// relva: the Relva command line.   relva run|build|check|effects|layout|steps|c file.rv
+// relva: the Relva command line.   relva run|build|check|effects|layout|profile|steps|c file.rv
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -11,6 +11,7 @@ import { emitJs } from '../src/emit_js.js';
 import { asLib, libName } from '../src/emit_lib.js';
 import { explainLayout, layoutText } from '../src/show_layout.js';
 import { stepsText } from '../src/show_steps.js';
+import { readLooks, whereabouts, countLooks, profileText } from '../src/show_profile.js';
 import { fileLoader } from '../src/disk.js';
 import { runWasm } from '../src/run.js';
 import { serve } from '../src/lsp.js';
@@ -44,6 +45,7 @@ const HELP = `Relva 0.13
   relva check file.rv          look for mistakes only
   relva effects file.rv        show what every function reads and changes, and what deletions take along
   relva layout file.rv         show which fields lie side by side in memory, and why
+  relva profile file.rv        run it, and show which lines take the time (on Linux)
   relva steps file.rv [name]   print the simple steps that a program, or one of its functions, is made of
   relva c file.rv              print the generated C
   relva lsp                    a language server, for editors: it shows mistakes while you type
@@ -107,7 +109,7 @@ const aside = windows && /[^ -~]/.test(os.tmpdir()) && process.env.PUBLIC,
       encoding: 'utf8',
       env: { ...process.env, ...(aside ? { TMP: aside, TEMP: aside } : {}) },
     });
-export function build(c, name, paranoid, lib) {
+export function build(c, name, paranoid, lib, extra = []) {
   // `lib`: '.a', or '.so', '.dylib' and '.dll'. Returns where the result is, or null if there is no gcc
   if (mac && spawnSync('xcode-select', ['-p']).status) return null; // a Mac without Apple's tools has a `gcc` that only opens a window which offers them
   const made = inBox(name);
@@ -115,6 +117,7 @@ export function build(c, name, paranoid, lib) {
   const r = tool(
     'gcc',
     ...gccOptions(paranoid, lib),
+    ...extra,
     ...(lib === '.a'
       ? ['-c']
       : lib
@@ -161,6 +164,49 @@ if (cmd === 'check') {
   const r = compile(src, { ...from, ...(flag('--js') ? { js: true } : { js: withPub(), target: 'c', runtime: rtc }) });
   if (!r.ok) bail(r.errors);
   console.log(layoutText(explainLayout(r.prog, r.files)));
+} else if (cmd === 'profile') {
+  if (process.platform !== 'linux') {
+    console.error('`relva profile` works on Linux only so far');
+    process.exit(3);
+  }
+  const r = compile(src, { ...from, target: 'c', checked: flag('--checked'), runtime: rtc, lines: true });
+  if (!r.ok) bail(r.errors);
+  // names and lines for every place in the program, and a way from each function back to the one that called it
+  const see = [
+      '-DRELVA_PROFILE',
+      '-g1',
+      '-fno-omit-frame-pointer',
+      '-mno-omit-leaf-frame-pointer',
+      '-fno-optimize-sibling-calls',
+    ],
+    made = build(r.c, 'program', false, null, see);
+  if (!made) {
+    console.error(noGcc);
+    process.exit(3);
+  }
+  const to = inBox('looks');
+  fs.writeFileSync(to, '');
+  // without some of gcc's tricks, a program that calls itself often needs a larger stack than otherwise
+  const roomy = 'ulimit -s 262144 2>/dev/null; exec "$0" "$@"',
+    x = spawnSync('sh', ['-c', roomy, made, ...given], {
+      stdio: 'inherit',
+      env: { ...process.env, RELVA_PROFILE: to },
+    });
+  process.exitCode = x.status ?? 139;
+  if (x.signal) console.error(`stopped by ${x.signal}`);
+  const read = fs.readFileSync(to);
+  if (!read.length) {
+    console.error("the program couldn't write down where it was");
+    process.exit(3);
+  }
+  const seen = readLooks(read),
+    found = whereabouts(made, fs.readFileSync(made), [...new Set(seen.looks.flatMap(l => [...l]))], seen.begin);
+  if (!found) {
+    console.error("addr2line wasn't found. It usually comes with gcc, in a package called binutils");
+    process.exit(3);
+  }
+  // to the error output, so that what the program prints stays by itself
+  console.error('\n' + profileText(countLooks(seen.looks, found, r.prog, r.files), seen, r.files));
 } else if (cmd === 'steps') {
   const as = { js: withPub(), target: flag('--wasm') ? 'wasm' : 'c', checked: flag('--checked'), runtime: rtc },
     r = compile(src, { ...from, ...as });

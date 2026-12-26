@@ -6,6 +6,7 @@ Versions count in hundredths now, because 0.6 sounded closer to finished than it
 
 * **`relva layout file.rv` shows how the tables lie in memory, and why:** which fields are side by side, which are by themselves, how many bytes a row takes, and which line of the program was the reason. [An example](docs/guide.md#where-the-fields-lie).
 * **`relva steps file.rv` prints the simple steps that a program is made of,** with the line of the program above them and the names of its variables. `relva steps file.rv relva_commit` shows one function, also one that the compiler wrote. [An example](docs/compiler.md#one-line-all-the-way).
+* **`relva profile file.rv` runs a program and shows which lines take the time,** and how much of it went to a `commit`, to lists or to the undo of an `attempt`. It watches the usual fast program, on Linux so far. [More in the guide](docs/guide.md#where-the-time-goes).
 
 ## 0.13
 
