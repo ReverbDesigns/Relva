@@ -56,6 +56,58 @@ fn offer(s: Shift, to: Person) -> Offer = attempt {
 
 pub fn offers(s: Shift) -> [Offer] = [offer(s, p) for p in Person]
 
+// ---- why not, and what would make it possible?
+struct Reason { what: text, shifts: [Shift] } // a rule that would break, and the shifts behind it
+struct Step { shift: Shift?, who: Person } // that person takes the shift. Without a shift: they learn the oven
+struct Way { who: Person, steps: [Step], cost: int }
+
+fn breaks(p: Person, what: text) -> bool = any(x.what == what for x in problems(p))
+
+// Take the shifts away one after the other. If the rule is still broken without a shift, that one has nothing to do with it.
+fn behind(p: Person, what: text) -> [Shift] = attempt {
+  var needed: [Shift] = []
+  for s in [s for s in p.shifts] {
+    give(s, none)
+    if not breaks(p, what) { give(s, p); needed.push(s) }
+  }
+  reject needed
+}
+
+pub fn why_not(s: Shift, to: Person) -> [Reason] = attempt {
+  let before = [x.what for x in problems(to)]
+  give(s, to)
+  reject [Reason(x.what, behind(to, x.what)) for x in problems(to) where not before.contains(x.what)]
+}
+
+pub fn learn(p: Person, bakes: bool) { p.bakes = bakes }
+
+fn broken() -> [Problem] = [x for p in Person for x in problems(p)]
+
+// Every way out of a broken rule moves one of the shifts behind it, so only those are tried. That can break the next rule, for somebody else.
+fn ways_out(s: Shift, old: [text], steps: [Step], left: int) -> [Way] {
+  let next = first(x for x in broken() where not old.contains("{x.who.name} {x.what}"))
+  if next == none { return [Way(s.who!, steps, week().cost)] }
+  if left == 0 { return [] }
+  let who = next!.who; let what = next!.what; var found: [Way] = []
+  for shift in behind(who, what) where shift != s {
+    for p in Person where p != who { found += attempt { give(shift, p); reject ways_out(s, old, steps + [Step(shift, p)], left - 1) } }
+  }
+  if not who.bakes {
+    found += attempt { learn(who, true); reject if breaks(who, what) { [] } else { ways_out(s, old, steps + [Step(none, who)], left - 1) } }
+  }
+  return found
+}
+
+// The ways with the fewest changes. `most` is how many of them may come before the shift changes hands.
+pub fn ways(s: Shift, to: Person, most: int) -> [Way] {
+  let old = ["{x.who.name} {x.what}" for x in broken()]
+  for n in 0..most + 1 {
+    let found = attempt { give(s, to); reject ways_out(s, old, [], n) }
+    if len(found) > 0 { return found }
+  }
+  return []
+}
+
 pub fn call_in_ill(p: Person, day: int) {
   new Ill(p, day)
   for s in Shift where s.who == p and s.day == day { give(s, none) }

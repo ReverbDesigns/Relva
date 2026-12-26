@@ -55,7 +55,7 @@ print([f.cost for f in Flight])
 
 An `attempt` that ends in `reject` and a value is a question. This one really delays the flight and every flight behind it, adds up the minutes, and takes it all back. `pure` promises that nothing stays changed, and the compiler checks it. `par for` asks about every flight at once, on several processors: each worker has a world of its own to try things in.
 
-The question and the real change call the same function, so they can't come to disagree. [The bakery's rota](https://reverbdesigns.github.io/Relva/rota/) at the top is a small page built on that. Lift a card, and everybody shows what giving them the shift would cost and which rule it would break. Nothing has changed until you let go. All its rules are [90 lines of Relva](examples/rota/rota.rv).
+The question and the real change call the same function, so they can't come to disagree. [The bakery's rota](https://reverbdesigns.github.io/Relva/rota/) at the top is a small page built on that. Lift a card, and everybody shows what giving them the shift would cost and which rule it would break. Nothing has changed until you let go. Ask "Why not?", and it shows the shifts behind a broken rule and the changes that would make the move possible, each with its price. No rule has an explanation written for it: the program takes shifts away and looks whether the rule is still broken. Everything it knows about rotas is [142 lines of Relva](examples/rota/rota.rv).
 
 [`bench/whatif`](bench/whatif) asks such questions 50,000 times about a larger airline, in Relva and in three kinds of JavaScript, and checks that all of them give the same answers. In short, for one question:
 
