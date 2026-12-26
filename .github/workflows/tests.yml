@@ -42,6 +42,8 @@ jobs:
         run: node tests/trace.mjs
       - name: Real files on a real disk
         run: node tests/disk.mjs
+      - name: Programs that are kept
+        run: node tests/kept.mjs
       - name: How tables lie in memory, and why
         run: node tests/layout.mjs
       - name: The steps that a program is made of
@@ -100,6 +102,8 @@ jobs:
           grep -q "xcode-select --install.*runs as WebAssembly" ../said
       - name: Real files on a real disk
         run: node tests/disk.mjs
+      - name: Programs that are kept
+        run: node tests/kept.mjs
       - name: Installed into an empty project
         run: node tests/install.mjs
       - name: Test programs, four ways each
@@ -152,6 +156,8 @@ jobs:
       - *node
       - name: Real files on a real disk
         run: node tests/disk.mjs
+      - name: Programs that are kept
+        run: node tests/kept.mjs
       - name: Programs called from C and C++, and 10 random ones with the same answers as in JavaScript
         run: node tests/lib.mjs $((GITHUB_RUN_NUMBER * 1000)) 10
       - name: sin, cos, tan, exp, ln, pow and atan2, the same bits as WebAssembly
@@ -169,6 +175,8 @@ jobs:
         run: node tests/run.mjs
       - name: Real files on a real disk
         run: node tests/disk.mjs
+      - name: Programs that are kept
+        run: node tests/kept.mjs
   windows-calls:
     runs-on: windows-latest
     steps:
@@ -238,6 +246,7 @@ jobs:
           export PATH=/c/Strawberry/c/bin:$PATH; gcc --version | head -1
           node tests/run.mjs --quick
           node tests/disk.mjs
+          node tests/kept.mjs
           node tests/console.mjs
           node tests/maths.mjs $GITHUB_RUN_NUMBER
           node tests/lib.mjs $((GITHUB_RUN_NUMBER * 1000 + 500)) 10

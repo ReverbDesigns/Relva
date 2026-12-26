@@ -13,6 +13,7 @@ Versions count in hundredths now, because 0.6 sounded closer to finished than it
 
 ## 0.13
 
+* **`relva run` starts a program it knows at once.** Before, gcc made every native program anew each time, which took 1 to 3 seconds. Now the last 50 programs are kept, and one that hasn't changed starts in about a tenth of a second. A change of the program, of a file it uses, of Relva, of gcc or of the processor makes it anew. [Where they are kept](docs/guide.md#programs-that-are-kept).
 * **Fast native programs on a Mac,** with processors from Apple and from Intel, and libraries for C and C++ too. Before, `relva run` and `relva build` stopped there with `unsupported option '-fopenmp'`, because `gcc` on a Mac is Apple's clang. If Apple's tools are missing, `relva run` uses WebAssembly and says how to get them.
 * **A `par for` that tries things in an `attempt` uses all cores of a Mac.** The rows of any other `par for` take turns there, because Apple's compiler has no OpenMP. The answers are the same.
 * **The compiler's source is laid out for reading:** one statement per line instead of several, about 14,600 lines in place of 4,600. Only the layout is new. Every program compiles to the same bytes as before, and just as fast.
