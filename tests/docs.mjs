@@ -5,13 +5,14 @@
 //   ```js                      after a program: JavaScript that imports it, and has to print the block marked "text prints" after it
 //   ```c                       the same in C
 //   ```text layout             in the same place: exactly what `relva layout` says about the program
-//   ```json steps             in docs/compiler.md, after a program: each line is one of the steps that lower.js makes of it, and
+//   ```text steps              in docs/compiler.md, after a program: what `relva steps` says about its function `fly`, and
+//   ```json steps             each line is one of the steps that lower.js makes of it, as it is in memory, and
 //   ```c made                  this is a part of the C that emit_c.js writes for it
 // Every function that docs/compiler.md names has to exist in src/, and every file too.
 // A block with several files starts each one with a line such as `// shapes.rv`; the first is the main file.
 // `node tests/docs.mjs --show` prints what really happened, for writing new examples.
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import { spawnSync } from 'node:child_process'; import { fileURLToPath } from 'node:url';
-import { compile, formatError, describeEffects, effectText } from '../src/relva.js'; import { explainLayout, layoutText } from '../src/show_layout.js'; import { instantiate } from '../src/host.js';
+import { compile, formatError, describeEffects, effectText } from '../src/relva.js'; import { explainLayout, layoutText } from '../src/show_layout.js'; import { stepsText } from '../src/show_steps.js'; import { instantiate } from '../src/host.js';
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), rt = new WebAssembly.Module(fs.readFileSync(path.join(root, 'runtime/rt.wasm'))), show = process.argv.includes('--show'); let n = 0, bad = 0;
 function happens(src, refused) {
   const ps = src.split(/^\/\/ ([\w/]+\.rv)\n/m), more = new Map(); for (let i = 3; i < ps.length; i += 2) more.set(ps[i], ps[i + 1]); if (ps.length > 1) src = ps[2];
@@ -37,6 +38,7 @@ for (const f of ['README.md', 'docs/guide.md', 'docs/compiler.md']) {
   const steps = b => b.flatMap(s => [JSON.stringify(s, (k, v) => k === 'c' && v?.name ? v.name : typeof v === 'bigint' ? Number(v) : v), ...[s.body, s.a, s.b].filter(Array.isArray).flatMap(steps)]);
   for (const [, kind, body] of text.matchAll(/^```([^\n]*)\n([\s\S]*?)^```$/gm)) {
     if (kind === 'rust relva') src = body; if (kind === 'json steps') { n++; const have = new Set(compile(src, { target: 'c' }).prog.funcs.flatMap(f => steps(f.body))), gone = body.trim().split('\n').find(l => !have.has(l)); if (gone) wrong(`no such step: ${gone}`); }
+    if (kind === 'text steps') { n++; const r = compile(src, { target: 'c' }), says = stepsText(r.prog, r.files, r.ck.ty, ['fly']).text + '\n'; if (says !== body) wrong(`\`relva steps\` says something else now:\n${says}`); }
     if (kind === 'c made') { n++; if (!compile(src, { target: 'c' }).c.includes(body)) wrong('emit_c.js writes something else now'); }
   }
   for (const f of new Set([...text.matchAll(/`(\w+)\(\)`/g)].map(m => m[1]))) if (!['doomed', 'cascade'].includes(f) && !new RegExp(`^ *(export )?(function )?${f}\\(.*(\\{|,)?$`, 'm').test(all)) wrong(`there is no \`${f}()\``);

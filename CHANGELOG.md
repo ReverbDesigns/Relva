@@ -5,6 +5,7 @@ Versions count in hundredths now, because 0.6 sounded closer to finished than it
 ## After 0.13
 
 * **`relva layout file.rv` shows how the tables lie in memory, and why:** which fields are side by side, which are by themselves, how many bytes a row takes, and which line of the program was the reason. [An example](docs/guide.md#where-the-fields-lie).
+* **`relva steps file.rv` prints the simple steps that a program is made of,** with the line of the program above them and the names of its variables. `relva steps file.rv relva_commit` shows one function, also one that the compiler wrote. [An example](docs/compiler.md#one-line-all-the-way).
 
 ## 0.13
 

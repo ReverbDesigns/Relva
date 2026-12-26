@@ -68,14 +68,30 @@ Bird: 9 bytes for each row
             1 byte   whether it was deleted
 ```
 
-**`lower.js`** turns `b.x += b.flock.speed * dt` into ten steps. Here are two of them, as they are in memory while the compiler works:
+**`lower.js`** turns the loop into simple steps. `relva steps file.rv fly` shows them:
 
-```json steps
-{"s":"set","id":4,"e":{"k":"col","t":"r","c":"Bird$flock","i":{"k":"l","t":"r","id":3}}}
-{"s":"cst","c":"Bird$x","i":{"k":"l","t":"r","id":8},"e":{"k":"l","t":"f32","id":11}}
+```text steps
+f0_fly(dt: f32)   # line 3: fn fly(dt: f32) { for b in Bird { b.x += b.flock.speed * dt } }
+  v1: i32 = n$Bird
+  for b: row in 0..v1   # in any order
+    v3: row = b
+    v4: row = Bird$flock[v3]
+    v5: row = v4
+    v6: f32 = Flock$speed[v5]
+    v7: f32 = v6 * dt
+    v8: row = b
+    v9: f32 = Bird$x[v8]
+    v10: f32 = v9 + v7
+    v11: f32 = v10
+    Bird$x[v8] = v11
+  return
 ```
 
-The first one says: variable 4 becomes what stands in the column `Bird$flock` at the row in variable 3. The second one says: put variable 11 into the column `Bird$x`, at the row in variable 8.
+Every step does one thing with a few numbers. `Bird$x[v8]` is the column of the field `x` at the row in `v8`. That some of them only copy a number doesn't matter, because gcc and the browser remove such copies. In memory, a step is a plain object. This is the last one of the loop:
+
+```json steps
+{"s":"cst","c":"Bird$x","i":{"k":"l","t":"r","id":8},"e":{"k":"l","t":"f32","id":11}}
+```
 
 **`emit_c.js`** writes the same steps as C, and leaves it to gcc to make them fast:
 
@@ -181,7 +197,7 @@ In `lower.js`, `C`, `I`, `L`, `B`, `U`, `CO` and `G` at the top of the file buil
 * **Running a program:** `host.js` puts a WebAssembly program next to the runtime, `run.js` and `disk.js` do it in Node with real files, and `crew.js` is a worker of a `par for` that tries things.
 * **Calling a program:** `emit_js.js` and `glue.js` write the module for JavaScript, `emit_lib.js` and `runtime/lib.c` the library for C.
 * **Watching a program:** `trace_lower.js` and `trace.js` serve the debugger in the playground. Without it, a finished program contains nothing of them. See [the debugger](debugger.md).
-* **Asking the compiler:** `show_layout.js` says what `layout.js` decided, for `relva layout`. `describeEffects()` in `check.js` does it for `relva effects`.
+* **Asking the compiler:** `show_layout.js` says what `layout.js` decided, for `relva layout`, and `show_steps.js` prints what `lower.js` made, for `relva steps`. `describeEffects()` in `check.js` does it for `relva effects`.
 * **Editors:** `lsp.js` answers with the same messages as `relva check`.
 
 ## Changing something

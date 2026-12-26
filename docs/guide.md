@@ -644,7 +644,7 @@ If a field is used in both ways, the compiler weighs them, and counts the inside
 | `src/syntax.js` | text to syntax tree |
 | `src/types.js`, `src/check.js` | types, safety rules, what each function touches |
 | `src/layout.js`, `src/show_layout.js` | which fields sit side by side in memory, and `relva layout`, which says why |
-| `src/lower.js` | tables, links, `commit` and `attempt` as simple steps |
+| `src/lower.js`, `src/show_steps.js` | tables, links, `commit` and `attempt` as simple steps, and `relva steps`, which prints them |
 | `src/emit_c.js`, `src/emit_wasm.js` | simple steps to C or WebAssembly |
 | `src/split.js`, `src/crew.js`, `runtime/split.h` | the workers of a `par for` that tries things: what they need, as WebAssembly, and natively |
 | `runtime/rt.c` | memory, text, numbers, sorting, drawing; `build-runtime.sh` makes the WebAssembly version with clang |
@@ -653,7 +653,7 @@ If a field is used in both ways, the compiler weighs them, and counts the inside
 | `src/emit_js.js`, `src/glue.js` | the module for JavaScript: what is made to measure for a program, and what is the same for all |
 | `src/emit_lib.js`, `runtime/lib.c` | the same two halves for C and C++ |
 | `runtime/maths.c` | `sin`, `cos`, `tan`, `exp`, `ln`, `pow` and `atan2`; the tables come from `runtime/tables.py` |
-| `bin/relva.js` | `run`, `build`, `check`, `effects`, `layout`, `c`, with `--wasm`, `--js`, `--checked` and `-o` |
+| `bin/relva.js` | `run`, `build`, `check`, `effects`, `layout`, `steps`, `c`, with `--wasm`, `--js`, `--checked` and `-o` |
 
 `npm test` runs all of these but the last, which is `npm run fuzz`:
 
@@ -664,6 +664,7 @@ If a field is used in both ways, the compiler weighs them, and counts the inside
 | `tests/cost.mjs` | costs follow the size of a change and not the size of the tables, and a busy loop is as fast in the main program as in a function |
 | `tests/lsp.mjs` | the language server, as an editor talks to it; every test program that has to be refused shows the same mistakes as `relva check` |
 | `tests/layout.mjs` | `relva layout`: the C that was made has the same groups, and the reasons are true |
+| `tests/steps.mjs` | `relva steps`: every step is shown, and it calls the same functions as the C |
 | `tests/docs.mjs` | every code block in the README, in this guide and in [Inside the compiler](compiler.md) |
 | `tests/console.mjs`, `tests/visualc.mjs` | only on Windows: letters in a real console, and a library called from programs made with Visual C++ |
 | `tests/maths.mjs` | `sin` and the others: how far they are off, special values, and the same bits natively and as WebAssembly |

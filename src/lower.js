@@ -48,6 +48,7 @@ export class Lower {
     this.rootKinds = new Map();
     this.lb = 0;
     this.vmap = new Map();
+    this.origin = new Map(); // the first step of a statement -> where the statement is. For `relva steps`
   }
   run() {
     const ck = this.ck;
@@ -83,6 +84,7 @@ export class Lower {
       frame: this.frame,
       tables: this.tables,
       plan: this.plan,
+      origin: this.origin,
       js,
     };
   }
@@ -356,6 +358,7 @@ export class Lower {
       return l;
     });
     f(ps);
+    fn.vars = this.vmap;
     [
       this.fn,
       this.out,
@@ -1043,7 +1046,11 @@ export class Lower {
     return r;
   }
   stmt(s) {
-    if (!this.dead) this['s' + s.s](s);
+    if (this.dead) return;
+    const { out } = this,
+      n = out.length;
+    this['s' + s.s](s);
+    if (out.length > n && !this.origin.has(out[n])) this.origin.set(out[n], s.pos);
   }
   bindVar(v, l, own, fr) {
     const m = {
