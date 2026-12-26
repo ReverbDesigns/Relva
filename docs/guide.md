@@ -210,6 +210,7 @@ The preview can't disagree with the deletion, because both use the same code. A 
 * **For more than numbers, ask the rows.** `doomed(o)` is true for a marked one, as in `worth`.
 * **`cascade()` is more than a question.** It says how many rows it marked. Outside an `attempt` those marks stay, and the rows go at the next `commit`, even if you change their links after it. Without it, only the `commit` decides who goes along.
 * **It empties no links.** Ada's review stays, without a name. But until the `commit`, `review.by` still shows her, and `doomed(review.by)` is true.
+* **Marked rows still show everywhere until the `commit`:** in loops, sums and lists made from a table, in `len(T)`, `first(T)` and `T[key]`, and behind every link, in lists, `back` lists and enums too. So a question about what would be left has to leave them out itself: `sum(o.total for o in Order where not doomed(o))`. Nothing tells you if you forget one.
 * **It can run where a `commit` can't:** inside `attempt`, inside a loop over a table, and in the middle of an expression. In a `par for` it has to be inside an `attempt`.
 
 ## The language

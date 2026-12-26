@@ -1330,7 +1330,7 @@ class Checker {
     for (const l of this.fx.loops) {
       if (l.walks) this.err(`${what} can't run while looping over ${l.walks}`, pos, 'commit moves rows around: `delete` inside the loop, then `commit` after it');
       if (l.expr) this.err(`${what} can't run in the middle of an expression`, pos, 'values computed earlier on this line might no longer exist: give it its own statement');
-      if (l.attempt) this.err(`${what} can't run inside \`attempt\``, pos, 'a commit is final, so it cannot be rolled back: commit after the block');
+      if (l.attempt) this.err(`${what} can't run inside \`attempt\``, pos, 'a commit is final, so it cannot be rolled back: commit after the block. In here, `cascade()` marks what would go. The marked rows still show everywhere: in loops, `len`, `first`, `T[key]`, links, lists, `back` lists and enums. Leave them out with `not doomed(...)`');
     }
     const roots = this.liveVars().filter(v => this.ty.hasLink(v.t));
     for (const v of roots) if (this.ty.fragile(v.t)) { this.fx.weak.add(v); v.everWeak = true; v.weakPos = pos; }
