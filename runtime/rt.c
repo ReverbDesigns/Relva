@@ -409,10 +409,15 @@ RT(rt_put_fixed) void rt_put_fixed(f64 x, i32 p) { // exact, ties away from zero
   rt_put(t + i, 400 - i - p); if (p) { rt_put(".", 1); rt_put(t + 400 - p, p); }
 }
 RT(rt_pad_begin) void rt_pad_begin(void) { rt_put("", 0); rt_mark = rt_cur->n; }
-RT(rt_pad_end) void rt_pad_end(i32 w, i32 left) {
+RT(rt_pad_end) void rt_pad_end(i32 w, i32 how) { // 0: spaces in front, 1: spaces behind, 2: zeros in front, after a minus
   Buf *b = rt_cur; i64 n = 0, len = b->n - rt_mark; for (i64 i = 0; i < len; i++) n += (b->p[rt_mark + i] & 0xC0) != 0x80;
   if (n >= w) return; i64 k = w - n; if (b->n + k > b->cap) rt_more(b, k);
-  if (left) memset(b->p + b->n, ' ', (size_t)k); else { memmove(b->p + rt_mark + k, b->p + rt_mark, (size_t)len); memset(b->p + rt_mark, ' ', (size_t)k); } b->n += k;
+  if (how == 1) memset(b->p + b->n, ' ', (size_t)k);
+  else {
+    i64 at = how == 2 && b->p[rt_mark] == '-'; char c = how == 2 ? b->p[rt_mark + at] : 0, with = c >= '0' && c <= '9' ? '0' : ' '; if (with == ' ') at = 0; // `inf` and `nan` get spaces
+    memmove(b->p + rt_mark + at + k, b->p + rt_mark + at, (size_t)(len - at)); memset(b->p + rt_mark + at, with, (size_t)k);
+  }
+  b->n += k;
 }
 
 // ---------------------------------------------------------------- text: immutable bytes with a reference count; null is ""

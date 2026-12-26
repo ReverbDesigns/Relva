@@ -232,9 +232,16 @@ export function lex(src, base = 0) {
         fmt = null;
       if (colon >= 0 && /^[<>]?\d*(\.\d+)?$/.test(src.slice(colon + 1, i)) && i > colon + 1) {
         const m = /^([<>]?)(\d*)(?:\.(\d+))?$/.exec(src.slice(colon + 1, i));
-        fmt = { left: m[1] === '<', width: +(m[2] || 0), prec: m[3] === undefined ? -1 : +m[3] };
+        fmt = {
+          left: m[1] === '<',
+          width: +(m[2] || 0),
+          prec: m[3] === undefined ? -1 : +m[3],
+          zeros: /^0\d/.test(m[2]),
+        };
         end = colon;
         if (fmt.prec > 17) fail('at most 17 decimals', colon + 1);
+        if (fmt.zeros && fmt.left)
+          fail('zeros behind a number would make it another number', colon + 1, 'leave out the `<` or the `0`');
       }
       if (!src.slice(p0, end).trim()) fail('this `{}` is empty', p0 - 1, 'write \\{ for a plain brace');
       if (cur) parts.push(cur);

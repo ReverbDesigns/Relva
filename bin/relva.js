@@ -29,7 +29,12 @@ if (cmd === 'lsp' && !file) {
   serve();
   await new Promise(() => {});
 } // it runs until the editor ends it. Some editors add `--stdio`, which is how it talks anyway
-const odd = flags.find(f => !['--wasm', '--checked', '--paranoid', '--js', '--lib'].includes(f));
+const HELP_WANTED = ['--help', '-h', 'help'].find(w => w === cmd || flag(w)),
+  VERSION_WANTED = flag('--version');
+const odd =
+  HELP_WANTED || VERSION_WANTED
+    ? null
+    : flags.find(f => !['--wasm', '--checked', '--paranoid', '--js', '--lib'].includes(f));
 if (odd) {
   console.error(`I don't know the option ${odd}`);
   process.exit(2);
@@ -52,9 +57,13 @@ const HELP = `Relva 0.13
 
   --checked   stop when a whole number overflows (off by default, like Rust's release mode)
   --paranoid  native build with every memory detector on, and a leak check at exit`;
-if (!cmd || !file) {
+if (VERSION_WANTED) {
+  console.log(HELP.split('\n')[0]);
+  process.exit(0);
+}
+if (HELP_WANTED || !cmd || !file) {
   console.log(HELP);
-  process.exit(cmd ? 2 : 0);
+  process.exit(HELP_WANTED || !cmd ? 0 : 2);
 }
 if (more.length && cmd !== 'steps') {
   console.error(`I don't know what to do with \`${more[0]}\`. Words for the program itself go after \`--\``);
@@ -284,6 +293,24 @@ function buildJs() {
   console.log(
     `${path.relative('.', out)}, ${(x.text.length / 1024).toFixed(0)} KB. JavaScript can call ${r.prog.js.doors.map(d => d.name).join(', ')}${without}`,
   );
+  const own = /\.js$/.test(out) && kindOf(path.dirname(out));
+  if (own?.type === 'commonjs')
+    console.log(
+      `Node won't load it as it is, because ${path.relative('.', own.at)} says "type": "commonjs". Make it "module" there, or build with \`-o ${path.basename(out, '.js')}.mjs\`. Web pages don't mind`,
+    );
+}
+// what the nearest package.json says about files that end in `.js`
+function kindOf(dir) {
+  for (let up; dir !== up; up = dir, dir = path.dirname(dir)) {
+    const at = path.join(dir, 'package.json');
+    if (fs.existsSync(at))
+      try {
+        return { at, type: JSON.parse(fs.readFileSync(at, 'utf8')).type };
+      } catch {
+        return null;
+      }
+  }
+  return null;
 }
 function buildLib() {
   // the name of the file says what kind of library it is and what all its names begin with

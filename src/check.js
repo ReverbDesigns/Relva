@@ -1386,6 +1386,8 @@ export class Checker {
         const x = this.ex(p.e);
         this.showable(x, p.e.pos);
         if (p.fmt && p.fmt.prec >= 0 && !isNum(x.t)) this.err('decimals only apply to numbers', p.e.pos);
+        if (p.fmt?.zeros && !isNum(x.t))
+          this.err('only numbers can be filled up with zeros', p.e.pos, 'leave out the `0` in front of the width');
         return { e: x, fmt: p.fmt };
       }),
     };

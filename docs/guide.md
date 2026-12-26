@@ -261,7 +261,7 @@ without 1 Oak Ave: 20
 | `enum Shape { Circle(r: float), Dot }` | one of several shapes, taken apart with `match` |
 | `table T { a: int, b: U? }` | rows; `new T(1)` adds one |
 | `id: int key` | fast lookup: `T[5]` gives a `T?`. A key never changes, so a link in it can only be a `U?` if no row of `U` is ever deleted for good |
-| `kids: back Person.parent` | every row that links here, always up to date |
+| `kids: back Person.parent` | every row that links here, always up to date. A loop over `p.kids` can't change `parent`, because that would change the list it walks. Loop over a copy: `for k in [k for k in p.kids] { k.parent = none }` |
 | `delete x`, `commit`, `clear T`, `doomed(x)` | mark a row, remove all marked rows, mark a whole table, ask whether a row is marked. In an `attempt` that always ends in `reject`, a `commit` is only tried |
 | `cascade()`, `doomed()` | mark every row that the next `commit` would take along; list how many rows of each table are marked, and how many links to them would be emptied |
 | `if let`, `let ... else`, `while let`, `??`, `?.`, `!` | dealing with what may be missing |
@@ -273,14 +273,16 @@ without 1 Oak Ave: 20
 | `fn f(a: int) -> int { }`, `fn f(a: int) -> int = a + 1` | functions; leave the types out and it works for any type that fits |
 | `fn f(mut a: int)`, called as `f(mut x)` | the function may change your variable, and both sides say so |
 | `pure fn` | promises to change nothing, and the compiler checks it. What it only tries and takes back is fine |
-| `par for x in T { }` | runs on all processors, if the compiler can prove that is safe; the answer is the same on any number of them. It may [ask what if](#what-if) for every row |
+| `par for x in T { }` | runs on all processors, if the compiler can prove that is safe; the answer is the same on any number of them. It may [ask what if](#what-if) for every row. Its rows can't add to one list. Keep each answer in a field of the row, and collect them after the loop |
 | `attempt { ... reject ... } else { ... }` | all of the block happens, or none of it |
 | `let x = attempt { ... reject value }` | none of the block happens, and `x` is the answer to "what if?" |
-| `"{name} is {x:.2}"` | text with values in it |
+| `"{name} is {x:.2}"` | text with values in it, here with two decimals. [More](#a-longer-example) about width and zeros |
 | `use area from "shapes.rv"`, `pub fn` | bring in a name from another file, share one |
 | `read_file write_file append_file args` | files, and the words the program was started with |
 
-A longer example, with keys, optionals and formatting:
+### A longer example
+
+With keys, optionals and formatting:
 
 ```rust relva
 table Word { spelling: text key, count: int = 0 }
@@ -297,6 +299,17 @@ print("share of 'to': {float(Word["to"]?.count ?? 0) / 6:.2}")
 be  2
 to  2
 share of 'to': 0.33
+```
+
+Behind the `:` stands how a value should look. A number is the least width, `<` puts the spaces behind the value instead of in front, a `0` in front of the width fills a number up with zeros, and `.2` means two decimals:
+
+```rust relva
+let price = 4.5
+print("{9:02}:{5:02} | {price:6.2} | {price:06.2} | {"tea":<5} | {"tea":5} |")
+```
+
+```text prints
+09:05 |   4.50 | 004.50 | tea   |   tea |
 ```
 
 `where` takes the same conditions as `if`. So it can skip what is missing, and name what it finds:
@@ -447,6 +460,8 @@ error: `save` writes a file, so it can't run inside `attempt`
 ## From JavaScript
 
 `relva build game.rv --js` writes `game.js`, a module for web pages and Node, and `game.d.ts`, which describes it to editors and TypeScript. JavaScript can call every function of `game.rv` that is marked `pub`.
+
+Node wants to know that the file is a module. Write `"type": "module"` into your `package.json`, or give the file another ending: `relva build game.rv --js -o game.mjs`. Some versions of `npm init -y` write `"type": "commonjs"`, and then Node refuses `game.js`. Web pages take both.
 
 ```rust relva
 pub table Player { name: text, x: float = 0.0 }

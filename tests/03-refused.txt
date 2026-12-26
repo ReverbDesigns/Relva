@@ -1,3 +1,11 @@
+=== zeros in front of text
+print("{"a":03}")
+//! only numbers can be filled up with zeros
+//! leave out the `0` in front of the width
+=== zeros behind a number
+print("{5:<03}")
+//! zeros behind a number would make it another number
+//! leave out the `<` or the `0`
 === use after delete
 table N { v: int }
 let a = new N(1)

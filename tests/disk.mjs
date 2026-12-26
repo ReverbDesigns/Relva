@@ -27,6 +27,14 @@ for (const how of [[], ['--wasm']]) {
   is(name('200,000 calls inside each other'), run('deep.rv', '200000'), '200000'); is(name('without end'), run('deep.rv', '-1'), 'stopped: too much recursion: a function kept calling itself');
   is(name('a stop in another file'), run('lib/main.rv'), 'stopped at line 2 of lib/side.rv: index 5 is outside a list of length 2');
 }
+{ const cli = (...a) => { const r = spawnSync('node', [relva, ...a], { cwd: dir, encoding: 'utf8' }); return [r.status, r.stdout + r.stderr]; }, { version } = JSON.parse(fs.readFileSync(path.join(path.dirname(relva), '../package.json'), 'utf8')); // asking for help is no mistake
+  for (const w of ['--help', '-h', 'help']) { const [code, said] = cli(w); is(`relva ${w}`, code + ' ' + /^Relva [\d.]+\n\n  relva run file\.rv /.test(said), '0 true'); }
+  const [, a, b] = version.split('.'); is('relva --version', cli('--version').join(), `0,Relva 0.${a}${b}\n`); is('an option that nobody knows', cli('--halp').join(), "2,I don't know the option --halp\n"); is('a word alone', cli('run')[0], 2);
+  // Node takes the nearest package.json at its word about files that end in .js
+  fs.mkdirSync(at('web/deep'), { recursive: true }); fs.writeFileSync(at('web/two.rv'), 'pub fn two() -> int = 2\n');
+  for (const [type, warns] of [['"commonjs"', true], ['"module"', false], [null, false]]) { fs.writeFileSync(at('web/package.json'), type ? `{ "type": ${type} }` : '{}'); is(`a module where package.json says ${type}`, /Node won't load it as it is/.test(cli('build', 'web/two.rv', '--js', '-o', 'web/deep/two.js')[1]), warns); }
+  fs.writeFileSync(at('web/package.json'), '{ "type": "commonjs" }'); is('and as .mjs', /Node won't/.test(cli('build', 'web/two.rv', '--js', '-o', 'web/deep/two.mjs')[1]), false);
+  const load = f => spawnSync('node', ['-e', `import('./web/deep/${f}').then(m => m.start()).then(w => console.log(w.two()), () => console.log('no'))`], { cwd: dir, encoding: 'utf8' }).stdout.trim(); is('Node loads the .mjs', load('two.mjs'), '2'); is("and not the .js, so the warning is true", load('two.js'), 'no'); }
 const far = at('東京 Ж'), o = { cwd: far, encoding: 'utf8', env: { ...process.env, TMPDIR: far, TEMP: far, TMP: far } }, there = (...a) => { const r = spawnSync('node', [relva, ...a], o); return r.stdout + r.stderr; }; // gcc for Windows can't write into every folder
 fs.mkdirSync(far); fs.writeFileSync(path.join(far, 'ö.rv'), 'print("here")\n'); is('run in a folder with a name in other letters', there('run', 'ö.rv'), 'here\n'); is('build there', there('build', 'ö.rv') + spawnSync(path.join(far, 'ö'), o).stdout, 'here\n'); is('nothing else left there', fs.readdirSync(far).sort().join(), windows ? 'ö.exe,ö.rv' : 'ö,ö.rv');
 fs.rmSync(dir, { recursive: true, maxRetries: 9 }); console.log(`${n - bad} of ${n} disk checks pass`); process.exit(bad ? 1 : 0);

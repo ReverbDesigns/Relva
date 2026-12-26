@@ -3457,7 +3457,7 @@ export class Lower {
           I(f.prec),
         ]);
       else this.show(p.v.t, l);
-      if (f?.width) this.callv('rt_pad_end', [I(f.width), I(f.left ? 1 : 0)]);
+      if (f?.width) this.callv('rt_pad_end', [I(f.width), I(f.left ? 1 : f.zeros ? 2 : 0)]);
     }
   }
   parts(h) {
