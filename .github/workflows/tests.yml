@@ -22,6 +22,11 @@ jobs:
           node-version: 22
       - name: Test programs, four ways each
         run: node tests/run.mjs
+  linux-trials:
+    runs-on: ubuntu-latest
+    steps:
+      - *code
+      - *node
       - name: What you try is what you get, 40 random programs with a `commit` in an `attempt`
         run: node tests/trials.mjs $((GITHUB_RUN_NUMBER * 1000)) 40 40
   linux-calls:
