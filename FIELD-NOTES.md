@@ -856,4 +856,6 @@ With up to 20,000 rows and a `commit` in each frame that takes 1 or 2% of them, 
 
 **Now:** native programs and libraries work, and all test programs give the same answers as on Linux and Windows, down to the last bit of `sin` and `pow`. A `par for` that tries things has workers of its own, which don't need OpenMP. Without the tools, `relva run` says so and uses WebAssembly.
 
+**Measured** on GitHub's Mac, a virtual one with three cores of an M1: 240,000 questions from `bench/whatif/teams.rv` took 229 ms on one core, 129 ms on two and 67 ms on three. Five small programs from `bench` ran 1.5 to 2.6 times as fast as in WebAssembly.
+
 **Still open:** the rows of any other `par for` take turns on a Mac.

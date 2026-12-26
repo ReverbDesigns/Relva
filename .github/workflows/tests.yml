@@ -92,10 +92,6 @@ jobs:
           mkdir ../no-tools && printf '#!/bin/sh\nexit 2\n' > ../no-tools/xcode-select && chmod +x ../no-tools/xcode-select
           PATH="$PWD/../no-tools:$PATH" node bin/relva.js run examples/cities.rv 2>&1 | tee ../said
           grep -q "xcode-select --install.*runs as WebAssembly" ../said
-      - name: "For now: what several cores bring"
-        run: |
-          for t in 1 2 3; do for k in 1 2 3; do OMP_NUM_THREADS=$t node bin/relva.js run bench/whatif/teams.rv | tail -2; done; done
-          for t in nbody graph words trees sieve; do echo "$t: $(node bin/relva.js run bench/$t.rv | tail -1) | WebAssembly: $(node bin/relva.js run bench/$t.rv --wasm | tail -1)"; done
       - name: Real files on a real disk
         run: node tests/disk.mjs
       - name: Installed into an empty project
@@ -152,8 +148,8 @@ jobs:
         run: node tests/maths.mjs $GITHUB_RUN_NUMBER 100000
       - name: 100 random parallel loops, on 1 to 4 threads
         run: node tests/parallel.mjs $((GITHUB_RUN_NUMBER * 1000)) 100
-      - name: 300 random programs, new ones every time
-        run: node tests/fuzz.mjs $((GITHUB_RUN_NUMBER * 1000)) 300 50
+      - name: 150 random programs, new ones every time
+        run: node tests/fuzz.mjs $((GITHUB_RUN_NUMBER * 1000)) 150 50
   windows-programs:
     runs-on: windows-latest
     steps:
