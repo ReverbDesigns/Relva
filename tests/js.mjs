@@ -236,6 +236,7 @@ pub fn add(n: int) -> P = new P(n, none)
 pub fn all_rows() -> [P] = [p for p in P]
 pub fn drop_odd() { for p in P where p.n % 2 == 1 { delete p }; commit }`); const w = await start(), kept = []; for (let i = 0; i < 400; i++) { const p = w.add(i); if (i % 40 === 0) kept.push(p); }
   await collect(); const before = w.$places(); assert.ok(before <= 401); for (let round = 0; round < 8; round++) { let s = 0; for (const p of w.all_rows()) s += p.n; assert.equal(s, round < 4 ? 79800 : 39800); await collect(); if (round === 3) w.drop_odd(); kept.forEach((p, i) => assert.equal(p.n, i * 40)); } // the same places serve again and again
+  for (let i = 0; i < 200 && w.$places() > 810; i++) { await new Promise(r => setTimeout(r, 10)); await collect(); } // Node hears of forgotten rows some time after they are gone, and on a busy computer that takes longer
   assert.ok(w.$places() <= 810, `${w.$places()} places for 400 rows`); assert.equal(w.all_rows()[20], kept[1]); assert.equal(w.$end(), 0);
 });
 await test('rows against a model, through thousands of deletions', async load => {
