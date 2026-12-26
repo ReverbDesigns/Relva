@@ -357,7 +357,7 @@ The server is shared, so times vary, and small differences mean little. Up to ve
 
 ## Run it on your computer
 
-You need [Node](https://nodejs.org) 20 or newer. With `gcc`, on Linux or Windows, programs become fast native ones. Without it, they run as WebAssembly. On Windows, `winget install BrechtSanders.WinLibs.POSIX.UCRT` brings a `gcc` that fits.
+You need [Node](https://nodejs.org) 20 or newer. With `gcc`, on Linux, Windows or a Mac, programs become fast native ones. Without it, they run as WebAssembly. On Windows, `winget install BrechtSanders.WinLibs.POSIX.UCRT` brings a `gcc` that fits, and on a Mac `xcode-select --install` does.
 
 To use it in a project of your own:
 
@@ -431,7 +431,7 @@ What it can't do yet:
 * It has no packages, and functions can't be stored in variables. It has no network of its own either, but JavaScript can bring one.
 * File access is basic: whole text files, with no way to ask why one could not be opened.
 * Deleting one row at a time from a very large table is slow, because each `commit` looks at every link that could point at it. Deleting many together is cheap, and so is only asking what a deletion would take along, if the tables have `back` lists.
-* Native programs have been tried only on 64-bit Linux and Windows, on processors from Intel and AMD. In a browser and in a C library, the rows of a `par for` take turns, unless the loop tries things with `attempt` and you [allow it more threads](docs/guide.md#what-if).
+* Native programs have been tried on 64-bit Linux and Windows with processors from Intel and AMD, and on Macs with processors from Apple and Intel. In a browser, in a C library and on a Mac, the rows of a `par for` take turns, unless the loop [tries things with `attempt`](docs/guide.md#what-if).
 
 If you find a program that compiles and then crashes, that is a bug worth reporting.
 

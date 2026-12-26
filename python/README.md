@@ -2,7 +2,7 @@
 
 **Code that can change its mind.** [Relva](https://github.com/ReverbDesigns/Relva) is a programming language with undo built in. This package brings the whole compiler and the `relva` command to people who install things with `pip`.
 
-You need [Node](https://nodejs.org) 20 or newer, because the compiler runs in it. With `gcc`, on Linux or Windows, programs become fast native ones. Without it, they run as WebAssembly.
+You need [Node](https://nodejs.org) 20 or newer, because the compiler runs in it. With `gcc`, on Linux, Windows or a Mac, programs become fast native ones. Without it, they run as WebAssembly.
 
 ```sh
 pip install relva

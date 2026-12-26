@@ -159,7 +159,7 @@ print(all, len(Job))
 
 * **Every worker has a world of its own**, so a trial may change anything in it: other rows, links, new rows and deletions. What stays is what a `par for` may always change: numbers, bools and links in its own row, and sums.
 * **The answer is the same on any number of processors**, and if a trial stops the program, it stops at the same row with the same message.
-* **It pays off when the questions take a few milliseconds in all.** The program measures its first rows, and starts more workers only if that saves time. It does so natively, on Linux and Windows, and with `relva run --wasm`. In [JavaScript](#from-javascript) and in [a C library](#from-c-and-c) you say how many threads it may use, because there the program is a guest.
+* **It pays off when the questions take a few milliseconds in all.** The program measures its first rows, and starts more workers only if that saves time. It does so natively, on Linux, Windows and Macs, and with `relva run --wasm`. In [JavaScript](#from-javascript) and in [a C library](#from-c-and-c) you say how many threads it may use, because there the program is a guest.
 * **Each worker needs memory of its own** for what its trials can change. Natively that is a copy of those columns, and as WebAssembly a copy of everything.
 
 ### What would go along?
@@ -546,10 +546,10 @@ room 1: shoot: `p`: this Player is gone
 * **There can be up to 4,095 worlds at a time**, such as one for every match on a server. If the tables of a program have 20 columns in all, Linux has room for about 1,600. In a library, a table can hold 268 million rows. Each has its own rows, and a row that ends up in the wrong world is an error. A row knows its world, so reading a field needs only the row. All worlds of a library together take calls from one thread at a time.
 * **A world is a pointer that nobody follows either.** After `game_world_end(w)` it is recognized as ended, and so are all its rows. `error` and `print` get what you put into `user`, so they know whose world it is.
 * **It starts no threads unless you allow it.** After `game_world_threads(w, 4)`, a `par for` that [asks what if](#what-if) may use four of them. They end before the call does. The rows of any other `par for` take turns. A Linux from before 2022 needs `-pthread` at the end of the line above.
-* **`-o libgame.so` makes a shared library**, for engines and languages that load one while they run. On Windows that is `-o game.dll`, and it comes with `game.lib` for programs made with Visual C++.
+* **`-o libgame.so` makes a shared library**, for engines and languages that load one while they run. On Windows that is `-o game.dll`, and it comes with `game.lib` for programs made with Visual C++. On a Mac it is `-o libgame.dylib`.
 * **`--paranoid` turns every memory detector on**, in your part too if you add `-fsanitize=address,undefined`. Then a text used after `game_world_tidy` is found at once. `gcc` for Windows has no memory detectors. There `--paranoid` checks only numbers, and that all memory is given back.
 
-A library needs `gcc`, on Linux or Windows. It runs on every computer of the same kind. What `draw_...` draws isn't shown, `args()` is empty, and a function that changes a variable of its caller is left out, as the build tells you.
+A library needs `gcc`, on Linux, Windows or a Mac. It runs on every computer of the same kind. What `draw_...` draws isn't shown, `args()` is empty, and a function that changes a variable of its caller is left out, as the build tells you.
 
 A call takes 5 to 10 ns, reading a field 2 to 3 ns, a change from one world to another about 35 ns, and handing over 10,000 positions as a list about a hundredth of a millisecond.
 
