@@ -6,6 +6,7 @@ Versions count in hundredths now, because 0.6 sounded closer to finished than it
 
 * **Fast native programs on a Mac,** with processors from Apple and from Intel, and libraries for C and C++ too. Before, `relva run` and `relva build` stopped there with `unsupported option '-fopenmp'`, because `gcc` on a Mac is Apple's clang. If Apple's tools are missing, `relva run` uses WebAssembly and says how to get them.
 * **A `par for` that tries things in an `attempt` uses all cores of a Mac.** The rows of any other `par for` take turns there, because Apple's compiler has no OpenMP. The answers are the same.
+* **The compiler's source is laid out for reading:** one statement per line instead of several, about 14,600 lines in place of 4,600. Only the layout is new. Every program compiles to the same bytes as before, and just as fast.
 
 ## 0.12
 

@@ -563,7 +563,7 @@ A call takes 5 to 10 ns, reading a field 2 to 3 ns, a change from one world to a
 6. **Parallel loops** are accepted only if each turn changes nothing but its own row, reads no changing column of another row, and touches shared totals only with `+=`.
 7. **What can't be known early** stops the program with a clear message.
 
-This is an argument, not a mathematical proof. You also have to trust the compiler (about 3,800 dense lines of JavaScript), the runtime (about 1,000 lines of C, and 200 more for a C library), and `gcc` or your browser.
+This is an argument, not a mathematical proof. You also have to trust the compiler (about 12,000 lines of JavaScript, most of them short), the runtime (about 1,000 lines of C, and 200 more for a C library), and `gcc` or your browser.
 
 ## What stops a running program
 
