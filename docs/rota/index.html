@@ -24,7 +24,7 @@
 
   #rack { background: var(--rack); border-radius: 10px; padding: 4px 18px 10px; user-select: none; -webkit-user-select: none }
   .row { display: grid; grid-template-columns: 150px repeat(7, minmax(0, 1fr)) 210px; align-items: center; column-gap: 8px; border-top: 1px solid var(--line); min-height: 74px }
-  .row.days { border: 0; min-height: 40px; font-weight: 600; text-align: center }
+  .row.days { border: 0; min-height: 40px; font-weight: 600; font-size: 16px; text-align: center; white-space: nowrap }
   .row.days .on { text-decoration: underline 3px; text-underline-offset: 5px }
   .who b { display: block; font-size: 19px; line-height: 1.2 } .who span, .say { font-size: 15px; line-height: 1.25 }
   .say { padding: 6px 0 6px 8px } .bad { color: var(--bad) } .best .say { font-weight: 700 }
@@ -33,10 +33,16 @@
   /* a slot of the rack: the lip in front hides the foot of the card */
   .slot { container-type: inline-size; position: relative; height: 62px; display: flex; gap: 2px; justify-content: center; align-items: start; overflow: hidden }
   .slot::after { content: ''; position: absolute; inset: auto 0 0; height: 9px; background: var(--lip); border-top: 2px solid var(--line); pointer-events: none }
-  .picking .slot:not(.on) .card, .card.up { background: color-mix(in srgb, var(--c) 30%, var(--rack)); color: var(--ink) }
-  .card { display: flex; flex-direction: column; align-items: center; flex: 0 1 104px; height: 64px; padding: 0; border: 0; background: var(--c); color: #26110f; font: 700 16px/27px system-ui, sans-serif; text-align: center; cursor: grab; touch-action: none; clip-path: polygon(0 0, 100% 0, 100% 27px, 90% 27px, 90% 100%, 10% 100%, 10% 27px, 0 27px) }
+  .picking .card, .card.up { background: color-mix(in srgb, var(--c) 30%, var(--rack)); color: var(--ink) }
+  .card { display: flex; flex-direction: column; align-items: center; flex: 0 1 104px; height: 64px; padding: 0; border: 0; background: var(--c); color: #26110f; font: 700 min(16px, 100cqi / 3.3)/27px system-ui, sans-serif; white-space: nowrap; text-align: center; cursor: grab; touch-action: none; clip-path: polygon(0 0, 100% 0, 100% 27px, 90% 27px, 90% 100%, 10% 100%, 10% 27px, 0 27px) }
   .picking .slot .card.behind { background: var(--c); color: #26110f }
   .card small { display: block; font: 500 14px/18px system-ui, sans-serif }
+  /* more than one thing in a slot: they lie on top of each other, and each card shows its upper edge */
+  .many { flex-direction: column; align-items: center }
+  .many .card { flex: 1 1 0; width: min(104px, 100%); flex-direction: row; justify-content: center; gap: 5px; clip-path: none; font-size: min(15px, 100cqi / 6); line-height: 1 }
+  .many .card small { font-size: inherit; line-height: 1 }
+  .many .price { flex: none; min-height: 34px; margin: 0; z-index: 1 } .many .price.no { background: var(--rack) }
+  .many:not(:has(.price)) { padding-bottom: 11px }
   .oven { --c: #f08a3c } .early { --c: #ffd94f } .late { --c: #8fd0f2 }
   .ghost { position: fixed; z-index: 9; left: 0; top: 0; pointer-events: none; width: 104px; height: 64px; filter: drop-shadow(0 10px 8px #0005) } .ghost .card { width: 100% }
 
@@ -59,13 +65,13 @@
   pre { margin: 0; overflow-x: auto; font: 15px/1.6 ui-monospace, Menlo, Consolas, monospace; background: #0004; padding: 18px 20px; border-radius: 8px } a { color: inherit }
 
   @media (max-width: 900px) {
-    .row { grid-template-columns: repeat(7, minmax(0, 1fr)); column-gap: 4px; padding: 7px 0 0 } .row.days { padding: 0 } .row.days > :first-child, .row.days > :last-child { display: none }
+    .row { grid-template-columns: repeat(7, minmax(0, 1fr)); column-gap: 4px; padding: 7px 0 0 } .row.over { padding-inline: 8px } .row.days { padding: 0 } .row.days > :first-child, .row.days > :last-child { display: none }
     .who { grid-column: 1 / 5; display: flex; gap: 8px; align-items: baseline; white-space: nowrap } .say { grid-column: 5 / 8; grid-row: 1; text-align: right; padding: 0 } .who, .say { padding-bottom: 5px }
     .answer { grid-template-columns: 1fr } footer > div { grid-template-columns: 1fr } nav > span { margin: 0; flex-basis: 100% }
   }
   @media (max-width: 560px) {
     body { font-size: 16px } header { grid-template-columns: 1fr } #cost { text-align: left } #cost b { display: inline; margin-right: 8px } header p { font-size: 17px; min-height: 2.9em }
-    #rack { margin: 0 -10px; padding: 2px 8px 8px } .card { font-size: 14px } .card small { font-size: 13px } .who, .say { grid-column: 1 / -1; text-align: left } .say { grid-row: 2 } .row:not(.days) .slot { grid-row: 3 } .answer { grid-row: 4; padding: 12px } .price, .best .price { font-size: clamp(12px, (100cqi - 9px) / 2.95, 14px); border-width: 1.5px; letter-spacing: -.03em; min-width: 100%; min-height: 44px } .ways .price { min-width: 76px; font-size: 15px } .who b { font-size: 17px } pre { font-size: 13px; padding: 14px }
+    #rack { margin: 0 -10px; padding: 2px 8px 8px } .card { font-size: min(14px, 100cqi / 3.3) } .card small { font-size: 13px } .row:not(.days) .slot { align-self: end } .many { height: 74px } .many .card { font-size: min(14px, 100cqi / 3.3) } .many .card small { display: none } .who, .say { grid-column: 1 / -1; text-align: left } .say { grid-row: 2 } .row:not(.days) .slot { grid-row: 3 } .answer { grid-row: 4; padding: 12px } .price, .best .price { font-size: clamp(12px, (100cqi - 9px) / 2.95, 14px); border-width: 1.5px; letter-spacing: -.03em; min-width: 100%; min-height: 44px } .ways .price { min-width: 76px; font-size: 15px } .who b { font-size: 17px } pre { font-size: 13px; padding: 14px }
   }
   /* a finger scrolls the page over the cards, and drags only the card that was picked up */
   .touch { display: none } @media (pointer: coarse) { .card:not(.up) { touch-action: auto } .touch { display: inline } .mouse { display: none } }
@@ -140,7 +146,7 @@ fn offer(s: Shift, to: Person) -&gt; Offer = attempt {
   function put(who) {
     if (who === picked.who) return pick(null)
     const s = picked, was = s.who
-    past.push(() => game.give(s, was))
+    past.push(() => { game.give(s, was); return s })
     game.give(s, who); kept++
     pick(null); $('card' + shifts.indexOf(s)).focus({ preventScroll: true })
   }
@@ -151,13 +157,13 @@ fn offer(s: Shift, to: Person) -&gt; Offer = attempt {
 
   function follow(way) {
     const s = picked, was = [s, ...way.steps.map(x => x.shift).filter(Boolean)].map(x => [x, x.who])
-    past.push(() => { for (const [x, who] of was) game.give(x, who); for (const x of way.steps) if (!x.shift) game.learn(x.who, false) })
+    past.push(() => { for (const [x, who] of was) game.give(x, who); for (const x of way.steps) if (!x.shift) game.learn(x.who, false); return s })
     for (const x of way.steps) x.shift ? game.give(x.shift, x.who) : game.learn(x.who, true)
     game.give(s, way.who); kept++
     pick(null); $('card' + shifts.indexOf(s)).focus({ preventScroll: true })
   }
 
-  const undo = () => { past.pop()(); pick(null) }
+  const undo = () => { const s = past.pop()(); pick(s?.who ? null : s) } // a shift that nobody has again is an open question again
 
   function callInIll() {
     const s = picked, who = s.who, day = s.day, theirs = shifts.filter(x => x.who === who && x.day === day)
@@ -208,8 +214,9 @@ fn offer(s: Shift, to: Person) -&gt; Offer = attempt {
     row.append(name)
     for (let d = 0; d < 7; d++) {
       const slot = el('div', 'slot' + (picked?.day === d ? ' on' : '')); row.append(slot)
-      const cards = shifts.filter(s => s.who === who && s.day === d); if (!picked || d !== picked.day || here || !who) slot.append(...cards.map(cardOf))
+      slot.append(...shifts.filter(s => s.who === who && s.day === d).map(cardOf))
       if (picked?.day === d && !here && who) { const p = el('button', 'price' + (o.problems.length ? ' no' : ''), change(o.cost - week.cost)); p.ariaLabel = `Give it to ${who.name}: ${more(o.cost - week.cost)}. ${say.textContent}`; p.onclick = () => put(who); slot.append(p) }
+      slot.classList.toggle('many', slot.children.length > 1)
     }
     if (ask) say.append(' ', ask)
     row.append(say); row.who = who; if (ask && asked === who) row.append(answerFor(who))
@@ -247,7 +254,7 @@ fn offer(s: Shift, to: Person) -&gt; Offer = attempt {
   })
   rack.addEventListener('focusin', e => { if (!drag && picked && e.target.matches('.price')) cost(e.target.closest('.row').who, e.target.way) })
 
-  let down = null, drag = null
+  const EDGE = 70; let down = null, drag = null, at = null // `at`: where the pointer was last
   rack.addEventListener('pointerdown', e => { const c = e.target.closest('.card'); const s = c && shifts[c.id.slice(4)]
     if (c && e.button === 0 && (e.pointerType !== 'touch' || s === picked)) down = { s, x: e.clientX, y: e.clientY, id: e.pointerId } })
   rack.addEventListener('pointermove', e => {
@@ -255,12 +262,17 @@ fn offer(s: Shift, to: Person) -&gt; Offer = attempt {
     if (!drag) {
       if (Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6) return
       rack.setPointerCapture(e.pointerId); pick(down.s) // the board keeps the pointer, because the card itself is about to be drawn again
-      drag = el('div', 'ghost'); const c = cardOf(down.s); c.id = ''; c.classList.remove('up'); drag.append(c); document.body.append(drag)
+      drag = el('div', 'ghost'); const c = cardOf(down.s); c.id = ''; c.classList.remove('up'); drag.append(c); document.body.append(drag); at = e; requestAnimationFrame(roll)
     }
-    drag.style.transform = `translate(${e.clientX - 52}px, ${e.clientY - 30}px) rotate(-3deg)`
-    if (e.clientY < 50) scrollBy(0, -12); else if (e.clientY > innerHeight - 50) scrollBy(0, 12)
-    const row = under(e); for (const r of rack.children) r.classList.toggle('over', r === row); cost(row?.who)
+    at = e; drag.style.transform = `translate(${e.clientX - 52}px, ${e.clientY - 30}px) rotate(-3deg)`; over()
   })
+  const over = () => { const row = under(at); for (const r of rack.children) r.classList.toggle('over', r === row); cost(row?.who) }
+  function roll() { // near the edge of the window the page moves along, also while the hand holds still, and faster the nearer it is
+    if (!drag) return
+    const y = at.clientY, by = Math.min(0, (y - EDGE) / 5) + Math.max(0, (y - innerHeight + EDGE) / 5), was = scrollY
+    if (by) { scrollBy(0, by); if (scrollY !== was) over() }
+    requestAnimationFrame(roll)
+  }
   const under = e => [...rack.children].slice(1).find(r => { const b = r.getBoundingClientRect(); return e.clientY >= b.top && e.clientY < b.bottom && e.clientX > b.left - 40 && e.clientX < b.right + 40 })
   const stop = () => { drag?.remove(); drag = down = null }
   rack.addEventListener('pointerup', e => { if (drag) { const row = under(e); stop(); if (row && row.who !== picked.who) put(row.who); else draw() } else down = null })

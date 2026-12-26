@@ -16,7 +16,7 @@
 body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 Figtree,system-ui,sans-serif;overflow-x:clip}
 h1,h2{font-family:Marcellus,Georgia,serif;font-weight:400;line-height:1.08;margin:0;text-wrap:balance}h2{font-size:clamp(32px,5vw,44px)}h3{font-size:18px;line-height:1.3;margin:0;font-weight:600}
 p{margin:14px 0 0;max-width:66ch}a{color:inherit}pre{margin:0}code,pre,textarea{font-family:var(--mono)}code{overflow-wrap:anywhere;font-size:1.04em}
-.band{padding-block:clamp(44px,7vw,84px);padding-inline:max(5vw,18px)}.band>*{max-width:1160px;margin-inline:auto}.scroll{overflow-x:auto;scrollbar-width:none}.ed,pre{scrollbar-color:#4f8076 transparent;scrollbar-width:thin}
+.band{padding-block:clamp(44px,7vw,84px);padding-inline:max(5vw,18px)}.band>*{max-width:1160px;margin-inline:auto}.scroll{overflow-x:auto;scrollbar-width:none;--l:0px;--r:0px}.ed,pre{scrollbar-color:#4f8076 transparent;scrollbar-width:thin}
 .deep{background:var(--deep);color:#e4f2ee;--soft:#a9c6c0;--line:#2a4f48}
 button{font:500 16px/1.2 Figtree,system-ui,sans-serif;min-height:44px;padding:10px 18px;border:0;border-radius:22px;background:#e07a45;color:#1d0d04;cursor:pointer}button.quiet{background:none;color:inherit;box-shadow:inset 0 0 0 1.5px currentColor}
 :focus-visible{outline:3px solid #ffc48f;outline-offset:2px}
@@ -33,7 +33,7 @@ button{font:500 16px/1.2 Figtree,system-ui,sans-serif;min-height:44px;padding:10
 .hero div{position:absolute;inset:0;z-index:1;pointer-events:none;padding:max(5vw,20px);display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;gap:16px}
 .hero h1{font-size:clamp(46px,9vw,76px)}.hero p{margin-top:10px;font-size:clamp(17px,2vw,20px);line-height:1.38;max-width:34ch}.hero .say{font-size:clamp(26px,4vw,36px);line-height:1.2;max-width:none;text-wrap:balance}
 .hero footer{display:flex;flex-wrap:wrap;gap:14px 22px;align-items:center;font-size:15px;line-height:1.4}.hero footer span{flex:1 1 230px;max-width:44ch}.hero button{pointer-events:auto}
-nav{background:var(--deep);color:#e4f2ee;display:flex;gap:4px;padding-inline:max(5vw - 12px,6px)}nav a{flex:none;padding:13px 12px;text-decoration:none;font-size:15px}
+nav{background:var(--deep);color:#e4f2ee;display:flex;gap:4px;padding-inline:max(5vw - 12px,6px)}nav::before,nav::after{content:"";position:sticky;z-index:1;flex:none;pointer-events:none}nav::before{left:0;width:var(--l);margin-right:calc(-4px - var(--l));background:linear-gradient(270deg,#0000,var(--deep))}nav::after{right:0;width:var(--r);margin-left:calc(-4px - var(--r));background:linear-gradient(90deg,#0000,var(--deep))}nav a{flex:none;padding:13px 12px;text-decoration:none;font-size:15px}
 </style>
 <header class="hero">
   <canvas id="pond" aria-label="A pond of copper and white koi, drawn by a Relva program"></canvas>
@@ -71,12 +71,13 @@ nav{background:var(--deep);color:#e4f2ee;display:flex;gap:4px;padding-inline:max
 </section>
 
 <style>
-.chips{display:flex;gap:8px;margin-top:22px;padding-block:4px}.chips button{flex:none;background:#184a43;color:#e4f2ee}.chips button[aria-pressed=true]{background:#e07a45;color:#1d0d04}.chips button.no::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;border:2.5px solid #ffb48a;margin-right:8px;vertical-align:-1px}.chips button.no[aria-pressed=true]::before{border-color:#1d0d04}
+@media(max-width:699px){.chips{flex-wrap:nowrap!important}}.chips{mask-image:linear-gradient(90deg,#0000,#000 var(--l),#000 calc(100% - var(--r)),#0000);display:flex;flex-wrap:wrap;gap:8px;margin-top:22px;padding-block:4px}.chips button{flex:none;background:#184a43;color:#e4f2ee}.chips button[aria-pressed=true]{background:#e07a45;color:#1d0d04}.chips button.no::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;border:2.5px solid #ffb48a;margin-right:8px;vertical-align:-1px}.chips button.no[aria-pressed=true]::before{border-color:#1d0d04}
 .bench{display:grid;gap:14px;margin-top:14px}@media(min-width:940px){.bench{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:22px}}
 .ed{overflow:auto;max-height:min(52svh,620px);background:light-dark(#071f1c,#0b2622);border-radius:16px;overscroll-behavior:auto}
 .ed>div{display:grid;position:relative;width:max-content;min-width:100%}.ed pre,.ed textarea{grid-area:1/1;margin:0;padding:16px;font:16px/23px var(--mono);white-space:pre;tab-size:2;border:0;letter-spacing:0}
 .ed pre{pointer-events:none;color:#dcefea;position:relative}.ed textarea{color:transparent;caret-color:#ffb37c;background:none;resize:none;overflow:hidden;width:100%;height:100%;outline-offset:-3px;border-radius:16px}.ed textarea::selection{background:#2f6f64}
 .ed i{position:absolute;left:0;right:0;height:23px;background:#8a3414aa;box-shadow:inset 4px 0 #ff9f6b}
+.keys{margin-top:8px;font-size:15px;color:var(--soft)}@media(pointer:coarse){.keys{display:none}}.keys kbd{font:14px var(--mono);border:1px solid #46766d;border-radius:5px;padding:1px 6px}
 .tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.tools span{font-size:15px;color:var(--soft);flex:1 1 150px}
 .shown{margin-top:12px}.shown canvas{display:block;width:100%;height:min(60svh,460px);border-radius:16px;touch-action:none;background:#000}
 #out{font-size:16px;line-height:1.42;white-space:pre-wrap;overflow-wrap:anywhere;max-height:420px;overflow:auto;padding:14px 16px;border-radius:16px;box-shadow:inset 0 0 0 1.5px #2a4f48}
@@ -98,7 +99,7 @@ nav{background:var(--deep);color:#e4f2ee;display:flex;gap:4px;padding-inline:max
 #trace-data{max-height:max(42svh,400px);overflow:auto;scrollbar-color:#4f8076 transparent;scrollbar-width:thin}
 .trace-table{overflow:auto;margin:8px 0 14px;border-radius:9px;border:1px solid #285149}
 .trace-table table{border-collapse:collapse;min-width:100%;text-align:left;font:15px/1.35 var(--mono);white-space:nowrap}
-.trace-table td.delta{white-space:normal;min-width:110px}.trace-table thead th{background:#153d36;border:0}.trace-table thead b{font:600 16px system-ui,sans-serif;color:#e4f2ee}
+.trace-table td.delta{white-space:normal;min-width:110px}.trace-table td.long{white-space:normal;min-width:120px}.trace-table thead th{background:#153d36;border:0}.trace-table thead b{font:600 16px system-ui,sans-serif;color:#e4f2ee}
 .trace-table :is(td,th){padding:5px 10px;border-top:1px solid #285149}
 .trace-table th{font-weight:400;color:#b2cec6}.trace-table small{font:500 13px system-ui,sans-serif}
 .trace-table [data-status=New]>*{color:#9bf5c3;background:#124a34}
@@ -116,7 +117,7 @@ nav{background:var(--deep);color:#e4f2ee;display:flex;gap:4px;padding-inline:max
   <p>The whole compiler runs inside this page. Change anything and press Run. Use Debug to step through table changes and see what an <code>attempt</code> takes back.</p>
   <div class="chips scroll" id="chips" role="group" aria-label="Examples"></div>
   <div class="bench">
-    <div class="ed" id="ed"><div><i id="trace-line" hidden></i><i id="bad" hidden></i><textarea id="src" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-label="Relva code"></textarea><pre id="hl" aria-hidden="true"></pre></div></div>
+    <div><div class="ed" id="ed"><div><i id="trace-line" hidden></i><i id="bad" hidden></i><textarea id="src" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-label="Relva code" aria-describedby="keys"></textarea><pre id="hl" aria-hidden="true"></pre></div></div><p class="keys" id="keys"><kbd>Ctrl</kbd> <kbd>Enter</kbd> runs it, <kbd>Esc</kbd> leaves the editor</p></div>
     <div>
       <div class="tools"><button id="run" type="button">Run</button><button id="debug" type="button">Debug</button><button id="reset" class="quiet" type="button">Start over</button><button id="copy" class="quiet" type="button">Copy</button><span id="note" role="status"></span></div>
       <div id="err" hidden></div>
@@ -258,6 +259,10 @@ function Runner(canvas, on) {
   return { start, stop, get running() { return !!w; } };
 }
 
+// Where a row of buttons goes on past the edge, the edge is soft.
+const edges = e => { const l = e.scrollLeft, r = e.scrollWidth - e.clientWidth - l; e.style.setProperty('--l', Math.min(44, Math.max(0, l)) + 'px'); e.style.setProperty('--r', Math.min(44, Math.max(0, r)) + 'px'); };
+for (const e of document.querySelectorAll('.scroll')) { e.addEventListener('scroll', () => edges(e), { passive: true }); new ResizeObserver(() => edges(e)).observe(e); }
+
 // The pond at the top.
 const pond = Runner($('pond'), { out() {}, done() {}, stopped: m => console.error('The pond stopped: ' + m) }), koi = EXAMPLES.find(e => e.id === 'koi').src;
 const fill = () => { const c = compile(koi); if (c.ok) pond.start(c, true, calm ? 60 : 2); };
@@ -324,8 +329,9 @@ const player = Runner($('cv'), {
 let speed = '';
 const show = () => { $('out').hidden = !printed; $('out').textContent = printed; };
 const idle = () => { tracing = false; $('run').textContent = 'Run'; };
+const LONG = 8000; let patience = 0; // a program may take its time, but nobody should have to guess whether it ever ends
 const go = (debug = false) => {
-  player.stop(); replay.close(); tracing = debug; clearTimeout(waiting); printed = ''; $('err').hidden = true; mark(0); show(); const text = src.value, t = performance.now(); let c;
+  clearTimeout(patience); player.stop(); replay.close(); tracing = debug; clearTimeout(waiting); printed = ''; $('err').hidden = true; mark(0); show(); const text = src.value, t = performance.now(); let c;
   try { c = compile(text, { trace: debug }); } catch (e) { $('cv').hidden = true; $('more').hidden = true; idle(); $('note').textContent = ''; return complain('The compiler itself broke. That is a bug in Relva, not in your program.', [{ msg: e.message }]); }
   speed = `Compiled in ${time(performance.now() - t)}`; $('more').hidden = !c.ok;
   if (!c.ok) { $('cv').hidden = true; idle(); $('note').textContent = ''; return complain('The compiler refused this', c.errors.map(e => ({ msg: e.message, hint: e.hint, line: where(e.pos) }))); }
@@ -335,8 +341,13 @@ const go = (debug = false) => {
     return;
   }
   facts(c); const picture = draws(text); $('cv').hidden = !picture; $('run').textContent = 'Stop'; $('note').textContent = 'Running.'; player.start(c, picture);
+  patience = setTimeout(() => { if (player.running && $('note').textContent === 'Running.') $('note').textContent = 'Still running. If it never ends, press Stop.'; }, LONG);
 };
-const chips = () => { $('chips').innerHTML = EXAMPLES.map(e => `<button type="button" data-id="${e.id}" class="${e.no ? 'no' : ''}" aria-pressed="${e.id === S.cur}">${esc(e.name)}</button>`).join(''); };
+const chips = () => { $('chips').innerHTML = EXAMPLES.map(e => `<button type="button" data-id="${e.id}" class="${e.no ? 'no' : ''}" aria-pressed="${e.id === S.cur}">${esc(e.name)}</button>`).join('');
+  const row = $('chips'), a = row.getBoundingClientRect(), b = row.querySelector('[aria-pressed=true]').getBoundingClientRect(); // the one that was picked is in sight
+  if (b.left < a.left || b.right > a.right) row.scrollLeft += b.left - a.left - 50;
+  edges(row);
+};
 const pick = (id, text) => { S.cur = id; src.value = text ?? S.code[id] ?? example().src; if (text !== undefined) S.code[id] = text; save(); chips(); paint(); $('ed').scrollTo(0, 0); go(id === 'rollback'); };
 $('chips').addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (b) pick(b.dataset.id); });
 $('debug').addEventListener('click', () => go(true));

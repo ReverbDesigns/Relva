@@ -79,7 +79,7 @@ function debuggerPanel() {
           const before = was?.cells[j];
           return now && was && before !== v
             ? '<td class="delta"><del>' + show(before, j, [prior, state]) + '</del> → ' + show(v, j, [state, prior]) + '</td>'
-            : '<td>' + show(v, j, now ? [state, prior] : [prior, state]) + '</td>';
+            : '<td' + (v.length > 20 ? ' class="long"' : '') + '>' + show(v, j, now ? [state, prior] : [prior, state]) + '</td>';
         });
         return '<tr data-status="' + status + '"><th scope="row">#' + (now || was).id +
           (status ? ' <small>' + (status === 'Deleted' && now.why ? 'Goes with ' + esc(named(now.why, [state])) : status) + '</small>' : '') + '</th>' + cells.join('') + '</tr>';
