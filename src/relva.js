@@ -100,6 +100,7 @@ export function compile(
     sweeps,
     tidy,
     long,
+    few,
     js,
     lib,
   } = {},
@@ -111,7 +112,7 @@ export function compile(
   const r = check(src, { name, load, js });
   if (!r.ok) return r;
   const build = trace && target === 'wasm' ? lowerTraced : lower;
-  const prog = build(r.ck, r.files, { ptr: target === 'c' ? 8 : 4, checked, leaks, sweeps, tidy, long });
+  const prog = build(r.ck, r.files, { ptr: target === 'c' ? 8 : 4, checked, leaks, sweeps, tidy, long, few });
   if (lib) {
     if (!prog.js) return { ...r, prog, lib: null };
     const files = r.files.map(f => f.name.split(/[\\/]/).pop()),

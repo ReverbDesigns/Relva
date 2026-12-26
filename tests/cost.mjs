@@ -214,6 +214,20 @@ let t1 = clock()
 for i in -5_000_000_000_000_000_000..5_000_000_000_000_000_000 { g = g * 31 + (i & 7) * g + 1; if i == -4_999_999_999_800_000_000 { break } }
 print((clock() - t1) / (t1 - t0) * 100.0)
 assert(g == h)`, '%'],
+  ['a trial with a `commit` that deletes the last of 500,000 rows, next to one with the first', 300, 0, `
+table Team { n: int, jobs: back Job.team }
+table Job { n: int, team: Team, notes: back Note.on }
+table Note { on: Job? }
+for i in 0..500_000 { new Team(i) }
+let a = first(t for t in Team)!; let b = first(t for t in Team where t.n == 499_999)!
+for i in 0..100_000 { let j = new Job(i, if i == 0 { a } else if i == 99_999 { b } else { first(Team)! }); if i % 9 == 0 { new Note(j) } }
+new Job(-1, a)
+fn left(t: Team) -> int = attempt { delete t; commit; reject len(Team) + len(Job) }
+fn many(t: Team, n: int) -> int { var s = 0; for i in 0..n { s += left(t) }; return s }
+let c = first(t for t in Team where t.n == 1)!
+var x = 1e9; var y = 1e9; many(c, 2_000)
+for r in 0..5 { var t = clock(); many(c, 3_000); x = min(x, clock() - t); t = clock(); many(b, 3_000); y = min(y, clock() - t) }
+print(y / x * 100.0)`, '%'],
 ];
 for (const [name, limit, mb, src, unit = 'ms'] of CASES) {
   let best = Infinity, mem = 0; for (let k = 0; k < 3 && best > limit; k++) {

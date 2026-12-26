@@ -58,6 +58,7 @@ export const RTSIG = {
   rt_cut_pos: S('', 'i64'),
   rt_scratch_free: S('p'),
   rt_holes: S('p i32 i32', 'p'),
+  rt_marked: S('p i32 i32 p i32', 'p'),
   rt_renumber: S('p i32 i32', 'p'),
   rt_compact: S('p i32 p i32 i32'),
   rt_unlist: S('p i32 r'),

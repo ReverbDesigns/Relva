@@ -2,6 +2,10 @@
 
 Versions count in hundredths now, because 0.6 sounded closer to finished than it is. What was called 0.1 to 0.6 is 0.01 to 0.06 here. Older commits and branches keep the old names. npm allows no zero in front of a number, so there 0.06 is written 0.0.6.
 
+## After 0.13
+
+* **A `commit` that is only tried costs what it changes, however large the tables are.** It looked through each table from the start to find the few rows that go. Now the undo log of the `attempt` says where they are. With a million rows and a `back` list for every link, trying to delete one took 0.09 to 0.18 ms, and now takes about 0.006 ms. Small tables take as long as before.
+
 ## 0.13
 
 * **Fast native programs on a Mac,** with processors from Apple and from Intel, and libraries for C and C++ too. Before, `relva run` and `relva build` stopped there with `unsupported option '-fopenmp'`, because `gcc` on a Mac is Apple's clang. If Apple's tools are missing, `relva run` uses WebAssembly and says how to get them.

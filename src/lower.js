@@ -37,6 +37,7 @@ export class Lower {
     this.sweeps = opt.sweeps ?? 16;
     this.tidy = opt.tidy ?? 1024;
     this.long = opt.long ?? 64;
+    this.few = opt.few ?? 6; // see markedRows
     this.undos = [];
     this.cascades = new Set();
     this.funcs = new Map();
@@ -4728,7 +4729,7 @@ export class Lower {
     };
     this.blk(stop => {
       this.brif(cmp('gt', seen, most), stop);
-      for (const T of open) this.iff(T.nd, () => this.marked(T, t => push(T, t)));
+      for (const T of open) this.iff(T.nd, () => this.marked(T, t => push(T, t), this.trail));
       this.blk(empty =>
         this.loop(top => {
           const n = this.tmp(LEN(p));
@@ -4810,19 +4811,35 @@ export class Lower {
       this.ret([sum]);
     });
   }
-  marked(T, f) {
-    // goes through the rows of T that are marked, in order. At least one is
-    const old = this.ck.hides && T.hid,
-      nd = this.tmp(old ? B('add', 'i32', T.nd, T.hid) : T.nd),
-      all = f;
-    if (old) f = r => this.iff(cmp('eq', this.tmp(CO(T.dead, r)), I(1)), () => all(r)); // hidden rows are found too
-    const h = this.tmp(this.call('rt_holes', 'p', [{ k: 'cptr', t: 'p', c: T.dead }, T.n, nd]));
+  // The numbers of the marked rows of T. At least one is marked, and none that was hidden before is among them. In a
+  // trial, the undo log says where they are. If it has more entries than a 64th of the rows, going through the table is
+  // as fast, and in small tables always
+  markedRows(T, trial) {
+    const h = this.loc('p'),
+      dead = { k: 'cptr', t: 'p', c: T.dead };
+    this.set(h, NULL);
+    if (trial) {
+      const u = this.undoOf(T.dead);
+      this.iff(cmp('le', LEN(this.tmp(u.log)), B('shr', 'i32', T.n, I(this.few))), () =>
+        this.set(h, this.call('rt_marked', 'p', [dead, T.n, T.nd, u.log, I(u.size)])),
+      );
+    }
+    this.iff(this.not(h), () => this.set(h, this.call('rt_holes', 'p', [dead, T.n, T.nd])));
+    return h;
+  }
+  eachRow(h, n, f) {
     this.forN(
-      nd,
+      n,
       k => f(this.tmp({ k: 'ld', t: 'r', w: 'r', p: { k: 'ea', t: 'p', p: h, i: k, st: 4 }, off: 0 })),
       'i32',
     );
-    this.callv('rt_free', [h, B('mul', 'i64', this.ext(nd), J(4))]);
+  }
+  marked(T, f, trial) {
+    // goes through the rows of T that are marked. At least one is
+    const n = this.tmp(T.nd),
+      h = this.markedRows(T, trial);
+    this.eachRow(h, n, f);
+    this.callv('rt_free', [h, B('mul', 'i64', this.ext(n), J(4))]);
   }
   genDoomed(el) {
     this.func('relva_doomed', [], ['p'], () => {
@@ -5113,29 +5130,16 @@ export class Lower {
       this.traceStep?.('Marked');
       const was = new Map(M.map(T => [T, this.tmp(T.nd)])),
         any = Ts => Ts.map(T => was.get(T)).reduce((a, b) => this.tmp(B('or', 'i32', a, b)));
-      // the marked rows of each table are looked up once. Rows that were hidden before are found too
+      // the marked rows of each table are looked up once
       const found = new Map(
         M.map(T => {
-          const h = this.loc('p'),
-            n = this.tmp(B('add', 'i32', T.nd, T.hid));
+          const h = this.loc('p');
           this.set(h, NULL);
-          this.iff(was.get(T), () =>
-            this.set(h, this.call('rt_holes', 'p', [{ k: 'cptr', t: 'p', c: T.dead }, T.n, n])),
-          );
-          return [T, { h, n }];
+          this.iff(was.get(T), () => this.set(h, this.markedRows(T, true)));
+          return [T, h];
         }),
       );
-      const marked = (T, f) => {
-        const { h, n } = found.get(T);
-        this.forN(
-          n,
-          k => {
-            const r = this.tmp({ k: 'ld', t: 'r', w: 'r', p: { k: 'ea', t: 'p', p: h, i: k, st: 4 }, off: 0 });
-            this.iff(cmp('eq', gone(T, r), I(1)), () => f(r));
-          },
-          'i32',
-        );
-      };
+      const marked = (T, f) => this.eachRow(found.get(T), was.get(T), f);
       // links from rows that stay. Those to rows that were hidden before are gone already, so any mark that a link
       // leads to is a new one. First the links whose rows a `back` list knows
       const loose = listed => {
@@ -5220,10 +5224,9 @@ export class Lower {
         });
       loose(false); // these look through whole columns. By now the rows are hidden, and that is what `repair` asks about
       for (const T of M)
-        this.iff(was.get(T), () => {
-          const { h, n } = found.get(T);
-          this.callv('rt_free', [h, B('mul', 'i64', this.ext(n), J(4))]);
-        });
+        this.iff(was.get(T), () =>
+          this.callv('rt_free', [found.get(T), B('mul', 'i64', this.ext(was.get(T)), J(4))]),
+        );
       this.gset(dead, I(0));
     });
   }

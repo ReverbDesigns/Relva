@@ -76,7 +76,7 @@ function program(seed) {
 const crew = hire(4); crew.always = true; if (!await crew.up) { console.log('the workers for WebAssembly could not be started'); process.exit(1); }
 let bad = 0, refused = 0, ran = 0, races = 0, asked = 0; const why = new Map();
 for (let seed = from; seed < from + n && bad < 5; seed++) {
-  const { src, want } = program(seed), opt = { sweeps: seed & 8 ? 1 : undefined, tidy: seed & 16 ? 0 : undefined, long: seed & 4 ? 4 : undefined }, r = compile(src, opt); // these make what is rare in small tables common
+  const { src, want } = program(seed), opt = { sweeps: seed & 8 ? 1 : undefined, tidy: seed & 16 ? 0 : undefined, long: seed & 4 ? 4 : undefined, few: seed & 2 ? 0 : undefined }, r = compile(src, opt); // these make what is rare in small tables common
   if (!r.ok) { refused++; const m = r.errors[0].message ?? r.errors[0].msg, k = String(m).replace(/`[^`]*`/g, '`_`'); if (!why.has(k)) why.set(k, [0, formatError(src, r.errors[0])]); why.get(k)[0]++; continue; }
   const same = (got, how) => { if (got === want) return; bad++; const f = path.join(os.tmpdir(), `along-${seed}.rv`); fs.writeFileSync(f, src); const a = got.split('\n'), b = want.split('\n'), i = b.findIndex((x, i) => x !== a[i]); console.log(`seed ${seed}, ${how}: line ${i + 1} is ${a[i]}, and the model says ${b[i]}. ${f}`); }; ran++; if (r.trials?.length) asked++;
   const wasm = split => { let got = ''; try { instantiate(rt, r.bytes, r.data, { write: s => { got += s; }, split }).main(); } catch (e) { got += `${e.message} (line ${e.line})`; } return got; };
