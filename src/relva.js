@@ -111,6 +111,7 @@ export function compile(
     tidy,
     long,
     links,
+    few,
     js,
     lib,
     lines,
@@ -124,7 +125,7 @@ export function compile(
   if (!r.ok) return r;
   delete r.hints; // it asks the program as it was before anything is changed in it
   const build = trace && target === 'wasm' ? lowerTraced : lower;
-  const prog = build(r.ck, r.files, { ptr: target === 'c' ? 8 : 4, checked, leaks, sweeps, tidy, long, links });
+  const prog = build(r.ck, r.files, { ptr: target === 'c' ? 8 : 4, checked, leaks, sweeps, tidy, long, few, links });
   if (lib) {
     if (!prog.js) return { ...r, prog, lib: null };
     const files = r.files.map(f => f.name.split(/[\\/]/).pop()),

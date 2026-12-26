@@ -13,6 +13,7 @@ Versions count in hundredths now, because 0.6 sounded closer to finished than it
 * **A question over a table follows links if it can.** `any(m.user == u and m.of == g for m in Member)` asked every row of `Member`. With a field `members: back Member.user` in `User`, it now asks only the rows that link to `u`, with the same answer. That goes for `count`, `sum`, lists and `for` loops too. In a test with 17,748 rows, four such fields made the question who may read a file 120 times faster. [When it does that, and when not](docs/guide.md#what-it-costs).
 * **`relva effects` and the editor say where such a field would help.** It is only a hint: the program is right without it.
 * **`relva run` starts a program it knows at once.** Before, gcc made every native program anew each time, which took 1 to 3 seconds. Now the last 50 programs are kept, and one that hasn't changed starts in about a tenth of a second. A change of the program, of a file it uses, of Relva, of gcc or of the processor makes it anew. [Where they are kept](docs/guide.md#programs-that-are-kept).
+* **A `commit` that is only tried costs what it changes, however large the tables are.** It looked through each table from the start to find the few rows that go. Now the undo log of the `attempt` says where they are. With a million rows and a `back` list for every link, trying to delete one took 0.09 to 0.18 ms, and now takes about 0.006 ms. Small tables take as long as before.
 
 ## 0.13
 

@@ -135,7 +135,7 @@ for t in T where t.n % 8 == 1 { t.to = at(0) }
 print(attempt { let left = attempt { commit; reject len(T) }; reject left * 100 + len(T) })
 for t in some { assert(attempt { t.to = none; reject len(T) } == 90) }
 print(len(at(0).from), sum(t.n for t in at(0).from))`;
-const opt = seed => ({ leaks: true, sweeps: seed & 1 ? 1 : undefined, tidy: seed & 2 ? 0 : undefined, long: seed & 4 ? 4 : undefined });
+const opt = seed => ({ leaks: true, sweeps: seed & 1 ? 1 : undefined, tidy: seed & 2 ? 0 : undefined, long: seed & 4 ? 4 : undefined, few: seed % 3 ? 0 : undefined }); // `few`: the marked rows come from the undo log in small tables too
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   let ok = 0, bad = 0, nat = 0; const say = (seed, how, src, msg) => { fs.writeFileSync(`/tmp/trials-${seed}.rv`, src); console.log(`seed ${seed} [${how}] /tmp/trials-${seed}.rv\n  ${msg}`); bad++; };
   const wrong = out => out.trim().split('\n').filter(l => !/^(done \d+|round \d+: nobody)$/.test(l)), crew = every ? hire(3) : null; if (crew) { crew.always = true; if (!await crew.up) { console.log('the workers for WebAssembly could not be started'); process.exit(1); } }
@@ -159,6 +159,26 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     } catch (e) { say(seed, 'stopped', src, `${e.message} line ${e.line}\n${(e.stack || '').split('\n').slice(1, 5).join('\n')}`); }
   }
   for (const [how, rt] of runtimes) { let o = ''; try { const r = compile(GAPS, { leaks: true, tidy: 0 }), x = instantiate(rt, r.bytes, r.data, { write: t => { o += t; } }); x.main(); o += x.fini(); } catch (e) { o += e.message; } if (o !== '90\n90\n38 1693\n0') say('gaps', how, GAPS, o); }
+  // How the runtime finds the marked rows, against a plain look at each row. The log has some of the blocks in any order, and some of them twice. After the last row there are more
+  // ones, which belong to nobody
+  for (const [how, rt] of runtimes) {
+    const imports = {};
+    for (const { module, name } of WebAssembly.Module.imports(rt)) (imports[module] ??= {})[name] = () => 0;
+    const x = new WebAssembly.Instance(rt, imports).exports;
+    let seed = 7, found = 0, missing = 0, wrong = '';
+    const R = k => (seed = seed * 48271 % 2147483647) % k;
+    for (let i = 0; i < 4000 && !wrong; i++) {
+      const n = 1 + R(200), some = 1 + R(12), hidden = R(6), size = 32, dead = Array.from({ length: n }, () => R(some) ? (R(9) < hidden ? 2 : 0) : 1), ones = dead.flatMap((d, r) => d === 1 ? [r] : []);
+      if (!ones.length) continue;
+      const blocks = [...new Set(ones.filter(() => R(8)).map(r => r >> 4))].flatMap(b => R(3) ? [b] : [b, b]).sort(() => R(3) - 1), room = n + 40, d = x.rt_alloc(BigInt(room)), log = x.rt_alloc(BigInt(8 + blocks.length * size)), mem = () => new Uint8Array(x.memory.buffer), int = () => new Int32Array(x.memory.buffer);
+      mem().fill(1, d, d + room); mem().set(dead, d); int()[log >> 2] = blocks.length; blocks.forEach((b, k) => { mem().fill(1, log + 8 + k * size, log + 8 + (k + 1) * size); int()[(log + 8 + k * size) >> 2] = b; });
+      const all = p => [...int().subarray(p >> 2, (p >> 2) + ones.length)], h = x.rt_marked(d, n, ones.length, log, size), full = ones.every(r => blocks.includes(r >> 4)), w = x.rt_holes(d, n, ones.length);
+      if (full !== !!h) wrong = h ? 'rows are missing, and nobody says so' : 'nothing is missing, and it gives up'; else if (h && `${all(h).sort((a, b) => a - b)}` !== `${ones}`) wrong = `from the log: ${all(h)}`; else if (`${all(w)}` !== `${ones}`) wrong = `from the table: ${all(w)}`;
+      if (dead.some((v, r) => mem()[d + r] !== v) || mem().subarray(d + n, d + room).some(v => v !== 1)) wrong += ' the marks have changed'; if (wrong) wrong = `${n} rows, marked ${ones}, blocks ${blocks}: ${wrong}`;
+      full ? found++ : missing++; if (h) x.rt_free(h, BigInt(ones.length * 4)); x.rt_free(w, BigInt(ones.length * 4)); x.rt_free(d, BigInt(room)); x.rt_free(log, BigInt(8 + blocks.length * size));
+    }
+    if (wrong || found < 500 || missing < 200) { console.log(`marked rows, ${how}: ${wrong || `too few cases: ${found} and ${missing}`}`); bad++; }
+  }
   crew?.end?.(); fs.rmSync(tmp, { recursive: true, force: true });
   console.log(`${ok} of ${n} random programs: what was tried is what came true, and nothing was left behind${every ? `; ${nat} also native, under memory detectors and on several threads` : ''}`); process.exit(bad ? 1 : 0);
 }

@@ -657,10 +657,23 @@ static __attribute__((unused)) i32 rt_file_write(P path, P t, i32 append) {
 #endif
 
 // ---------------------------------------------------------------- closing the gaps that deleted rows leave
-RT(rt_holes) P rt_holes(P dead, i32 n, i32 nd) { // sorted row numbers of the nd rows marked in `dead`
+#define ONES 0x0101010101010101ull
+RT(rt_holes) P rt_holes(P dead, i32 n, i32 nd) { // sorted row numbers of the nd rows that have a 1 in `dead`. A row that was hidden before has a 2
   P h = rt_alloc((i64)nd * 4); u32 *o = (u32 *)h; i32 k = 0, i = 0;
-  for (; i + 8 <= n && k < nd; i += 8) { u64 v; memcpy(&v, dead + i, 8); while (v) { o[k++] = (u32)(i + (__builtin_ctzll(v) >> 3)); v &= v - 1; } }
-  for (; i < n && k < nd; i++) if (dead[i]) o[k++] = (u32)i; return h;
+  for (; i + 8 <= n && k < nd; i += 8) { u64 v; memcpy(&v, dead + i, 8); v &= ONES; while (v) { o[k++] = (u32)(i + (__builtin_ctzll(v) >> 3)); v &= v - 1; } }
+  for (; i < n && k < nd; i++) if (dead[i] == 1) o[k++] = (u32)i; return h;
+}
+// The same rows, in any order, from the undo log of `dead`: it has an entry for each block of rows in which an `attempt` marked one, with the number of the block, a stamp, and
+// what was there before. So a few rows are found quickly, however large the table is. The answer is 0 if some are missing, because they were marked before the `attempt` or made in it.
+// A block can come twice, once for each `attempt` that is running, so a row that was found gets a 4 for a moment
+RT(rt_marked) P rt_marked(P dead, i32 n, i32 nd, P log, i32 size) {
+  u8 *d = (u8 *)dead; P h = rt_alloc((i64)nd * 4); u32 *o = (u32 *)h; i32 k = 0, w = size - 16;
+  for (i32 e = LLEN(log); e-- && k < nd;) {
+    i64 a = (i64)*(u32_ *)(log + 8 + (i64)e * size) * w, z = a + w;
+    if (z <= n) for (; a < z; a += 8) { u64 v; memcpy(&v, d + a, 8); v &= ONES; while (v) { u32 r = (u32)(a + (__builtin_ctzll(v) >> 3)); o[k++] = r; d[r] = 4; v &= v - 1; } }
+    else for (; a < n; a++) if (d[a] == 1) { d[a] = 4; o[k++] = (u32)a; }
+  }
+  for (i32 i = 0; i < k; i++) d[o[i]] = 1; if (k == nd) return h; rt_free(h, (i64)nd * 4); return 0;
 }
 RT(rt_renumber) P rt_renumber(P holes, i32 nd, i32 n) { // old row number -> new row number, or none
   P m = rt_alloc((i64)n * 4); u32 *o = (u32 *)m, *h = (u32 *)holes; i32 i = 0;
