@@ -73,7 +73,7 @@ for (let i = 0; i < batches.length && bad < 5; i++) {
   if (r.trials) for (const most of [2, 3, 4, 4]) { let got = ''; instantiate(rt, r.bytes, r.data, { write: s => { got += s; }, split: (it, world) => split(() => crew, r.trials, it, world, most) }).main(); same(got, `${most} workers in WebAssembly`); }
   const f = path.join(tmp, 'p' + i); const c = compile(src, { target: 'c', runtime: rtc }).c, often = re => c.split(re).length; fs.writeFileSync(f + '.c', c);
   if (often(/#pragma omp ordered/) !== often(/#pragma omp parallel for .*\) ordered/)) { bad++; console.log(`${part.length} programs from seed ${part[0][0]}: an \`omp ordered\` outside a loop that has an order`); break; } // each such loop has one
-  const g = spawnSync('gcc', [...gccOptions(false).map(o => o === '-O3' ? '-O1' : o), '-DRELVA_SPLIT_NOW=omp_get_max_threads()', '-o', f, f + '.c', '-lm'], { encoding: 'utf8' }); if (g.status) { console.log(g.stderr.slice(0, 800)); process.exit(1); }
+  const g = spawnSync('gcc', [...gccOptions(false).map(o => o === '-O3' ? '-O1' : o), '-DRELVA_SPLIT_NOW=rt_cores()', '-o', f, f + '.c', '-lm'], { encoding: 'utf8' }); if (g.status) { console.log(g.stderr.slice(0, 800)); process.exit(1); }
   for (const threads of [1, 2, 3, 4, 2, 4]) { same(spawnSync(f, [], { encoding: 'utf8', env: { ...process.env, OMP_NUM_THREADS: String(threads) } }).stdout, `${threads} threads`); if (bad) break; }
   if (r.trials && process.platform === 'linux' && !bad) { // with fewer rows, because the detector is slow
     const few = src.replaceAll(String(ROWS), '600'), r = compile(few); let want = ''; instantiate(rt, r.bytes, r.data, { write: s => { want += s; } }).main(); fs.writeFileSync(f + '.c', compile(few, { target: 'c', runtime: rtc }).c);

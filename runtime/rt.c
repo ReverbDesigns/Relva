@@ -48,7 +48,11 @@ static int memcmp_(const void *a, const void *b, size_t n) { const u8 *x = a, *y
 #else
 #include <sys/mman.h>
 #include <signal.h>
+#ifdef __APPLE__
+#include <sys/ucontext.h>
+#else
 #include <ucontext.h>
+#endif
 static inline P rt_pages(size_t n) { P p = mmap(0, n, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0); return p == MAP_FAILED ? 0 : p; } // addresses without memory behind them
 static inline int rt_pages_open(P p, size_t n) { return !mprotect(p, n, PROT_READ | PROT_WRITE); } // now with memory, all zero
 static inline void rt_pages_end(P p, size_t n) { munmap(p, n); }
@@ -59,6 +63,10 @@ static inline void rt_pages_end(P p, size_t n) { munmap(p, n); }
 #include <stdbool.h>
 #ifndef _WIN32
 #include <pthread.h>
+#endif
+#ifdef __APPLE__
+static inline void rt_stack_ends(void **lo, size_t *n) { pthread_t me = pthread_self(); *n = pthread_get_stacksize_np(me); *lo = (char *)pthread_get_stackaddr_np(me) - *n; } // the system names the upper end
+#elif !defined(_WIN32)
 static inline void rt_stack_ends(void **lo, size_t *n) { pthread_attr_t a; if (!pthread_getattr_np(pthread_self(), &a)) { pthread_attr_getstack(&a, lo, n); pthread_attr_destroy(&a); } }
 #endif
 #endif
@@ -149,6 +157,10 @@ static COLD void rt_fault(int sig, siginfo_t *si, void *u) {
   sp = (P)((ucontext_t *)u)->uc_mcontext.gregs[REG_RSP];
 #elif defined(__aarch64__) && defined(__linux__)
   sp = (P)((ucontext_t *)u)->uc_mcontext.sp;
+#elif defined(__APPLE__) && defined(__aarch64__)
+  sp = (P)__darwin_arm_thread_state64_get_sp(((ucontext_t *)u)->uc_mcontext->__ss);
+#elif defined(__APPLE__)
+  sp = (P)((ucontext_t *)u)->uc_mcontext->__ss.__rsp;
 #endif
   i64 d = (P)si->si_addr - sp; if (sp && (d < -262144 || d > 262144)) { signal(sig, SIG_DFL); raise(sig); return; } // not the stack: a mistake in the compiler, so crash openly
   rt_too_deep();
@@ -244,6 +256,13 @@ RT(rt_blocks) i64 rt_blocks(void) { return rt_live; }
 #endif
 #define RT_ASIDE(k) ((size_t)((k) & 63) * (5 * 4096 + 64))
 #define RT_RANGE(w) (RT_ROWS * (size_t)(w) + ((size_t)1 << 21))
+#if defined(__x86_64__) || defined(_WIN32)
+#define RT_PAGE ((size_t)4096)
+#elif !defined(__wasm__)
+#define RT_PAGE ((size_t)sysconf(_SC_PAGESIZE)) // memory comes in pieces of this size. They are four times as large on a Mac with a processor from Apple, and on some Linux for ARM
+#endif
+#define RT_PAGE_LOW(p) ((size_t)(p) & ~(RT_PAGE - 1))
+#define RT_PAGE_UP(p) RT_PAGE_LOW((size_t)(p) + RT_PAGE - 1)
 #ifdef __wasm__
 RT(rt_col_grow) P rt_col_grow(P b, i32 w, i32 oldcap, i32 newcap) {
   if ((u64)(u32)newcap * w > 0x70000000ull) rt_trap_(T_MEM, 0, 0, 0);
@@ -263,7 +282,7 @@ static P rt_col_reserve(i32 w, i32 k) {
 static __attribute__((unused)) void rt_col_drop(P b, i32 w, i32 k) { rt_pages_end(b - RT_ASIDE(k), RT_RANGE(w)); }
 static COLD P rt_col_grow(P b, i32 w, i32 oldcap, i32 newcap) {
   if ((u32)newcap > RT_ROWS) rt_trap_(T_MEM, 0, 0, 0);
-  size_t p = (size_t)b & ~(size_t)4095, a = oldcap ? ((size_t)b + (size_t)(u32)oldcap * w + 4095) & ~(size_t)4095 : p, z = ((size_t)b + (size_t)(u32)newcap * w + 4095) & ~(size_t)4095;
+  size_t p = RT_PAGE_LOW(b), a = oldcap ? RT_PAGE_UP((size_t)b + (size_t)(u32)oldcap * w) : p, z = RT_PAGE_UP((size_t)b + (size_t)(u32)newcap * w);
   if (z > a && !rt_pages_open((P)a, z - a)) rt_trap_(T_MEM, 0, 0, 0);
 #ifdef MADV_HUGEPAGE
   if (z - p >= (4u << 20)) madvise((P)p, z - p, MADV_HUGEPAGE);

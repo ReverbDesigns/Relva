@@ -7,9 +7,10 @@ const BIN = { add: '+', sub: '-', mul: '*', div: '/', and: '&', or: '|', xor: '^
 // as WebAssembly does it. Left to itself, gcc fuses them on computers that can, and then the same program gives other numbers there.
 // A library travels: it runs on every computer of the same kind, not only on one like this, and it brings no threads of its own. `-fexceptions` lets a C++ handler throw.
 // On Windows, gcc has no memory detectors, so only the checks of numbers and the count of blocks are left. A program there brings along what it needs of gcc, and gets a stack as large as elsewhere.
-const WINDOWS = globalThis.process?.platform === 'win32', DETECTORS = WINDOWS ? ['-fsanitize=undefined', '-fsanitize-undefined-trap-on-error'] : ['-fsanitize=address,undefined', '-fno-sanitize-recover=all'];
-export const gccOptions = (paranoid, lib) => [...(paranoid ? ['-O1', '-g', '-DRELVA_ASAN', ...DETECTORS, '-fno-sanitize=alignment'] : lib ? ['-O3'] : ['-O3', '-march=native', '-fopenmp']), ...(lib ? ['-fPIC', '-fexceptions'] : []),
-  '-w', '-fwrapv', '-fno-math-errno', '-ffp-contract=off', ...(WINDOWS ? ['-static', '-Wl,--stack,16777216'] : ['-fstack-clash-protection'])];
+// On a Mac, `gcc` is Apple's clang. It has no OpenMP, so there a `par for` that doesn't try things runs row by row. It looks after the end of the stack by itself, and makes programs for Apple's own processors without being told.
+const WINDOWS = globalThis.process?.platform === 'win32', MAC = globalThis.process?.platform === 'darwin', DETECTORS = WINDOWS ? ['-fsanitize=undefined', '-fsanitize-undefined-trap-on-error'] : ['-fsanitize=address,undefined', '-fno-sanitize-recover=all'];
+export const gccOptions = (paranoid, lib) => [...(paranoid ? ['-O1', '-g', '-DRELVA_ASAN', ...DETECTORS, '-fno-sanitize=alignment'] : lib ? ['-O3'] : ['-O3', ...(MAC && process.arch === 'arm64' ? [] : ['-march=native']), ...(MAC ? [] : ['-fopenmp'])]), ...(lib ? ['-fPIC', '-fexceptions'] : []),
+  '-w', '-fwrapv', '-fno-math-errno', '-ffp-contract=off', ...(WINDOWS ? ['-static', '-Wl,--stack,16777216'] : MAC ? [] : ['-fstack-clash-protection'])];
 
 const stT = S => S.cols.length > 1 ? 'T$' + S.name : WT[S.cols[0].w];
 // `lib` is what emit_lib.js wrote: then there is no `main`, only doors for a program in C.

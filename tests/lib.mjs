@@ -4,7 +4,7 @@
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import { execFile } from 'node:child_process'; import { fileURLToPath } from 'node:url';
 import { compile, formatError } from '../src/relva.js'; import { emitJs } from '../src/emit_js.js'; import { asLib } from '../src/emit_lib.js'; import { gccOptions } from '../src/emit_c.js'; import { dice } from './random/common.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url)), read = f => fs.readFileSync(path.join(here, f)), b64 = b => Buffer.from(b).toString('base64'), glue = read('../src/glue.js').toString(), crew = read('../src/crew.js').toString(), wasm = read('../runtime/rt.wasm'), runtime = path.join(here, '../runtime/rt.c');
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'relva-lib-')), windows = process.platform === 'win32', SAFE = windows ? ['-fsanitize=undefined', '-fsanitize-undefined-trap-on-error'] : ['-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-U_FORTIFY_SOURCE']; process.on('exit', () => fs.rmSync(root, { recursive: true, force: true }));
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'relva-lib-')), windows = process.platform === 'win32', mac = process.platform === 'darwin', SAFE = windows ? ['-fsanitize=undefined', '-fsanitize-undefined-trap-on-error'] : ['-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-U_FORTIFY_SOURCE']; process.on('exit', () => fs.rmSync(root, { recursive: true, force: true }));
 const lf = s => windows ? s.replaceAll('\r\n', '\n') : s; // what C prints on Windows
 const sh = (cmd, args, o = {}) => new Promise(done => { const c = execFile(cmd, args, { encoding: 'utf8', maxBuffer: 1 << 28, timeout: 120000, ...o }, (e, out, err) => done({ code: e ? e.code ?? (e.signal || 'timeout') : 0, out: lf(out), err: lf(err) })); c.stdin.on('error', () => {}); c.stdin.end(o.input ?? ''); }); // some programs end before they have read anything
 const need = r => { if (r.code) throw new Error(r.err.slice(0, 3000) || `exit ${r.code}`); return r.out; };
@@ -15,10 +15,10 @@ async function make(dir, libs, main, how, more = {}) {
   for (const [name, src] of Object.entries(libs)) {
     const r = compile(src, { lib: asLib(name), leaks: memory, runtime, ...more.compile }); if (!r.ok) throw new Error(r.errors.map(e => formatError(src, e)).join('\n')); if (!r.lib || r.lib.error) throw new Error(r.lib?.error ?? 'nothing to call'); info[name] = r;
     fs.writeFileSync(path.join(dir, name + '.c'), r.c); fs.writeFileSync(path.join(dir, name + '.h'), r.header); const o = `${name}.${!cpp ? 'o' : windows ? 'dll' : 'so'}`; names.push('./' + o);
-    need(await sh('gcc', [...gccOptions(memory, true), cpp ? '-shared' : '-c', '-o', o, name + '.c', ...(cpp ? ['-lm'] : [])], { cwd: dir }));
+    need(await sh('gcc', [...gccOptions(memory, true), cpp ? '-shared' : '-c', '-o', o, name + '.c', ...(cpp ? ['-lm'] : []), ...(cpp && mac ? [`-Wl,-install_name,@rpath/${o}`] : [])], { cwd: dir }));
   }
   fs.writeFileSync(path.join(dir, cpp ? 'main.cpp' : 'main.c'), typeof main === 'function' ? main(info) : main);
-  need(await sh(cpp ? 'g++' : 'gcc', [cpp ? '-std=c++20' : '-std=c11', '-D_GNU_SOURCE', '-g', '-O1', ...(more.quiet ? ['-w'] : ['-Wall', '-Wextra', '-Werror', '-Wno-unused-function', '-Wno-misleading-indentation']), ...(memory ? SAFE : []), '-o', 'main', cpp ? 'main.cpp' : 'main.c', ...names, '-lm', '-lpthread', ...(windows ? [] : ['-ldl']), ...(cpp && !windows ? ['-Wl,-rpath,$ORIGIN'] : [])], { cwd: dir }));
+  need(await sh(cpp ? 'g++' : 'gcc', [cpp ? '-std=c++20' : '-std=c11', '-D_GNU_SOURCE', '-g', '-O1', ...(more.quiet ? ['-w'] : ['-Wall', '-Wextra', '-Werror', '-Wno-unused-function', '-Wno-misleading-indentation']), ...(memory ? SAFE : []), '-o', 'main', cpp ? 'main.cpp' : 'main.c', ...names, '-lm', '-lpthread', ...(windows ? [] : ['-ldl']), ...(cpp && !windows ? [`-Wl,-rpath,${mac ? '@loader_path' : '$ORIGIN'}`] : [])], { cwd: dir }));
   return sh('./main', [], { cwd: dir, input: more.input });
 }
 const START = `#include <stdio.h>
@@ -30,6 +30,9 @@ const USED = `#ifdef _WIN32
 #include <windows.h>
 #include <psapi.h>
 static long used(void) { PROCESS_MEMORY_COUNTERS_EX m; m.cb = sizeof m; if (!K32GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS *)&m, sizeof m)) puts("no counters"); return (long)(m.PrivateUsage / 1024); }
+#elif defined(__APPLE__)
+#include <mach/mach.h>
+static long used(void) { task_vm_info_data_t m; mach_msg_type_number_t n = TASK_VM_INFO_COUNT; if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&m, &n)) puts("no task info"); return (long)(m.phys_footprint / 1024); }
 #else
 static long used(void) { long all = 0, here = 0; FILE *f = fopen("/proc/self/statm", "r"); if (!f || fscanf(f, "%ld %ld", &all, &here) != 2) puts("no statm"); if (f) fclose(f); return here * 4; }
 #endif`;
@@ -145,7 +148,7 @@ pub fn zero() -> text = "a\\0b"
 print("ready")
 `;
 await test('a stop ends the world but not the program, and the next world starts afresh', { it: STOPS }, `int main(void) {
-  it_world_options o = { line, oops, 0, 0 }; it_begin(&o); it_Row *r = it_add(it_w, 5); printf("%d\\n", (int)it_half(it_w, 10)); printf("%d %d\\n", (int)it_half(it_w, 3), it_world_running(it_w)); printf("%d %d\\n", (int)it_Row_n(r), it_Row_gone(r)); it_half(it_w, 4);
+  it_world_options o = { line, oops, 0, 0 }; it_begin(&o); it_Row *r = it_add(it_w, 5); printf("%d\\n", (int)it_half(it_w, 10)); { int h = (int)it_half(it_w, 3); printf("%d %d\\n", h, it_world_running(it_w)); } printf("%d %d\\n", (int)it_Row_n(r), it_Row_gone(r)); it_half(it_w, 4);
   it_begin(&o); it_Row *s = it_add(it_w, 6); printf("%d %d %d\\n", it_Row_gone(r), it_Row_gone(s), (int)it_Row_n(s)); it_Row_n(r);
   const char *t[] = { "a", "b" }; it_text_list xs = { t, 2 }; printf("%s\\n", it_pick(it_w, xs, 1)); printf("%d\\n", it_pick(it_w, xs, 2) == NULL); it_begin(&o); printf("%zu\\n", it_build(it_w, 3).count); printf("%zu\\n", it_build(it_w, 9).count);
   for (int i = 0; i < 3; i++) { it_begin(&o); printf("%d\\n", (int)it_deep(it_w, 100)); printf("%d\\n", (int)it_deep(it_w, 100000000)); } it_world_end(it_w); printf("%d errors\\n", errors); return 0; }`, `| ready
@@ -153,7 +156,7 @@ await test('a stop ends the world but not the program, and the next world starts
 5
 | half of 3
 error: this assert is false (line 3 of main.rv)
-0 1
+0 0
 error: Row_n: this world stopped earlier, so it takes no more calls: this assert is false (line 3 of main.rv)
 0 1
 error: half: this world stopped earlier, so it takes no more calls: this assert is false (line 3 of main.rv)
@@ -483,6 +486,11 @@ pub fn breaks(at: int, never: int) -> int {
 static volatile LONG started, ended; static int threads(void) { return started - ended; }
 static void NTAPI told(PVOID h, DWORD why, PVOID x) { (void)h; (void)x; if (why == DLL_THREAD_ATTACH) InterlockedIncrement(&started); if (why == DLL_THREAD_DETACH) InterlockedIncrement(&ended); } // Windows calls this in every thread
 __attribute__((section(".CRT$XLD"), used)) PIMAGE_TLS_CALLBACK tell = told;
+#elif defined(__APPLE__)
+#include <pthread/introspection.h>
+static int started, ended; static int threads(void) { return __atomic_load_n(&started, __ATOMIC_SEQ_CST) - __atomic_load_n(&ended, __ATOMIC_SEQ_CST); }
+static void told(unsigned what, pthread_t t, void *at, size_t n) { (void)t; (void)at; (void)n; if (what == PTHREAD_INTROSPECTION_THREAD_START) __atomic_fetch_add(&started, 1, __ATOMIC_SEQ_CST); if (what == PTHREAD_INTROSPECTION_THREAD_TERMINATE) __atomic_fetch_add(&ended, 1, __ATOMIC_SEQ_CST); }
+__attribute__((constructor)) static void listen(void) { pthread_introspection_hook_install(told); }
 #else
 #include <dlfcn.h>
 #include <pthread.h>

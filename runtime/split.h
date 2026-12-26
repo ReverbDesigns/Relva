@@ -7,7 +7,7 @@
 // The order never shows. The first thread puts the rows back from first to last, and adds up the sums in that order too. If a worker stops with an error, or can't be started,
 // nothing of its last piece has happened: the first thread then does that piece itself, and so says exactly what a plain `for` would have said.
 //
-// A program uses as many workers as OpenMP would. A library starts threads only if its user asked for them, with `world_threads`.
+// A program uses as many workers as OpenMP would, also on a Mac. A library starts threads only if its user asked for them, with `world_threads`.
 #include <setjmp.h>
 #include <stdbool.h>
 #ifdef _WIN32
@@ -27,6 +27,13 @@ static inline P rt_kid_range(size_t n) { P p = mmap(0, n, PROT_READ | PROT_WRITE
 #endif
 #ifdef _OPENMP
 int omp_get_max_threads(void);
+#define rt_cores omp_get_max_threads
+#elif defined(__APPLE__) && !defined(RELVA_ASAN)
+static __attribute__((unused)) int rt_cores(void) { // Apple's compiler has no OpenMP, but these workers don't need it
+  char *t = getenv("OMP_NUM_THREADS"); int n = t ? atoi(t) : 0; if (n < 1) n = (int)sysconf(_SC_NPROCESSORS_ONLN); return n < 1 ? 1 : n;
+}
+#else
+#define rt_cores() 1
 #endif
 typedef struct Split Split;
 struct Split {
@@ -63,7 +70,7 @@ static void rt_kid_free(P p, i64 n) { if (RT_LENT(p)) return; int c = rt_class((
 // ---------------------------------------------------------------- the columns of a worker, each in a range of its own, as in the program itself. They follow the blocks above
 typedef struct { Own own; P next; i64 rows; } Kid0;
 static void rt_kid_open(P b, i64 w, i64 from, i64 to) { // a trial that makes more rows than there are addresses for is left to the first thread
-  size_t p = (size_t)b & ~(size_t)4095, a = from ? ((size_t)b + (size_t)(from * w) + 4095) & ~(size_t)4095 : p, z = ((size_t)b + (size_t)(to * w) + 4095) & ~(size_t)4095;
+  size_t p = RT_PAGE_LOW(b), a = from ? RT_PAGE_UP((size_t)b + (size_t)(from * w)) : p, z = RT_PAGE_UP((size_t)b + (size_t)(to * w));
   if (to > ((Kid0 *)rt_own)->rows || (z > a && !KID_OPEN((P)a, z - a))) rt_kid_stops();
 #ifdef MADV_HUGEPAGE
   if (z - p >= (4u << 20)) madvise((P)p, z - p, MADV_HUGEPAGE);
@@ -130,10 +137,8 @@ static __attribute__((unused)) bool rt_split_next(Split *s) {
 #else
 #ifdef RELVA_LIB
     int workers = rt_threads;
-#elif defined(_OPENMP)
-    int workers = omp_get_max_threads();
 #else
-    int workers = 1;
+    int workers = rt_cores();
 #endif
     if (workers < 2) s->alone = true;
     else {
