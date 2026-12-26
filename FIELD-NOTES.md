@@ -840,3 +840,20 @@ With up to 20,000 rows and a `commit` in each frame that takes 1 or 2% of them, 
 
 **Good to know:** in a loop that deletes for real, the marked rows show until the `commit` after it, as always. So `for v in Var { if attempt { drop(v); reject ok() } { delete v } }` can meet a row that is on its way out. To commit after each one, go through a list whose entries may become empty: `let vs: [Var?] = [v for v in Var]`, and then `for i in 0..len(vs) { if let v = vs[i] { ... drop(v) } }`.
 
+### 55. On a Mac, no native program could be made
+
+**Status:** fixed. Four of the test machines in `.github/workflows/tests.yml` are Macs now, three with processors from Apple and one from Intel.
+
+**Tried:** `relva run cities.rv` with 0.12, on a Mac with Apple's tools.
+
+**Happened:** `clang: error: unsupported option '-fopenmp'`, and that was all. It didn't fall back to WebAssembly either, because it had found a `gcc`.
+
+**Why:** `gcc` on a Mac is another name for Apple's clang, which has no OpenMP. Behind that were three more:
+
+* The runtime asked for memory in pieces of 4 KB. Apple's processors have pieces of 16 KB, and refuse anything in between. So do some Linux systems for ARM.
+* A worker or a library that stops with an error jumps back to where it began. It marked that place with `_setjmp` and went there with `longjmp`. On Linux these fit together. On a Mac, `longjmp` also brings back which signals the thread waits for, and nobody had noted them. The memory detectors noticed.
+* Without Apple's tools there is still a `gcc`, but all it does is open a window that offers them.
+
+**Now:** native programs and libraries work, and all test programs give the same answers as on Linux and Windows, down to the last bit of `sin` and `pow`. A `par for` that tries things has workers of its own, which don't need OpenMP. Without the tools, `relva run` says so and uses WebAssembly.
+
+**Still open:** the rows of any other `par for` take turns on a Mac.

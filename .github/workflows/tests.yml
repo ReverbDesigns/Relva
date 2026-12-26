@@ -92,21 +92,15 @@ jobs:
           mkdir ../no-tools && printf '#!/bin/sh\nexit 2\n' > ../no-tools/xcode-select && chmod +x ../no-tools/xcode-select
           PATH="$PWD/../no-tools:$PATH" node bin/relva.js run examples/cities.rv 2>&1 | tee ../said
           grep -q "xcode-select --install.*runs as WebAssembly" ../said
-      - name: "For now: 0.12 as it was published, and what several cores bring"
-        if: ${{ !cancelled() }}
+      - name: "For now: what several cores bring"
         run: |
-          sw_vers; sysctl -n machdep.cpu.brand_string hw.ncpu hw.pagesize; gcc --version | head -2
-          mkdir ../old && (cd ../old && npm init -y > /dev/null && npm install --silent relva@0.1.2 && (npx relva run "$GITHUB_WORKSPACE/examples/cities.rv" 2>&1 | head -30; echo "exit ${PIPESTATUS[0]}"))
           for t in 1 2 3; do for k in 1 2 3; do OMP_NUM_THREADS=$t node bin/relva.js run bench/whatif/teams.rv | tail -2; done; done
           for t in nbody graph words trees sieve; do echo "$t: $(node bin/relva.js run bench/$t.rv | tail -1) | WebAssembly: $(node bin/relva.js run bench/$t.rv --wasm | tail -1)"; done
       - name: Real files on a real disk
-        if: ${{ !cancelled() }}
         run: node tests/disk.mjs
       - name: Installed into an empty project
-        if: ${{ !cancelled() }}
         run: node tests/install.mjs
       - name: Test programs, four ways each
-        if: ${{ !cancelled() }}
         run: node tests/run.mjs
   mac-calls:
     runs-on: macos-latest
@@ -115,22 +109,16 @@ jobs:
       - *code
       - *node
       - name: Programs called from C and C++, and 40 random ones with the same answers as in JavaScript
-        if: ${{ !cancelled() }}
         run: node tests/lib.mjs $((GITHUB_RUN_NUMBER * 1000)) 40
       - name: Programs called from JavaScript, and 300 random ones
-        if: ${{ !cancelled() }}
         run: node tests/js.mjs $((GITHUB_RUN_NUMBER * 1000)) 300
       - name: Speculative debugger
-        if: ${{ !cancelled() }}
         run: node tests/trace.mjs
       - name: Code blocks in the documents
-        if: ${{ !cancelled() }}
         run: node tests/docs.mjs
       - name: Mistakes in an editor, while somebody types
-        if: ${{ !cancelled() }}
         run: node tests/lsp.mjs
       - name: sin, cos, tan, exp, ln, pow and atan2, the same bits as WebAssembly
-        if: ${{ !cancelled() }}
         run: node tests/maths.mjs $GITHUB_RUN_NUMBER 100000
   mac-random:
     runs-on: macos-latest
@@ -139,22 +127,16 @@ jobs:
       - *code
       - *node
       - name: Costs that follow the size of a change
-        if: ${{ !cancelled() }}
         run: node tests/cost.mjs
       - name: Three ways to ask what if, with the same answers
-        if: ${{ !cancelled() }}
         run: node bench/whatif/run.mjs 1
       - name: 300 random parallel loops, on 1 to 4 threads
-        if: ${{ !cancelled() }}
         run: node tests/parallel.mjs $((GITHUB_RUN_NUMBER * 1000)) 300
       - name: What you try is what you get, 40 random programs with a `commit` in an `attempt`
-        if: ${{ !cancelled() }}
         run: node tests/trials.mjs $((GITHUB_RUN_NUMBER * 1000)) 40 40
       - name: What would go along? 6 random programs whose rows all ask at once, compared with a model
-        if: ${{ !cancelled() }}
         run: node tests/along.mjs $((GITHUB_RUN_NUMBER * 1000)) 6
       - name: 1,000 random programs, new ones every time
-        if: ${{ !cancelled() }}
         run: node tests/fuzz.mjs $((GITHUB_RUN_NUMBER * 1000)) 1000 50
   mac-intel:
     runs-on: macos-15-intel
@@ -163,19 +145,14 @@ jobs:
       - *code
       - *node
       - name: Real files on a real disk
-        if: ${{ !cancelled() }}
         run: node tests/disk.mjs
       - name: Programs called from C and C++, and 10 random ones with the same answers as in JavaScript
-        if: ${{ !cancelled() }}
         run: node tests/lib.mjs $((GITHUB_RUN_NUMBER * 1000)) 10
       - name: sin, cos, tan, exp, ln, pow and atan2, the same bits as WebAssembly
-        if: ${{ !cancelled() }}
         run: node tests/maths.mjs $GITHUB_RUN_NUMBER 100000
       - name: 100 random parallel loops, on 1 to 4 threads
-        if: ${{ !cancelled() }}
         run: node tests/parallel.mjs $((GITHUB_RUN_NUMBER * 1000)) 100
       - name: 300 random programs, new ones every time
-        if: ${{ !cancelled() }}
         run: node tests/fuzz.mjs $((GITHUB_RUN_NUMBER * 1000)) 300 50
   windows-programs:
     runs-on: windows-latest
