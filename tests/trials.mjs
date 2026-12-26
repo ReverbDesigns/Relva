@@ -121,6 +121,20 @@ export function program(seed, copied = false) { // `copied`: loops over `back` l
   }
   return src + 'print("done {look() % 10}")\n';
 }
+// Random programs seldom meet this one: the lists have gaps when a trial begins that changes nothing itself, and the trial in it commits. Lists that are tidied all the time show it
+const GAPS = `table T { n: int, to: T?, from: back T.to }
+fn at(k: int) -> T = first(t for t in T where t.n == k)!
+fn drop() { commit }
+for i in 0..90 { new T(i, none) }
+for t in T where t.n % 5 < 2 { t.to = at((t.n * 9 + 44) % 90) }
+for t in T where t.n % 3 == 2 { t.to = at(0) }
+print(attempt { drop(); reject len(T) })
+clear T
+let some = [t for t in T where t.n % 6 == 2]
+for t in T where t.n % 8 == 1 { t.to = at(0) }
+print(attempt { let left = attempt { commit; reject len(T) }; reject left * 100 + len(T) })
+for t in some { assert(attempt { t.to = none; reject len(T) } == 90) }
+print(len(at(0).from), sum(t.n for t in at(0).from))`;
 const opt = seed => ({ leaks: true, sweeps: seed & 1 ? 1 : undefined, tidy: seed & 2 ? 0 : undefined, long: seed & 4 ? 4 : undefined });
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   let ok = 0, bad = 0, nat = 0; const say = (seed, how, src, msg) => { fs.writeFileSync(`/tmp/trials-${seed}.rv`, src); console.log(`seed ${seed} [${how}] /tmp/trials-${seed}.rv\n  ${msg}`); bad++; };
@@ -144,6 +158,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       if (fine) ok++;
     } catch (e) { say(seed, 'stopped', src, `${e.message} line ${e.line}\n${(e.stack || '').split('\n').slice(1, 5).join('\n')}`); }
   }
+  for (const [how, rt] of runtimes) { let o = ''; try { const r = compile(GAPS, { leaks: true, tidy: 0 }), x = instantiate(rt, r.bytes, r.data, { write: t => { o += t; } }); x.main(); o += x.fini(); } catch (e) { o += e.message; } if (o !== '90\n90\n38 1693\n0') say('gaps', how, GAPS, o); }
   crew?.end?.(); fs.rmSync(tmp, { recursive: true, force: true });
   console.log(`${ok} of ${n} random programs: what was tried is what came true, and nothing was left behind${every ? `; ${nat} also native, under memory detectors and on several threads` : ''}`); process.exit(bad ? 1 : 0);
 }

@@ -156,6 +156,22 @@ commit
 print(sums() == tried)
 //> true 3
 //> true
+=== a variable that a real commit has emptied stays empty in a trial
+table P { n: int }
+struct S { p: P, ps: [P] }
+for i in 0..4 { new P(i) }
+let ps = [p for p in P]
+let s = S(ps[0], ps); let t = S(ps[1], ps)
+delete ps[0]
+commit
+print(if let s = s { s.p.n } else { -1 }, if let t = t { len(t.ps) } else { -1 })
+for k in [3, 1] { print(attempt { delete first(p for p in P where p.n == k)!; commit; reject "{if let s = s { s.p.n } else { -1 }} {if let t = t { len(t.ps) } else { -1 }}" }) }
+print(if let s = s { s.p.n } else { -1 }, if let t = t { len(t.ps) } else { -1 })
+//> -1 3
+//> -1 2
+//> -1 -1
+//> -1 3
+
 === a trial that commits in an attempt that may succeed
 table T { n: int }
 attempt { delete new T(1); commit }
