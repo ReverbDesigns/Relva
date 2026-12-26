@@ -214,6 +214,20 @@ let t1 = clock()
 for i in -5_000_000_000_000_000_000..5_000_000_000_000_000_000 { g = g * 31 + (i & 7) * g + 1; if i == -4_999_999_999_800_000_000 { break } }
 print((clock() - t1) / (t1 - t0) * 100.0)
 assert(g == h)`, '%'],
+  ['a rule that asks a whole table, with and without a `back` list to follow, in % of the time', 5, 0, `
+table User { n: int, groups: back Member.user }
+table Group { n: int }
+table Member { user: User, of: Group }
+table Guest { user: User, of: Group }
+fn member(u: User, g: Group) -> bool = any(m.user == u and m.of == g for m in Member)
+fn guest(u: User, g: Group) -> bool = any(m.user == u and m.of == g for m in Guest)
+let us = [new User(i) for i in 0..2_000]; let gs = [new Group(i) for i in 0..100]
+for i in 0..6_000 { let u = us[i * 7 % 2_000]; let g = gs[i * 31 % 100]; new Member(u, g); new Guest(u, g) }
+fn members(us: [User], gs: [Group]) -> int = sum(if member(us[i * 13 % 2_000], gs[i % 100]) { 1 } else { 0 } for i in 0..2_000)
+fn guests(us: [User], gs: [Group]) -> int = sum(if guest(us[i * 13 % 2_000], gs[i % 100]) { 1 } else { 0 } for i in 0..2_000)
+var a = 1e9; var b = 1e9
+for r in 0..5 { var t = clock(); let x = members(us, gs); a = min(a, clock() - t); t = clock(); let y = guests(us, gs); b = min(b, clock() - t); assert(x == y) }
+print(a / b * 100.0)`, '%'],
 ];
 for (const [name, limit, mb, src, unit = 'ms'] of CASES) {
   let best = Infinity, mem = 0; for (let k = 0; k < 3 && best > limit; k++) {

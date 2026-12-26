@@ -4,6 +4,7 @@
 import { lineCol, fileAt } from './syntax.js';
 import { LINKS } from './check.js';
 import { planLayout } from './layout.js';
+import { followLinks } from './follow.js';
 import { INT, I32, BYTE, FLOAT, F32, BOOL, TEXT, UNIT, NEVER, isInt, isFloat, isNum } from './types.js';
 
 const C = (t, v) => ({ k: 'c', t, v }),
@@ -37,6 +38,7 @@ export class Lower {
     this.sweeps = opt.sweeps ?? 16;
     this.tidy = opt.tidy ?? 1024;
     this.long = opt.long ?? 64;
+    this.links = opt.links ?? true; // may a question over a table use a back list?
     this.undos = [];
     this.cascades = new Set();
     this.funcs = new Map();
@@ -53,6 +55,7 @@ export class Lower {
   run() {
     const ck = this.ck;
     this.mortal = ck.mortal;
+    if (this.links) followLinks(ck, this);
     this.plan = planLayout(ck, [ck.main, ck.frame, ...ck.exports].filter(Boolean));
     this.stores = [];
     this.tables = ck.tables.map(t => this.table(t));
@@ -2217,6 +2220,16 @@ export class Lower {
       this.withMuts(g.row, () => {
         this.set(row, this.atom(this.ev(g.row).l[0]));
       });
+      if (g.whole) {
+        // the program asked every row of the table, and still does if the list holds more than half of them
+        const n = this.used(this.tmp(CO(list, row)));
+        this.iff(
+          cmp('gt', n, B('shr', 'i32', R.n, I(1))),
+          () => this.gen(g.whole, eff, body, s),
+          () => this.gen({ ...g, whole: null }, eff, body, s),
+        );
+        return;
+      }
       if (!eff.news.has(R.d) && !eff.writes.has(g.f.link) && !eff.hides) {
         this.eachIn(pool, this.tmp(CO(list, row)), each);
         return;

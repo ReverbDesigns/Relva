@@ -91,7 +91,7 @@ export function serve(input = process.stdin, output = process.stdout, exit = cod
         });
         continue;
       }
-      for (const e of r.errors) {
+      for (const e of [...r.errors, ...(r.hints ?? [])]) {
         let at = uri,
           text = d.text;
         if (e.file) {
@@ -101,9 +101,9 @@ export function serve(input = process.stdin, output = process.stdout, exit = cod
         }
         const x = {
           range: spot(text, e.pos ?? 0),
-          severity: 1,
+          severity: e.table ? 4 : 1, // a mistake, or only a hint
           source: 'relva',
-          message: e.message + (e.hint ? `\ntry: ${e.hint}` : ''),
+          message: e.message + (e.hint ? `\n${e.table ? '' : 'try: '}${e.hint}` : ''),
         };
         if (!found.has(at)) found.set(at, new Map());
         found.get(at).set(JSON.stringify(x), x);

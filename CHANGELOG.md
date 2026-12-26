@@ -13,6 +13,8 @@ Versions count in hundredths now, because 0.6 sounded closer to finished than it
 
 ## 0.13
 
+* **A question over a table follows links if it can.** `any(m.user == u and m.of == g for m in Member)` asked every row of `Member`. With a field `members: back Member.user` in `User`, it now asks only the rows that link to `u`, with the same answer. That goes for `count`, `sum`, lists and `for` loops too. In a test with 17,748 rows, four such fields made the question who may read a file 120 times faster. [When it does that, and when not](docs/guide.md#what-it-costs).
+* **`relva effects` and the editor say where such a field would help.** It is only a hint: the program is right without it.
 * **`relva run` starts a program it knows at once.** Before, gcc made every native program anew each time, which took 1 to 3 seconds. Now the last 50 programs are kept, and one that hasn't changed starts in about a tenth of a second. A change of the program, of a file it uses, of Relva, of gcc or of the processor makes it anew. [Where they are kept](docs/guide.md#programs-that-are-kept).
 * **Fast native programs on a Mac,** with processors from Apple and from Intel, and libraries for C and C++ too. Before, `relva run` and `relva build` stopped there with `unsupported option '-fopenmp'`, because `gcc` on a Mac is Apple's clang. If Apple's tools are missing, `relva run` uses WebAssembly and says how to get them.
 * **A `par for` that tries things in an `attempt` uses all cores of a Mac.** The rows of any other `par for` take turns there, because Apple's compiler has no OpenMP. The answers are the same.

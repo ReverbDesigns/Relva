@@ -46,6 +46,11 @@ await test('two files that use each other', async e => {
   const d = await e.type(u, part.replace('r.w', 'r.v')); assert.equal(d.length, 1); assert.equal(d[0].range.start.line, 1); assert.deepEqual(e.shown.get(m).diagnostics, []);
   const other = 'use Room from "round.rv"\nprint(len(Room))\n'; await e.type(u, part); await e.open(file('other.rv', other), other); assert.match(first(e.shown.get(m).diagnostics[0]), /only the file you run/, 'a second program can\'t use the first one');
 });
+await test('a hint is not a mistake, and it goes when the field is there', async e => {
+  const u = file('hint.rv', ''), src = 'table P { n: int }\ntable M { p: P, k: int }\nfn has(p: P) -> bool = any(m.k == 1 and m.p == p for m in M)\nprint(has(new P(1)))\n', d = await e.open(u, src);
+  assert.deepEqual(d.map(x => [x.range.start.line, under(src, x), x.severity]), [[2, 'p', 4]]); assert.equal(d[0].message, 'this looks at every row of `M`\nwith a field such as `ms: back M.p` in `P`, it looks only at the rows that link there');
+  assert.deepEqual(await e.type(u, src.replace('n: int }', 'n: int, ms: back M.p }')), []); assert.deepEqual((await e.type(u, src.replace('== 1', '== "a"'))).map(x => x.severity), [1], 'while there are mistakes, there are no hints');
+});
 await test('a file without a name', async e => { assert.equal((await e.open('untitled:Untitled-1', 'print(1 +)')).length, 1); assert.equal((await e.type('untitled:Untitled-1', 'use a from "a.rv"\nprint(a())')).length, 1); assert.deepEqual(await e.type('untitled:Untitled-1', 'print(1)'), []); });
 await test('a closed file shows nothing any more', async e => { const u = file('c.rv', ''); assert.equal((await e.open(u, 'print(x)')).length, 1); e.close(u); for (let k = 0; k < 500 && e.shown.get(u).diagnostics.length; k++) await e.rest(10); assert.deepEqual(e.shown.get(u).diagnostics, []); });
 await test('many keys in a row need few checks, and the last one counts', async e => {
