@@ -15,6 +15,8 @@ export async function race({ start }, { rounds = 21, planes = 40, many = 50_000,
     for (let r = 0; r < rounds; r++) { for (const row of rows) { const qs = row.n === few ? t.questions.slice(0, few) : t.questions, from = now(), answer = ways[row.way][name](qs); row.times.push((now() - from) / qs.length * 1e6); if (answer !== (row.n === few ? rightFew : right)) throw new Error(`${row.way}: ${answer} is the wrong answer`); } await pause(); }
     out[name] = { title: t.title, questions: t.questions.length, fine: right, rows: rows.map(({ way, times }) => { const s = [...times].sort((a, b) => a - b); return { way, first: s.length && times[0], best: s[0], median: s[s.length >> 1] }; }) };
   }
+  // the rounds only compare how many questions end well. So here every version answers them one by one. This comes last, so that it warms nothing up for the first round
+  for (const [name, t] of Object.entries(tests)) for (const [k, way] of Object.entries(ways)) { const other = ways['JavaScript, only calculates']; (way.slow ? t.questions.slice(0, few) : t.questions).forEach((q, i) => { if (way[name]([q]) !== other[name]([q])) throw new Error(`${k}: a wrong answer to question ${i}`); }); }
   if (theDay(flights) !== day || world.the_day() !== day) throw new Error('something was not taken back'); return out;
 }
 export const table = out => Object.values(out).map(t => [`${t.title}. ${t.questions.toLocaleString('en')} questions, ${t.fine.toLocaleString('en')} end well`, ...t.rows.map(r => `  ${r.way.padEnd(31)}${r.median.toFixed(0).padStart(9)} ns each (best ${r.best.toFixed(0)}, first round ${r.first.toFixed(0)})`)].join('\n')).join('\n\n');

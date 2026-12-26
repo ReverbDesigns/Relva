@@ -1,6 +1,6 @@
 # The Relva guide
 
-The whole language, why a program cannot touch freed memory, and what that costs. Every code block here is run by `node tests/docs.mjs`.
+The whole language, why a program cannot touch freed memory, and what that costs. `node tests/docs.mjs` runs every program here and compares what it prints.
 
 [Two kinds of data](#two-kinds-of-data) · [Delete and commit](#delete-and-commit) · [The language](#the-language) · [Several files](#several-files) · [Reading and writing files](#reading-and-writing-files) · [From JavaScript](#from-javascript) · [From C and C++](#from-c-and-c) · [Why it is safe](#why-a-program-cannot-touch-freed-memory) · [What stops a program](#what-stops-a-running-program) · [What it costs](#what-it-costs) · [Inside the compiler](#inside-the-compiler)
 
@@ -249,7 +249,7 @@ without 1 Oak Ave: 20
 * **It may run in a loop over a table**, as above, because no row moves. Loops inside the block follow the usual rule.
 * **A variable may be empty afterwards**, as after every `commit`: `delete a; commit; reject a?.n ?? 0`. After the block, `a` is what it was.
 * **A `par for` can't do it yet.** There, use `cascade()`, and leave out what is `doomed(...)`.
-* **Only one thing looks different.** A row that you print itself shows its number, such as `Lease#10`. A real `commit` closes the gaps, so there it can be `Lease#9`.
+* **The answer is that of the real change,** as long as the code doesn't ask for something that moves on in between: the time, or a random number.
 
 ## The language
 
@@ -263,7 +263,7 @@ without 1 Oak Ave: 20
 | `id: int key` | fast lookup: `T[5]` gives a `T?`. A key never changes, so a link in it can only be a `U?` if no row of `U` is ever deleted for good |
 | `kids: back Person.parent` | every row that links here, always up to date. A loop over `p.kids` can't change `parent`, because that would change the list it walks. Loop over a copy: `for k in [k for k in p.kids] { k.parent = none }` |
 | `delete x`, `commit`, `clear T`, `doomed(x)` | mark a row, remove all marked rows, mark a whole table, ask whether a row is marked. In an `attempt` that always ends in `reject`, a `commit` is only tried |
-| `cascade()`, `doomed()` | mark every row that the next `commit` would take along; list how many rows of each table are marked, and how many links to them would be emptied |
+| `cascade()`, `doomed()` | mark every row that the next `commit` would take along; list how many rows of each table are marked, and in how many of the others a link to them would be emptied |
 | `if let`, `let ... else`, `while let`, `??`, `?.`, `!` | dealing with what may be missing |
 | `for x in T where ... order by ... desc` | loops over tables, lists, ranges and back links. `where let y = x.next` takes only those that have one, and names it |
 | `for i in 0..10 order by i desc` | from 9 down to 0; `0..=10` starts at 10, and `where i % 2 == 0` takes every second number |
@@ -436,7 +436,7 @@ print([s.name for s in Score], sum(s.points for s in Score))
 | `append_file(path, text) -> bool` | adds to the end |
 | `args() -> [text]` | `relva run file.rv -- a b` gives `["a", "b"]` |
 
-* **A failure can't be missed.** Reading gives a `text?`, and a write whose answer is ignored does not compile.
+* **A failure is hard to miss.** Reading gives a `text?`, and a write whose answer goes nowhere does not compile.
 * **A failed write leaves the old file alone.** The new one is finished next to it and then swapped in. That is not possible for symbolic and hard links, for devices, or in a folder where the program can't make files. Those are written directly.
 * **No writing inside `attempt`.** Its promise is all or nothing, and a file on disk can't be rolled back. The compiler looks through every function you call.
 * **`pure fn` and `par for` can't touch files**, and `relva effects` lists every function that does.
@@ -459,7 +459,7 @@ error: `save` writes a file, so it can't run inside `attempt`
 
 ## From JavaScript
 
-`relva build game.rv --js` writes `game.js`, a module for web pages and Node, and `game.d.ts`, which describes it to editors and TypeScript. JavaScript can call every function of `game.rv` that is marked `pub`.
+`relva build game.rv --js` writes `game.js`, a module for web pages and Node, and `game.d.ts`, which describes it to editors and TypeScript. JavaScript can call every function of `game.rv` that is marked `pub`, except one that changes a variable of its caller (`mut`).
 
 Node wants to know that the file is a module. Write `"type": "module"` into your `package.json`, or give the file another ending: `relva build game.rv --js -o game.mjs`. Some versions of `npm init -y` write `"type": "commonjs"`, and then Node refuses `game.js`. Web pages take both.
 
@@ -508,7 +508,7 @@ A call with plain values takes a few hundredths of a microsecond, and handing ov
 
 ## From C and C++
 
-`relva build game.rv --lib` writes `libgame.a`, a library, and `game.h`, which describes it. C and C++ can call every function of `game.rv` that is marked `pub`. So a game engine can bring the window, the controls and the sound, while the program looks after the world.
+`relva build game.rv --lib` writes `libgame.a`, a library, and `game.h`, which describes it. C and C++ can call every function of `game.rv` that is marked `pub`, except one that changes a variable of its caller (`mut`). So a game engine can bring the window, the controls and the sound, while the program looks after the world.
 
 ```rust relva
 pub table Player { name: text, x: float = 0.0 }
@@ -562,7 +562,7 @@ room 1: shoot: `p`: this Player is gone
 * **A world is a pointer that nobody follows either.** After `game_world_end(w)` it is recognized as ended, and so are all its rows. `error` and `print` get what you put into `user`, so they know whose world it is.
 * **It starts no threads unless you allow it.** After `game_world_threads(w, 4)`, a `par for` that [asks what if](#what-if) may use four of them. They end before the call does. The rows of any other `par for` take turns. A Linux from before 2022 needs `-pthread` at the end of the line above.
 * **`-o libgame.so` makes a shared library**, for engines and languages that load one while they run. On Windows that is `-o game.dll`, and it comes with `game.lib` for programs made with Visual C++. On a Mac it is `-o libgame.dylib`.
-* **`--paranoid` turns every memory detector on**, in your part too if you add `-fsanitize=address,undefined`. Then a text used after `game_world_tidy` is found at once. `gcc` for Windows has no memory detectors. There `--paranoid` checks only numbers, and that all memory is given back.
+* **`--paranoid` turns on gcc's detectors for memory and undefined behaviour**, in your part too if you add `-fsanitize=address,undefined`. Then a text used after `game_world_tidy` is found at once. `gcc` for Windows has no memory detectors. There `--paranoid` checks only numbers, and that all memory is given back.
 
 A library needs `gcc`, on Linux, Windows or a Mac. It runs on every computer of the same kind. What `draw_...` draws isn't shown, `args()` is empty, and a function that changes a variable of its caller is left out, as the build tells you.
 
@@ -575,20 +575,20 @@ A call takes 5 to 10 ns, reading a field 2 to 3 ns, a change from one world to a
 3. **`commit` sees everything.** The compiler lists every column, list, enum and live variable that can hold a link. `commit` first works out all the rows that must go, then repairs every link, then closes the gaps and renumbers.
 4. **You must look again.** After a `commit`, each link variable counts as possibly empty.
 5. **No surprise in the middle.** `commit` is refused wherever a row number could be in use.
-6. **Parallel loops** are accepted only if each turn changes nothing but its own row, reads no changing column of another row, and touches shared totals only with `+=`.
+6. **Parallel loops** are accepted only if each turn changes nothing but its own row, reads no changing column of another row, and touches shared totals only with `+=`. It can't read the clock or draw random numbers either, because then the answer would depend on the timing.
 7. **What can't be known early** stops the program with a clear message.
 
 This is an argument, not a mathematical proof. You also have to trust the compiler (about 12,000 lines of JavaScript, most of them short), the runtime (about 1,000 lines of C, and 200 more for a C library), and `gcc` or your browser.
 
 ## What stops a running program
 
-An index outside a list, division by zero, `!` on nothing, two rows with one key, running out of memory, and runaway recursion. The program prints what it had printed so far, says what went wrong, and on which line of which file, and ends with exit code 101.
+An index outside a list, a whole number divided by zero, `!` on nothing, two rows with one key, running out of memory, and runaway recursion. The program prints what it had printed so far, says what went wrong, and on which line of which file, and ends with exit code 101.
 
 Calls inside each other need room. A native program and `relva run --wasm` have enough for some hundred thousand, a browser for some thousand.
 
 A `float` behaves the same everywhere: a program prints the same digits as a native program, in a browser and in Node, on any number of processors.
 
-Whole numbers wrap around when they get too large, unless you compile with `--checked`. That matches Rust's release and debug builds.
+Whole numbers wrap around when they get too large, unless you compile with `--checked`. That matches Rust's release and debug builds. With `--checked`, a `par for` that adds up whole numbers uses one processor. So it stops at the same number as a plain `for`, or not at all.
 
 Not caught: rows you no longer need but never delete. They stay, as in a database.
 
@@ -598,7 +598,7 @@ Not caught: rows you no longer need but never delete. They stay, as in a databas
 * **`cascade()` costs what it finds, if there are `back` lists to follow.** That is so when each link that takes a row along, such as `team: Team` in `Job`, has one, such as `jobs: back Job.team`. Without them it looks at every row that could go along, so asking it once for each row of a large table takes long. The same goes for `doomed()` and the links that would be emptied.
 * **A `commit` that is only tried** closes no gaps, so it costs less than a real one. It looks for links to the rows that go. If each link to them has a `back` list, those with a `?` as well, it finds them there, and then the size of the tables hardly matters: with a million rows such a trial takes less than 0.01 ms, natively. Without the lists it goes through whole columns, about 3 ms. Links in lists, structs and enums can't have a `back` list, so a table that holds such links is always gone through.
 * **Rows that go along are found in a few passes over the tables.** When that isn't enough, as with a long chain of rows that need each other, the program lists once who needs whom and follows the list. So the time depends on the number of rows, and hardly on how deep a chain is or in which order it is stored.
-* **An `attempt` costs what it changes.** Just before the first change to a cell, the program saves the 64 bytes around it, and `reject` puts them back. A list that changes is saved whole, except a list in a variable that the block only adds to. A loop that changes a whole table saves the whole column.
+* **Taking a change back costs what was changed.** Just before the first change to a cell, the program saves the 64 bytes around it, and `reject` puts them back. A list that changes is saved whole, except a list in a variable that the block only adds to. A loop that changes a whole table saves the whole column.
 * **Tables stay dense and in order.** Closing the gaps moves the rows after the first deleted one.
 * **Links are 32 bits**, and a table holds at most two billion rows.
 * **`for p in Player where p.team == red` looks at every player.** With a field `players: back Player.team` in `Team`, it only visits those that link there. The compiler does that by itself, also in `any`, `count`, `sum` and lists, and the answer stays the same. So a rule can be written as a plain question, and one field makes it fast. In a test with 17,748 rows, asking whether somebody may read a file took 10 millionths of a second and takes 0.08 with four such fields. `relva effects` and your editor say where one would help.
@@ -651,7 +651,7 @@ Ship: 28 bytes for each row
 
 `fly` goes through the ships from first to last, so each field of `Ship` is a column by itself: the loop loads what it needs and nothing else. It gets to a star through a link, so to one row at a time. There `x` and `y` lie side by side, and the processor fetches both at once.
 
-If a field is used in both ways, the compiler weighs them, and counts the inside of a loop as ten turns. That is a guess. It can make a program slower or faster, but it never changes what the program does. The numbers are those of a native program. A text or a list counts with its address, which takes 8 bytes, or 4 in WebAssembly (`relva layout file.rv --js`). What is in it lies elsewhere. If a file has `pub fn`s, they count as well, as in `--js` and `--lib`, while `relva run` leaves out those that the program itself never calls.
+If a field is used in both ways, the compiler weighs them, and counts the inside of a loop as ten turns. That is a guess. It can make a program slower or faster, but it never changes what the program does. The numbers are those of a native program. A text or a list counts with its address, which takes 8 bytes, or 4 in WebAssembly (`relva layout file.rv --js`, for a file with a `pub fn`). What is in it lies elsewhere. If a file has `pub fn`s, they count as well, as in `--js` and `--lib`, while `relva run` leaves out those that the program itself never calls.
 
 ### Where the time goes
 
@@ -704,7 +704,7 @@ Whoever can put a program there decides what `relva run` starts. So the folder i
 | `runtime/maths.c` | `sin`, `cos`, `tan`, `exp`, `ln`, `pow` and `atan2`; the tables come from `runtime/tables.py` |
 | `bin/relva.js` | `run`, `build`, `check`, `effects`, `layout`, `profile`, `steps`, `c`, with `--wasm`, `--js`, `--checked` and `-o` |
 
-`npm test` runs all of these but the last, which is `npm run fuzz`:
+`npm test` runs all of these but the two that need Windows, and the last, which is `npm run fuzz`:
 
 | | |
 |---|---|
@@ -716,13 +716,14 @@ Whoever can put a program there decides what `relva run` starts. So the folder i
 | `tests/layout.mjs` | `relva layout`: the C that was made has the same groups, and the reasons are true |
 | `tests/steps.mjs` | `relva steps`: every step is shown, and it calls the same functions as the C |
 | `tests/profile.mjs` | `relva profile`: programs with known shares, threads, errors, and the C stays the same |
-| `tests/docs.mjs` | every code block in the README, in this guide and in [Inside the compiler](compiler.md) |
+| `tests/docs.mjs` | every program in the README, in this guide and in [Inside the compiler](compiler.md): it does what the text says |
 | `tests/console.mjs`, `tests/visualc.mjs` | only on Windows: letters in a real console, and a library called from programs made with Visual C++ |
 | `tests/maths.mjs` | `sin` and the others: how far they are off, special values, and the same bits natively and as WebAssembly |
 | `tests/js.mjs` | programs called from JavaScript: values of random types there and back, and rows that stay right through thousands of deletions |
 | `tests/festival.mjs` | a festival planner, called from JavaScript: thousands of random changes give the same answers as the same rules in plain JavaScript, and every preview says what the real change then does |
 | `tests/lib.mjs` | programs called from C and C++, also under memory detectors, and random ones that have to give the same answers and errors as in JavaScript |
 | `tests/moved.mjs` | random low-level code, before and after the step that moves busy loops into functions of their own |
+| `tests/checked.mjs` | with `--checked`, no whole number gets too large without a word: every operation at the edge of its type, and sums in a `par for` on 1 to 4 processors, compared with exact numbers |
 | `tests/parallel.mjs` | random parallel loops, on 1 to 4 threads and row by row, natively and as WebAssembly, and under a detector for data races |
 | `tests/along.mjs` | random questions about what a deletion would take along, asked by every row of a `par for`, compared with a separate model, and under detectors |
 | `tests/trials.mjs` | what you try is what you get: random changes with a `commit` in an `attempt` and then for real, and nothing is left behind after `reject` |

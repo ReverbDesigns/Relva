@@ -11,7 +11,7 @@ node bench/whatif/mistakes.mjs     # what a slip of one line does
 
 For your browser, run the first line once, then `python3 -m http.server` in the folder of the repository, and open `http://localhost:8000/bench/whatif/`.
 
-Five versions get the same questions, in turns. The run stops if one of them gives another answer, or if the day isn't as it was afterwards.
+Five versions get the same questions, in turns: 50,000 flights that leave late, and 5,000 that are cancelled. Copying everything is so slow that it gets only the first 200 of each. The run stops if one of them gives another answer to any question, or if the day isn't as it was afterwards.
 
 * **Only calculates** ([plain.js](plain.js)): works the answer out without changing anything. That is the fastest way, and a second copy of the rules, which somebody has to keep right.
 * **Undo by hand** ([byhand.js](byhand.js)): changes the real day, notes every change, and puts it back.
@@ -37,7 +37,7 @@ Measured on a shared cloud server with an Intel Xeon at 2.6 GHz, all of it in th
 * **Working the answer out directly is always fastest.** If a question is as simple as the first one, do that.
 * **Undo is not what costs time.** Inside the program, a question about a late flight takes about 27 ns with `attempt` and 22 ns with undo by hand. The rest is the border between JavaScript and the program. In 0.04 a call cost about 90 ns, even if it did nothing. Now it is about 15 ([field note 28](../../FIELD-NOTES.md)).
 * **The undo by hand is a careful one.** It notes that a booking went onto the end of a list and takes it off again. With a copy of the list in its notes, as is common, cancelling took it 840 ns on an earlier server, and 443 without.
-* **Copying is what `attempt` replaces**, because it is the way that can't go wrong. It pays for everything that stays the same: here 240 flights and 1,440 bookings, for every question.
+* **Copying is what `attempt` replaces**, because it is the way that is hardest to get wrong. It pays for everything that stays the same: here 240 flights and 1,440 bookings, for every question.
 
 ## Mistakes
 

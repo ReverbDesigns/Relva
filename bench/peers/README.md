@@ -54,7 +54,7 @@ The times are for the whole question, not for the undo alone. All but Relva use 
 | 240,000 questions about teams, with a running total | 214 ms | 85 ms |
 
 * **For the teams, most of the time wasn't undo.** It was adding up the same hours again and again. [The running total](teams-tuned.rv) changes eight lines, and `attempt` takes it back like everything else.
-* **For the flights, there is little to gain.** The list of later flights [costs more](air-tuned.rv) than the shorter search saves.
+* **For the flights, the shortcuts tried here gain little.** Adding up on the way makes a late flight a bit faster. But making the list of later flights inside the question [costs more](air-tuned.rv) than the shorter search saves. The tuned versions make theirs before the clock starts.
 * **What remains is more than undo.** Even with these shortcuts, Relva takes two to three and a half times as long as the tuned versions. For a cancelled flight, `relva profile` finds about a third of the time where a booking moves from one `back` list to another, and nearly as much in the search for a seat. Taking the changes back is about an eighth. In return there is no undo code to write, and none to get wrong. The tuned Flecs version of the team questions is about 130 lines longer than the first one.
 
 Odin was measured separately, on an Intel Xeon at 2.6 GHz, next to Relva on the same machine: 9.0 and 18.8 ns for a late flight, 47 and 190 ns for a cancelled one, and 176 and 249 ms for the teams.
@@ -79,7 +79,7 @@ A database can ask what if as well: `savepoint`, change something, look, `rollba
 Nobody from SQLite has looked at this version. Corrections are very welcome.
 
 ```sh
-python3 bench/peers/sqlite.py    # about three minutes, and needs only Node, Python and gcc
+python3 bench/peers/sqlite.py    # about three minutes, and needs Node, Python, gcc and curl
 ```
 
 ### Before the lists were arrays
@@ -101,7 +101,7 @@ On average, a cancelled flight wrote 953 bytes of undo notes in 15 pieces, and 8
 
 ## How it is checked
 
-* After the last frame, all versions of the game world have the same 200,000 units, down to the last bit of every position and speed. That holds across both processors too.
+* After the last frame, all versions of the game world have the same 200,000 units, down to the last bit of every position and speed. That holds across both processors too: [AMD](fairness/results/row-results.csv), [Intel](results/intel/row-results.csv).
 * All 55,000 answers about flights are the same, and agree with a calculation in JavaScript. Afterwards the day is as it was before. The costs of the teams agree with a calculation in Python. SQLite has to pass the same checks. A rollback hides what a question did, so there we also compare the data just before it, for every flight.
 * [`check_trials.py`](fairness/check_trials.py) looks at the tuned versions after every single question. All flights and bookings, and every team that took part, are as they were, and all 240,000 costs are right one by one.
 * Every run is a new process on one fixed core. The order changes from round to round, and the first round doesn't count.
@@ -110,7 +110,7 @@ On average, a cancelled flight wrote 953 bytes of undo notes in 15 pieces, and 8
 
 * **Nobody from Bevy, Flecs or Odin has looked at these versions.** They were written for this comparison. If you can make one faster, please open an issue or a pull request.
 * **These questions suit tuning.** The timetable never changes, and neither do the skills. The 50,000 delays are 720 different ones, over and over, and only 800 of the 4,000 teams hand any jobs over. What a tuned version notes down before the clock starts would have to be kept right in a program where such things change.
-* **Making a deletion final isn't measured,** and neither is what a library tells its observers. The tuned Bevy version tells them nothing about changes that it takes back.
+* **Making a deletion final isn't measured,** and neither is what a library tells its observers. The tuned Bevy version doesn't tell them about the values that it puts back.
 * It is one kind of game loop on one core, without drawing, physics or a network. The libraries can spread work over many cores, and so can Relva. None of that is measured here.
 * The servers are shared, and times vary by a quarter and more. Small differences mean nothing.
 
@@ -130,4 +130,4 @@ python3 bench/peers/fairness/block_probe.py  # other sizes of these notes, only 
 
 `--cpu 3` chooses the core. New results go to `local-results` and `.work`. The last two scripts look into the C code that Relva makes, and stop with an error if a newer compiler makes it differently.
 
-Every single measurement is in [`results`](results) and [`fairness/results`](fairness/results) for AMD, and in [`results/intel`](results/intel). The game world on AMD was measured with commit 2df198a and its what-if questions with 4a8a4d9 and 4067929; on Intel it was 5b4e194. The compiler makes the same code for the game world and the flights in 4a8a4d9 and 4067929. The what-if questions are in [`results/intel-tuned`](results/intel-tuned), measured with bb76f36, and in [`results/amd-tuned`](results/amd-tuned), measured with b5e2288 and the same tuned versions. Those with Odin are in [`results/intel-arrays`](results/intel-arrays), measured with d0df16e. The new lists change nothing in the code for the game world. SQLite is in [`results/intel-sqlite`](results/intel-sqlite), measured with 5b1d497.
+The measurements behind these tables are in [`results`](results) and [`fairness/results`](fairness/results) for AMD, and in [`results/intel`](results/intel). The game world on AMD was measured with commit 2df198a and its what-if questions with 4a8a4d9 and 4067929; on Intel it was 5b4e194. The compiler makes the same code for the game world and the flights in 4a8a4d9 and 4067929. The what-if questions are in [`results/intel-tuned`](results/intel-tuned), measured with bb76f36, and in [`results/amd-tuned`](results/amd-tuned), measured with b5e2288 and the same tuned versions. Those with Odin are in [`results/intel-arrays`](results/intel-arrays), measured with d0df16e. The new lists change nothing in the code for the game world. SQLite is in [`results/intel-sqlite`](results/intel-sqlite), measured with 5b1d497.

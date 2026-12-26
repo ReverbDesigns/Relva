@@ -12,7 +12,7 @@
 
 Relva is a programming language with undo built in. Lasting data lives in tables, like a small database inside the program, and a *link* names a row. That makes three things simple that are hard to get right by hand:
 
-* **Asking what if.** A question makes the change for real, reads the answer, and takes everything back. It runs the same code as the real change, so the two can't disagree. That includes what a deletion would take along.
+* **Asking what if.** A question makes the change for real, reads the answer, and takes everything back. It runs the same code as the real change, so there is no second version of the rules that could be wrong. That includes what a deletion would take along.
 * **All of it, or none of it.** One `reject` undoes a whole block: values, links, lists, rows added and deleted, and text it printed.
 * **Using all processors.** A question can go to every row at once. A parallel loop runs only if the compiler can prove that the answer doesn't depend on the timing.
 
@@ -55,12 +55,12 @@ print([f.cost for f in Flight])
 
 An `attempt` that ends in `reject` and a value is a question. This one really delays the flight and every flight behind it, adds up the minutes, and takes it all back. `pure` promises that nothing stays changed, and the compiler checks it. `par for` asks about every flight at once, on several processors: each worker has a world of its own to try things in.
 
-The question and the real change call the same function, so they can't come to disagree. [The bakery's rota](https://reverbdesigns.github.io/Relva/rota/) at the top is a small page built on that. Lift a card, and everybody shows what giving them the shift would cost and which rule it would break. Nothing has changed until you let go. Ask "Why not?", and it shows the shifts behind a broken rule and the changes that would make the move possible, each with its price. No rule has an explanation written for it: the program takes shifts away and looks whether the rule is still broken. Everything it knows about rotas is [142 lines of Relva](examples/rota/rota.rv).
+The question and the real change call the same function, so there is only one set of rules to get right. [The bakery's rota](https://reverbdesigns.github.io/Relva/rota/) at the top is a small page built on that. Lift a card, and everybody shows what giving them the shift would cost and which rule it would break. Nothing has changed until you let go. Ask "Why not?", and it shows the shifts behind a broken rule and the changes that would make the move possible, each with its price. No rule has an explanation written for it: the program takes shifts away and looks whether the rule is still broken. Everything it knows about rotas is [142 lines of Relva](examples/rota/rota.rv).
 
-[`bench/whatif`](bench/whatif) asks such questions 50,000 times about a larger airline, in Relva and in three kinds of JavaScript, and checks that all of them give the same answers. In short, for one question:
+[`bench/whatif`](bench/whatif) asks such questions about a larger airline, 50,000 with a late flight and 5,000 with a cancelled one, in Relva and in three kinds of JavaScript. It checks that all of them give the same answer to every question. In short, for one question:
 
 * **`attempt` takes about as long as careful undo by hand in JavaScript.** For a late flight, it takes 42 ns in a browser, and undo by hand 50. If bookings move too, it is 400 and 480. In Node, undo by hand is slightly ahead with the first, and Relva by a quarter with the second. That isn't true of every program: an outside evaluation moved two bookings among 100,000, and `attempt` took about twice as long as undo by hand ([field note 39](FIELD-NOTES.md)).
-* **Copying everything first, the way that can't go wrong in JavaScript, costs about 720,000 ns.**
+* **Copying everything first, which is the hardest to get wrong in JavaScript, costs about 720,000 ns.** That is so slow that it gets only the first 200 questions of each kind.
 * **SQLite in memory, with `savepoint` and `rollback to`, takes about 4,500 ns for a late flight** where a native Relva program takes 18. For a few questions that is plenty ([the comparison](bench/peers/README.md#and-sqlite)).
 * **Four processors answer more than three times as fast.** 240,000 questions about 4,000 teams took about 230 ms on one, and 60 on four, with the same answer. Called from JavaScript, that is 320 and 90.
 * **A slip of one line spoiled the data without a word** in 13 of 59 cases in JavaScript with undo by hand, and in none of 36 in Relva.
@@ -69,7 +69,7 @@ The question and the real change call the same function, so they can't come to d
 
 ## All of it, or none of it
 
-`reject` undoes the whole `attempt`, including rows it added and deleted, and text it printed. An `attempt` costs what it changes, however large the tables are.
+`reject` undoes the whole `attempt`, including rows it added and deleted, and text it printed. Taking a change back costs what was changed, however large the tables are. If the block tries a `commit`, that may have to search tables for links to the rows that go, unless [`back` lists](docs/guide.md#what-it-costs) show where they are.
 
 ```rust relva
 table Account { owner: text, cents: int }
@@ -215,7 +215,7 @@ error: `dragon` may have been deleted by a `commit`
    = try: check it first: `if let dragon = dragon { ... }`, or insist with `dragon!.name`
 ```
 
-A parallel loop runs only if the compiler can prove that no two workers touch the same data.
+A parallel loop runs only if the compiler can prove that no worker changes what another one uses.
 
 ```rust relva refused
 table Cell { heat: float, next: Cell? }
@@ -349,7 +349,7 @@ Best of 41 runs, taken in turns, on a two-core Intel Xeon server at 2.3 GHz. rus
 
 Relva loses at orbits because it follows links where Rust uses a small fixed array, and at words because it copies each word before looking it up. No tuned version was written for the last two tests.
 
-The server is shared, so times vary, and small differences mean little. Up to version 0.03 this table showed web pages a quarter ahead of safe Rust. Sixty direct comparisons with the same code now put the two level.
+The server is shared, so times vary, and small differences mean little. With the median of the 41 runs in place of the best one, most results stay the same. But safe Rust is 2% ahead at web pages (2,163 ms, and Relva 2,208), and Relva is ahead of safe Rust at words (101 ms, and Rust 116). Both numbers are in [`bench/results.json`](bench/results.json). Up to version 0.03 this table showed web pages a quarter ahead of safe Rust. Sixty direct comparisons with the same code now put the two level.
 
 `python3 bench/measure.py 41` repeats the measurement.
 
@@ -410,12 +410,12 @@ Other editors can start `npx relva lsp`, which is the same language server.
 
 ## How far to trust it
 
-This is version 0.13, a prototype. Please don't build anything important on it yet. If you have an older version, please update. All of them had [bugs](CHANGELOG.md) that could give wrong answers without any error.
+This is version 0.13, a prototype. Please don't build anything important on it yet. If you have an older version, please update. Older ones have [bugs](CHANGELOG.md) that can give wrong answers without any error.
 
 What has been checked:
 
 <!-- checks -->
-* 243 test programs run four ways each, one of them as native code under memory detectors, and 172 more must be refused.
+* 245 test programs run four ways each, one of them as native code under memory detectors, and 175 more must be refused.
 * 4,000 random programs printed 120,772 lines, and all of them matched a separate model of the rules.
 * 1,555 random parallel loops, 448 of them with trials in an `attempt`, gave the same answers on 1, 2, 3 and 4 processors, and row by row.
 * 1,500 random programs called from JavaScript gave 360,000 values back unchanged, and kept every row right.
