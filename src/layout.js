@@ -4,6 +4,8 @@
 // their own stay in separate columns, so scans touch nothing they don't need and can use vector instructions.
 import { LINKS } from './check.js';
 
+// For every table: the groups of leaves that go side by side, and the uses that this was decided by. show_layout.js says
+// them in words.
 export function planLayout(ck, roots) {
   const ty = ck.ty,
     regions = [],
@@ -27,8 +29,8 @@ export function planLayout(ck, roots) {
     inst.params.forEach((p, i) => {
       if (seqParam.get(inst)?.[i]) scans.add(p);
     });
-    const region = w => {
-      const r = { w, rows: new Map() };
+    const region = (w, pos) => {
+      const r = { w, inst, pos, rows: new Map() };
       recs.push(r);
       return r;
     };
@@ -112,7 +114,7 @@ export function planLayout(ck, roots) {
       }
       if (h.s === 'For' || h.gs || h.s === 'While') {
         const w2 = Math.min(1e6, w * 10),
-          r2 = region(w2),
+          r2 = region(w2, h.pos ?? reg.pos),
           gens = h.s === 'For' ? [h.g] : h.gs || [];
         for (const g of gens) {
           if (g.kind === 'table') scans.add(g.v);
@@ -132,7 +134,7 @@ export function planLayout(ck, roots) {
       for (const k in h) if (!LINKS.has(k)) go(h[k], reg, w);
       if (h.p === 'const') go(h.v, reg, w);
     };
-    go(inst.body, region(fnW.get(inst)), fnW.get(inst));
+    go(inst.body, region(fnW.get(inst), inst.decl.pos), fnW.get(inst));
     if (recs.selfCall)
       recs.forEach(r => {
         r.w *= 10;
@@ -147,7 +149,9 @@ export function planLayout(ck, roots) {
       pair = new Map(),
       key = (a, b) => (a < b ? a + '|' + b : b + '|' + a),
       bump = (a, b, v) => pair.set(key(a, b), (pair.get(key(a, b)) || 0) + v);
-    const uses = regions.flatMap(r => [...r.rows.values()].filter(e => e.table === t).map(e => ({ w: r.w, ...e })));
+    const uses = regions.flatMap(r =>
+      [...r.rows.values()].filter(e => e.table === t).map(e => ({ w: r.w, inst: r.inst, pos: r.pos, ...e })),
+    );
     uses.forEach(u => u.leaves.forEach(l => seen.set(l, 1)));
     const all = [...seen.keys()];
     for (const u of uses)
@@ -182,10 +186,7 @@ export function planLayout(ck, roots) {
       cl[bi] = cl[bi].concat(cl[bj]);
       cl.splice(bj, 1);
     }
-    out.set(
-      t,
-      cl.filter(c => c.length > 1),
-    );
+    out.set(t, { groups: cl.filter(c => c.length > 1), uses });
   }
   return out;
 }

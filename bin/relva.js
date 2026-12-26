@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// relva: the Relva command line.   relva run|build|check|effects|c file.rv
+// relva: the Relva command line.   relva run|build|check|effects|layout|c file.rv
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -9,6 +9,7 @@ import { check, compile, formatError, describeEffects, effectText } from '../src
 import { gccOptions } from '../src/emit_c.js';
 import { emitJs } from '../src/emit_js.js';
 import { asLib, libName } from '../src/emit_lib.js';
+import { explainLayout, layoutText } from '../src/show_layout.js';
 import { fileLoader } from '../src/disk.js';
 import { runWasm } from '../src/run.js';
 import { serve } from '../src/lsp.js';
@@ -41,6 +42,7 @@ const HELP = `Relva 0.13
   relva build file.rv --lib    make libfile.a and file.h, so that C and C++ can call its \`pub fn\`s
   relva check file.rv          look for mistakes only
   relva effects file.rv        show what every function reads and changes, and what deletions take along
+  relva layout file.rv         show which fields lie side by side in memory, and why
   relva c file.rv              print the generated C
   relva lsp                    a language server, for editors: it shows mistakes while you type
 
@@ -54,7 +56,7 @@ if (more.length) {
   console.error(`I don't know what to do with \`${more[0]}\`. Words for the program itself go after \`--\``);
   process.exit(2);
 }
-if (flag('--js') && cmd !== 'build') {
+if (flag('--js') && !['build', 'layout'].includes(cmd)) {
   console.error('`--js` goes with `build`: relva build ' + file + ' --js');
   process.exit(2);
 }
@@ -151,6 +153,15 @@ if (cmd === 'check') {
   const r = check(src, from);
   if (!r.ok) bail(r.errors);
   for (const e of describeEffects(r.ck)) console.log(effectText(e));
+} else if (cmd === 'layout') {
+  // `--js` and `--lib` keep the `pub fn`s, and count what they need too. So a file that has some is shown that way
+  const doors = check(src, from).files[0].ast?.items.some(d => d.k === 'Fn' && d.pub),
+    r = compile(src, {
+      ...from,
+      ...(flag('--js') ? { js: true } : { js: doors ? 'C' : false, target: 'c', runtime: rtc }),
+    });
+  if (!r.ok) bail(r.errors);
+  console.log(layoutText(explainLayout(r.prog, r.files)));
 } else if (cmd === 'run' && flag('--wasm')) asWasm();
 else if (cmd === 'build' && flag('--js')) buildJs();
 else if (cmd === 'build' && flag('--lib')) buildLib();

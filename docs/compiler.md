@@ -54,6 +54,20 @@ fly(f32)
   changes  Bird.x
 ```
 
+**`layout.js`** decides which fields go side by side. `planLayout()` counts for every two fields how often some code needs both of them for one row, and how often only one. Here no two fields are ever needed together, so each gets a column by itself. `relva layout` shows it, with the reasons:
+
+```text layout
+Flock: 13 bytes for each row
+  name      8 bytes  by itself: nothing uses it after `new`
+  speed     4 bytes  by itself: needed for one row at a time, but never together with another field
+            1 byte   whether it was deleted
+
+Bird: 9 bytes for each row
+  x         4 bytes  by itself: only loops over the whole table use it
+  flock     4 bytes  by itself: only loops over the whole table use it
+            1 byte   whether it was deleted
+```
+
 **`lower.js`** turns `b.x += b.flock.speed * dt` into ten steps. Here are two of them, as they are in memory while the compiler works:
 
 ```json steps
@@ -167,6 +181,7 @@ In `lower.js`, `C`, `I`, `L`, `B`, `U`, `CO` and `G` at the top of the file buil
 * **Running a program:** `host.js` puts a WebAssembly program next to the runtime, `run.js` and `disk.js` do it in Node with real files, and `crew.js` is a worker of a `par for` that tries things.
 * **Calling a program:** `emit_js.js` and `glue.js` write the module for JavaScript, `emit_lib.js` and `runtime/lib.c` the library for C.
 * **Watching a program:** `trace_lower.js` and `trace.js` serve the debugger in the playground. Without it, a finished program contains nothing of them. See [the debugger](debugger.md).
+* **Asking the compiler:** `show_layout.js` says what `layout.js` decided, for `relva layout`. `describeEffects()` in `check.js` does it for `relva effects`.
 * **Editors:** `lsp.js` answers with the same messages as `relva check`.
 
 ## Changing something

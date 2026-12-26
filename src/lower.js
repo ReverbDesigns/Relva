@@ -82,6 +82,7 @@ export class Lower {
       main: this.main,
       frame: this.frame,
       tables: this.tables,
+      plan: this.plan,
       js,
     };
   }
@@ -168,7 +169,7 @@ export class Lower {
       T.stores.push(S);
     };
     T.stores = [];
-    for (const g of this.plan.get(d) || []) {
+    for (const g of this.plan.get(d).groups) {
       let cs = g.map(k => at.get(k)).filter(Boolean);
       while (cs.length) {
         const part = [];

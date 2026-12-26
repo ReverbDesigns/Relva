@@ -4,13 +4,14 @@
 //   ```rust relva refused  must not compile, with the message in the block marked "text says" after it
 //   ```js                      after a program: JavaScript that imports it, and has to print the block marked "text prints" after it
 //   ```c                       the same in C
+//   ```text layout             in the same place: exactly what `relva layout` says about the program
 //   ```json steps             in docs/compiler.md, after a program: each line is one of the steps that lower.js makes of it, and
 //   ```c made                  this is a part of the C that emit_c.js writes for it
 // Every function that docs/compiler.md names has to exist in src/, and every file too.
 // A block with several files starts each one with a line such as `// shapes.rv`; the first is the main file.
 // `node tests/docs.mjs --show` prints what really happened, for writing new examples.
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import { spawnSync } from 'node:child_process'; import { fileURLToPath } from 'node:url';
-import { compile, formatError, describeEffects, effectText } from '../src/relva.js'; import { instantiate } from '../src/host.js';
+import { compile, formatError, describeEffects, effectText } from '../src/relva.js'; import { explainLayout, layoutText } from '../src/show_layout.js'; import { instantiate } from '../src/host.js';
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), rt = new WebAssembly.Module(fs.readFileSync(path.join(root, 'runtime/rt.wasm'))), show = process.argv.includes('--show'); let n = 0, bad = 0;
 function happens(src, refused) {
   const ps = src.split(/^\/\/ ([\w/]+\.rv)\n/m), more = new Map(); for (let i = 3; i < ps.length; i += 2) more.set(ps[i], ps[i + 1]); if (ps.length > 1) src = ps[2];
@@ -27,6 +28,7 @@ for (const f of ['README.md', 'docs/guide.md', 'docs/compiler.md']) {
   blocks.forEach(([kind, src], i) => {
     if (!kind.startsWith('rust relva')) return; const refused = kind.endsWith('refused'), js = ['js', 'c'].includes(blocks[i + 1]?.[0]), [k2, want] = blocks[i + 1 + js] || [], got = (js ? called(src, blocks[i + 1][1], blocks[i + 1][0] === 'c') : happens(src, refused)).trimEnd(); n++;
     const [k3, eff] = blocks[i + 2] || []; if (k3 === 'text effects') { n++; const all = describeEffects(compile(src).ck).map(effectText).join('\n') + '\n'; if (!all.includes(eff)) { bad++; console.log(`${f}, block ${n}: expected\n${eff}\nas a part of\n${all}\n`); } }
+    for (const [k, text] of blocks.slice(i + 1, blocks.findIndex(([k], j) => j > i && k.startsWith('rust relva')) >>> 0)) if (k === 'text layout') { n++; const r = compile(src, { target: 'c' }), says = layoutText(explainLayout(r.prog, r.files)) + '\n'; if (says !== text) { bad++; console.log(`${f}, block ${n}: expected\n${text}\nbut \`relva layout\` says\n${says}\n`); } }
     if (k2 === (refused ? 'text says' : 'text prints') && want.trimEnd() === got) return; bad++; console.log(`${f}, block ${n}: expected\n${want ?? '(no block)'}\nbut got\n${got}\n`);
   });
 }

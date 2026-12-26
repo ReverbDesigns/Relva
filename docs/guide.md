@@ -592,6 +592,49 @@ Not caught: rows you no longer need but never delete. They stay, as in a databas
 
 What you get for it: links half the size of a pointer, no counting or checking when a link is followed, and fields laid out by how the program uses them.
 
+### Where the fields lie
+
+You never say how a table is kept in memory. The compiler decides it, from what the program does with it:
+
+```rust relva
+table Star { name: text, x: float, y: float }
+table Ship { x: float, y: float, fuel: float, goal: Star }
+
+fn fly(dt: float) {
+  for s in Ship {
+    s.x += (s.goal.x - s.x) * dt
+    s.y += (s.goal.y - s.y) * dt
+  }
+}
+
+let sun = new Star("Sun", 10.0, 20.0)
+for i in 0..3 { new Ship(0.0, 0.0, 5.0, sun) }
+fly(0.5)
+print(sum(s.x for s in Ship))
+```
+
+```text prints
+15.0
+```
+
+`relva layout file.rv` shows what it decided, and why:
+
+```text layout
+Star: 24 bytes for each row
+  x  y      16 bytes  side by side: `fly` (line 5) needs them for one row at a time
+  name      8 bytes   by itself: nothing uses it after `new`
+
+Ship: 28 bytes for each row
+  x         8 bytes   by itself: only loops over the whole table use it
+  y         8 bytes   by itself: only loops over the whole table use it
+  fuel      8 bytes   by itself: nothing uses it after `new`
+  goal      4 bytes   by itself: only loops over the whole table use it
+```
+
+`fly` goes through the ships from first to last, so each field of `Ship` is a column by itself: the loop loads what it needs and nothing else. It gets to a star through a link, so to one row at a time. There `x` and `y` lie side by side, and the processor fetches both at once.
+
+If a field is used in both ways, the compiler weighs them, and counts the inside of a loop as ten turns. That is a guess. It can make a program slower or faster, but it never changes what the program does. The numbers are those of a native program. A text or a list counts with its address, which takes 8 bytes, or 4 in WebAssembly (`relva layout file.rv --js`). What is in it lies elsewhere. If a file has `pub fn`s, they count as well, as in `--js` and `--lib`, while `relva run` leaves out those that the program itself never calls.
+
 ## Inside the compiler
 
 [A page of its own](compiler.md) follows one line of a program through all steps, and shows where in the code each promise is kept.
@@ -600,7 +643,7 @@ What you get for it: links half the size of a pointer, no counting or checking w
 |---|---|
 | `src/syntax.js` | text to syntax tree |
 | `src/types.js`, `src/check.js` | types, safety rules, what each function touches |
-| `src/layout.js` | which fields sit side by side in memory |
+| `src/layout.js`, `src/show_layout.js` | which fields sit side by side in memory, and `relva layout`, which says why |
 | `src/lower.js` | tables, links, `commit` and `attempt` as simple steps |
 | `src/emit_c.js`, `src/emit_wasm.js` | simple steps to C or WebAssembly |
 | `src/split.js`, `src/crew.js`, `runtime/split.h` | the workers of a `par for` that tries things: what they need, as WebAssembly, and natively |
@@ -610,7 +653,7 @@ What you get for it: links half the size of a pointer, no counting or checking w
 | `src/emit_js.js`, `src/glue.js` | the module for JavaScript: what is made to measure for a program, and what is the same for all |
 | `src/emit_lib.js`, `runtime/lib.c` | the same two halves for C and C++ |
 | `runtime/maths.c` | `sin`, `cos`, `tan`, `exp`, `ln`, `pow` and `atan2`; the tables come from `runtime/tables.py` |
-| `bin/relva.js` | `run`, `build`, `check`, `effects`, `c`, with `--wasm`, `--js`, `--checked` and `-o` |
+| `bin/relva.js` | `run`, `build`, `check`, `effects`, `layout`, `c`, with `--wasm`, `--js`, `--checked` and `-o` |
 
 `npm test` runs all of these but the last, which is `npm run fuzz`:
 
@@ -620,7 +663,8 @@ What you get for it: links half the size of a pointer, no counting or checking w
 | `tests/disk.mjs` | the `relva` command with real files, full disks, links and deep recursion |
 | `tests/cost.mjs` | costs follow the size of a change and not the size of the tables, and a busy loop is as fast in the main program as in a function |
 | `tests/lsp.mjs` | the language server, as an editor talks to it; every test program that has to be refused shows the same mistakes as `relva check` |
-| `tests/docs.mjs` | every code block in the README and in this guide |
+| `tests/layout.mjs` | `relva layout`: the C that was made has the same groups, and the reasons are true |
+| `tests/docs.mjs` | every code block in the README, in this guide and in [Inside the compiler](compiler.md) |
 | `tests/console.mjs`, `tests/visualc.mjs` | only on Windows: letters in a real console, and a library called from programs made with Visual C++ |
 | `tests/maths.mjs` | `sin` and the others: how far they are off, special values, and the same bits natively and as WebAssembly |
 | `tests/js.mjs` | programs called from JavaScript: values of random types there and back, and rows that stay right through thousands of deletions |
