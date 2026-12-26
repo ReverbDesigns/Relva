@@ -173,8 +173,8 @@ for round in 0..${2 + R(3)} {
   return src + 'print("done", len(M))\n';
 }
 
-// what random programs hardly ever show: sums that are added up in blocks, and a number that gets too large for a row
-// that isn't asked for
+// what random programs hardly ever show: sums that are added up in blocks, and numbers that get too large, or a
+// division by 0, in one order only or for a row that isn't asked for. These are compiled with `checked`
 const FIXED = [
   `table P { k: int, ms: back M.p }
 table M { x: float, p: P }
@@ -190,6 +190,42 @@ let a = new P(1); let b = new P(2)
 new M(1, a); new M(9, b)
 print(count(m for m in M where m.p == a and m.n * 3_000_000_000_000_000_000 > 5))
 print(count(m for m in M where m.n * 3_000_000_000_000_000_000 > 5 and m.p == a))
+`,
+  // the table has -9, 9, 9 for `a`, and the list 9, 9, -9. The many other rows make the list worth following
+  `table P { k: int, ms: back M.p }
+table M { n: int, p: P }
+let a = new P(1); let b = new P(2)
+let x = new M(-9_000_000_000_000_000_000, b)
+new M(9_000_000_000_000_000_000, a); new M(9_000_000_000_000_000_000, a)
+for i in 0..100 { new M(0, b) }
+x.p = a
+print(sum(m.n for m in M where m.p == a))
+`,
+  // and here 9, 9, -9 against 9, -9, 9
+  `table P { k: int, ms: back M.p }
+table M { n: int, p: P }
+let a = new P(1); let b = new P(2)
+new M(9_000_000_000_000_000_000, a); let x = new M(9_000_000_000_000_000_000, b); new M(-9_000_000_000_000_000_000, a)
+for i in 0..100 { new M(0, b) }
+x.p = a
+print(sum(m.n for m in M where m.p == a))
+`,
+  // the sum that gets too large belongs to a row of `b`
+  `table P { k: int, ms: back M.p }
+table M { n: int, p: P }
+table N { n: int, of: M }
+let a = new P(1); let b = new P(2)
+new M(1, a); let x = new M(2, b)
+new N(9_000_000_000_000_000_000, x); new N(9_000_000_000_000_000_000, x)
+print(count(m for m in M where sum(y.n for y in N where y.of == m) >= 0 and m.p == a))
+`,
+  // a function that stops before it comes to its value
+  `table P { k: int, ms: back M.p }
+table M { n: int, p: P }
+fn odd(n: int) -> bool { let k = 12 / n; n < 5 }
+let a = new P(1); let b = new P(2)
+new M(1, a); new M(0, b)
+print(count(m for m in M where odd(m.n) and m.p == a))
 `,
 ];
 const options = seed => ({ checked: seed % 5 === 0 || seed < from, leaks: true, tidy: seed & 2 ? 0 : undefined, long: seed & 4 ? 4 : undefined });
@@ -237,6 +273,16 @@ for i in 0..3 { print(count(m for m in M where m.p == p and m.n > i)) }
   fs.writeFileSync(f, src);
   const x = spawnSync(process.execPath, [path.join(here, '../bin/relva.js'), 'effects', f], { encoding: 'utf8' });
   if (!x.stdout.includes(`${f}:4  this looks at every row of \`M\`\n  with a field such as \`ms: back M.p\` in \`P\`, it looks`)) say('hints', src, `relva effects says ${x.stdout}${x.stderr}`);
+  // no field has two names, and no name is taken
+  const two = `table P { k: int, ms: int = 0 }
+table Q { k: int }
+table M { n: int, p: P, q: Q, r: Q }
+fn a(p: P) -> int = count(m for m in M where m.p == p)
+fn b(q: Q) -> int = count(m for m in M where m.q == q)
+fn c(q: Q) -> int = count(m for m in M where m.r == q and m.n > 1) + count(m for m in M where m.r == q)
+`,
+    names = check(two).hints.map(h => h.hint.match(/`(\w+): back M\.(\w)`/).slice(1).join(' ')).join(', ');
+  if (names !== 'ms_by_p p, ms q, ms_by_r r, ms_by_r r') say('hints', two, `they suggest ${names}`);
 }
 for (let seed = from - FIXED.length; seed < from + n && bad < 5; seed++) {
   const src = seed < from ? FIXED[from - 1 - seed] : program(seed),

@@ -5,7 +5,7 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { folder } from '../src/kept.js';
+import { folder, kept } from '../src/kept.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'),
   windows = process.platform === 'win32',
@@ -102,7 +102,8 @@ test('another runtime or another gcc makes it anew', () => {
     real = spawnSync('sh', ['-c', 'command -v gcc'], { encoding: 'utf8' }).stdout.trim(),
     PATH = tools + path.delimiter + process.env.PATH;
   fs.mkdirSync(tools);
-  fs.writeFileSync(path.join(tools, 'gcc'), `#!/bin/sh\necho made >> "${at('calls')}"\nexec "${real}" "$@"\n`, { mode: 0o755 });
+  fs.writeFileSync(at('version'), 'gcc 1');
+  fs.writeFileSync(path.join(tools, 'gcc'), `#!/bin/sh\n[ "$1" = --version ] && exec cat "${at('version')}"\necho made >> "${at('calls')}"\nexec "${real}" "$@"\n`, { mode: 0o755 });
   const calls = () => (fs.existsSync(at('calls')) ? fs.readFileSync(at('calls'), 'utf8').split('\n').length - 1 : 0);
   says(['run', 'one.rv'], { PATH }, home);
   assert.equal(calls(), 1);
@@ -111,7 +112,62 @@ test('another runtime or another gcc makes it anew', () => {
   fs.utimesSync(path.join(tools, 'gcc'), new Date(1e12), new Date(1e12)); // another version of gcc in the same place
   says(['run', 'one.rv'], { PATH }, home);
   assert.equal(calls(), 2);
+  fs.writeFileSync(at('version'), 'gcc 2'); // the script is the same, and starts another gcc
+  says(['run', 'one.rv'], { PATH }, home);
+  assert.equal(calls(), 3);
 });
+test('all of a program is kept, or nothing', () => {
+  fresh();
+  const made = at('made'),
+    { writeSync, utimesSync } = fs;
+  fs.writeFileSync(made, 'x'.repeat(100_000));
+  const one = kept('a program', [], path.join(root, 'runtime'), env());
+  let left = 1e9;
+  fs.writeSync = (f, b, from = 0, n = b.length - from, ...more) => {
+    if (!left) throw Object.assign(Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+    left--;
+    return writeSync(f, b, from, Math.min(n, 4096), ...more); // a system may write less than it was given
+  };
+  try {
+    left = 3; // now the disk is full
+    one.keep(made);
+    assert.deepEqual(held(), []);
+    left = 1e9;
+    one.keep(made);
+    assert.equal(fs.statSync(one.find()).size, 100_000);
+    fs.utimesSync = () => {
+      throw Object.assign(Error('EROFS: read-only file system'), { code: 'EROFS' });
+    };
+    assert.ok(one.find()); // it can't note that this one was used, but it can start it
+  } finally {
+    Object.assign(fs, { writeSync, utimesSync });
+  }
+});
+if (!windows)
+  test('a program that somebody else could have put there is not started', () => {
+    const spoil = f => {
+      fresh();
+      says(['run', 'one.rv']);
+      const [a] = held();
+      says(['run', 'two.rv']);
+      const b = held().find(x => x !== a);
+      fs.copyFileSync(path.join(store, b), path.join(store, a));
+      assert.equal(says(['run', 'one.rv']), 'two'); // this one is ours, so it does start
+      f(path.join(store, a), path.join(store, b));
+      assert.equal(says(['run', 'one.rv']), 'one');
+    };
+    spoil(() => fs.chmodSync(store, 0o777));
+    spoil(() => fs.chmodSync(store, 0o770));
+    spoil(a => fs.chmodSync(a, 0o722));
+    spoil((a, b) => {
+      fs.rmSync(a);
+      fs.symlinkSync(b, a);
+    });
+    if (process.getuid() === 0) {
+      spoil(() => fs.chownSync(store, 65534, 65534));
+      spoil(a => fs.chownSync(a, 65534, 65534));
+    }
+  });
 test('words, exit codes and files are the same as at first', () => {
   fresh();
   const first = relva(['run', 'words.rv', '--', 'a', 'b', 'c']),

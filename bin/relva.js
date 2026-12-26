@@ -148,10 +148,10 @@ export function build(c, name, paranoid, lib, extra = []) {
   }
   return made;
 }
-function put(made, out) {
+function put(made, out, mode = fs.statSync(made).mode) {
   try {
     if (fs.lstatSync(out, { throwIfNoEntry: false })?.isFile()) fs.rmSync(out);
-    fs.writeFileSync(out, fs.readFileSync(made), { mode: fs.statSync(made).mode });
+    fs.writeFileSync(out, fs.readFileSync(made), { mode });
   } catch (e) {
     console.error(
       `${path.relative('.', out)} can't be written${windows && e.code === 'EPERM' ? '. Is it still running?' : `: ${e.message}`}`,
@@ -255,7 +255,7 @@ else if (cmd === 'run' || cmd === 'build' || cmd === 'c') {
     }
     if (made && cmd === 'build') {
       const out = path.resolve(out0 || path.basename(file, '.rv'));
-      put(made, windows && !/\.exe$/i.test(out) ? out + '.exe' : out);
+      put(made, windows && !/\.exe$/i.test(out) ? out + '.exe' : out, 0o777); // less what `umask` takes away, as gcc does
     } else if (made) {
       process.exitCode = x.status ?? 139;
       if (x.signal) console.error(`stopped by ${x.signal}`);

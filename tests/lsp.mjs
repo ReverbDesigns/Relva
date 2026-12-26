@@ -65,18 +65,18 @@ await test('it ends when it should', async e => {
   assert.equal((await e.ask('shutdown')).result, null); e.tell('exit'); assert.equal(await e.ended, 0); const rude = editor(); await rude.ask('initialize', {}); rude.p.stdin.end(); assert.equal(await rude.ended, 1, 'without its editor it ends too');
 });
 
-// every program in the tests, and those that have to be refused also cut off in the middle: the same mistakes as `relva check`, each with a place in the file that isn't empty
-let mistakes = 0; fs.mkdirSync(path.join(dir, 'alone'));
+// every program in the tests, and those that have to be refused also cut off in the middle: the same mistakes and hints as the compiler gives, each with a place in the file that isn't empty
+let mistakes = 0, hints = 0; fs.mkdirSync(path.join(dir, 'alone'));
 await Promise.all([0, 1, 2, 3].map(part => test(`every test program, part ${part + 1} of 4`, async e => {
   const u = file(`alone/t${part}.rv`, ''); let k = 0; await e.open(u, '');
   for (const f of fs.readdirSync(here).filter(f => f.endsWith('.txt')).sort()) for (const c of fs.readFileSync(path.join(here, f), 'utf8').split(/^=== /m).slice(1)) {
     if (++k % 4 !== part || /^\/\/@ /m.test(c)) continue; const all = c.slice(c.indexOf('\n') + 1), src = all.split('\n').filter(l => !/^\/\/[>!0x$~]/.test(l)).join('\n'), refused = /^\/\/! /m.test(all);
-    for (const s of refused ? [src, src.slice(0, src.length * (k * 7 % 10) / 10 | 0)] : k % 5 ? [] : [src]) {
-      const d = await e.type(u, s), want = check(s, { name: path.join(dir, `alone/t${part}.rv`), load: () => null }).errors, line = x => x.range.start.line + 1; mistakes += d.length;
-      assert.deepEqual([...new Set(want.map(x => JSON.stringify([spot(s, x.pos ?? 0), x.message + (x.hint ? `\ntry: ${x.hint}` : '')])))], d.map(x => JSON.stringify([x.range, x.message])), c);
+    for (const s of refused ? [src, src.slice(0, src.length * (k * 7 % 10) / 10 | 0)] : k % 5 && !/ back | in [A-Z]\w* where /.test(src) ? [] : [src]) {
+      const d = await e.type(u, s), said = check(s, { name: path.join(dir, `alone/t${part}.rv`), load: () => null }), tips = said.hints ?? [], want = [...said.errors, ...tips], line = x => x.range.start.line + 1; mistakes += said.errors.length; hints += tips.length;
+      assert.deepEqual([...new Set(want.map(x => JSON.stringify([spot(s, x.pos ?? 0), x.message + (x.hint ? `\n${x.table ? '' : 'try: '}${x.hint}` : '')])))], d.map(x => JSON.stringify([x.range, x.message])), c);
       for (const [i, x] of d.entries()) { assert.ok(s.trim() === '' || (x.range.start.line === x.range.end.line && under(s, x).trim()), `an empty place for ${x.message} in ${c}`); if (want[i].pos < s.trimEnd().length && /\S/.test(s[want[i].pos])) assert.ok(line(x) === lineCol(s, want[i].pos).line, c); }
     }
   }
 })));
-console.log(`${mistakes} mistakes in the test programs show where \`relva check\` finds them`);
+console.log(`${mistakes} mistakes in the test programs show where \`relva check\` finds them, and ${hints} hints`);
 fs.rmSync(dir, { recursive: true, force: true, maxRetries: 9 }); console.log(`${n - bad} of ${n} checks of the language server pass`); process.exit(bad ? 1 : 0);

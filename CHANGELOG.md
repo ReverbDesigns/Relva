@@ -10,12 +10,12 @@ Versions count in hundredths now, because 0.6 sounded closer to finished than it
 * **`"{minutes:02}"` fills a number up with zeros,** as in many other languages. Before, it filled up with spaces and said nothing. With text, or together with `<`, it is refused.
 * **`relva --help` and `relva --version` work.** And `relva build --js` says so when Node wouldn't load the file, because `package.json` calls it `commonjs`.
 * **A fairer comparison with Bevy and Flecs, and Relva loses more of it.** [`bench/peers`](bench/peers/README.md) has tuned versions of both for the what-if questions now. With undo written by hand, they are 2.5 to 6 times as fast as `attempt`. The README used to say that only Odin was ahead.
-
-## 0.13
-
 * **A question over a table follows links if it can.** `any(m.user == u and m.of == g for m in Member)` asked every row of `Member`. With a field `members: back Member.user` in `User`, it now asks only the rows that link to `u`, with the same answer. That goes for `count`, `sum`, lists and `for` loops too. In a test with 17,748 rows, four such fields made the question who may read a file 120 times faster. [When it does that, and when not](docs/guide.md#what-it-costs).
 * **`relva effects` and the editor say where such a field would help.** It is only a hint: the program is right without it.
 * **`relva run` starts a program it knows at once.** Before, gcc made every native program anew each time, which took 1 to 3 seconds. Now the last 50 programs are kept, and one that hasn't changed starts in about a tenth of a second. A change of the program, of a file it uses, of Relva, of gcc or of the processor makes it anew. [Where they are kept](docs/guide.md#programs-that-are-kept).
+
+## 0.13
+
 * **Fast native programs on a Mac,** with processors from Apple and from Intel, and libraries for C and C++ too. Before, `relva run` and `relva build` stopped there with `unsupported option '-fopenmp'`, because `gcc` on a Mac is Apple's clang. If Apple's tools are missing, `relva run` uses WebAssembly and says how to get them.
 * **A `par for` that tries things in an `attempt` uses all cores of a Mac.** The rows of any other `par for` take turns there, because Apple's compiler has no OpenMP. The answers are the same.
 * **The compiler's source is laid out for reading:** one statement per line instead of several, about 14,600 lines in place of 4,600. Only the layout is new. Every program compiles to the same bytes as before, and just as fast.

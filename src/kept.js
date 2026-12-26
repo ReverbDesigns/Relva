@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { spawnSync } from 'node:child_process';
 
 const MOST = 50, // so many programs stay, the ones used last. Each has about 100 KB
   windows = process.platform === 'win32';
@@ -18,14 +19,38 @@ export function folder(env = process.env, home = os.homedir()) {
   return path.join(path.isAbsolute(env.XDG_CACHE_HOME ?? '') ? env.XDG_CACHE_HOME : path.join(home, '.cache'), 'relva');
 }
 
-// The file that `gcc` means here, and when it was made: a newer gcc makes everything anew
+// Could anybody else have put this here, or change it? Then it isn't used. Windows has no such numbers, and the folder
+// there is in a place that belongs to the user
+function own(s) {
+  return windows || (s.uid === process.getuid() && !(s.mode & 0o022));
+}
+
+// The file that `gcc` means here, and when it was made: a newer gcc makes everything anew. On a Mac, and where somebody
+// wrote a script of that name, this file only starts the real one. Then it has to say itself which version that is
 function gcc(env) {
   for (const d of (env.PATH ?? env.Path ?? '').split(path.delimiter)) {
     const f = path.join(d || '.', windows ? 'gcc.exe' : 'gcc'),
       s = fs.statSync(f, { throwIfNoEntry: false });
-    if (s?.isFile()) return [fs.realpathSync(f), s.size, s.mtimeMs];
+    if (s?.isFile())
+      return [fs.realpathSync(f), s.size, s.mtimeMs, process.platform === 'darwin' || script(f) ? version(f, env) : ''];
   }
   return null;
+}
+
+function script(f) {
+  const at = fs.openSync(f, 'r'),
+    two = Buffer.alloc(2);
+  try {
+    fs.readSync(at, two, 0, 2, 0);
+  } finally {
+    fs.closeSync(at);
+  }
+  return two.toString('latin1') === '#!';
+}
+function version(f, env) {
+  const x = spawnSync(f, ['--version'], { encoding: 'utf8', env });
+  if (x.status !== 0) throw Error('this gcc has no version');
+  return x.stdout + x.stderr;
 }
 
 // `-march=native` makes a program for this processor alone, and a home folder may be shared by several computers
@@ -64,23 +89,30 @@ export function kept(c, options, runtime, env = process.env) {
     // where the program is, or null
     find() {
       try {
-        if (!fs.statSync(name, { throwIfNoEntry: false })?.isFile()) return null;
-        const now = new Date();
-        fs.utimesSync(name, now, now);
-        return name;
+        const s = fs.lstatSync(name, { throwIfNoEntry: false }); // a link to another place is no program of ours
+        if (!s?.isFile() || !own(s) || !own(fs.statSync(dir))) return null;
       } catch {
         return null;
       }
+      try {
+        const now = new Date();
+        fs.utimesSync(name, now, now);
+      } catch {} // on a disk that can only be read, it starts all the same
+      return name;
     },
     // If it can't be kept, that is no mistake: then the next run makes it again
     keep(made) {
       const half = `${name}.${process.pid}.new`;
       try {
         fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-        const f = fs.openSync(half, 'w', fs.statSync(made).mode);
-        fs.writeSync(f, fs.readFileSync(made));
-        fs.fsyncSync(f); // or a power cut could leave an empty file with the right name, which would run and do nothing
-        fs.closeSync(f);
+        if (!own(fs.statSync(dir))) return;
+        const f = fs.openSync(half, 'wx', 0o700);
+        try {
+          fs.writeFileSync(f, fs.readFileSync(made)); // all of it, or an error, as on a full disk
+          fs.fsyncSync(f); // or a power cut could leave an empty file with the right name, which would run and do nothing
+        } finally {
+          fs.closeSync(f);
+        }
         fs.renameSync(half, name); // in one step, so that nobody finds half a program
         tidy(dir);
       } catch {

@@ -26,7 +26,18 @@ export function followLinks(ck, { checked = false } = {}) {
 // The questions that would follow links if there were a back list. Those that run once, at the top of the program, are
 // left out
 export function wishes(ck) {
-  const out = new Map();
+  const out = new Map(),
+    names = new Map(), // the link and the name that its list would get
+    called = (link, to, from) => {
+      const taken = n => to.fields.some(x => x.name === n) || [...names].some(([f, x]) => x.to === to && x.n === n),
+        all = name(from);
+      if (!names.has(link)) {
+        let n = all;
+        for (let i = 1; taken(n); i++) n = `${all}_by_${link.name}${i > 1 ? i : ''}`;
+        names.set(link, { to, n });
+      }
+      return names.get(link).n;
+    };
   for (const { g, link, often } of links(ck, false)) {
     const { f, pos } = link,
       to = (f.t.k === 'opt' ? f.t.of : f.t).table;
@@ -35,7 +46,7 @@ export function wishes(ck) {
       pos,
       table: g.table.name,
       message: `this looks at every row of \`${g.table.name}\``,
-      hint: `with a field such as \`${name(g.table)}: back ${g.table.name}.${f.name}\` in \`${to.name}\`, it looks only at the rows that link there`,
+      hint: `with a field such as \`${called(f, to, g.table)}: back ${g.table.name}.${f.name}\` in \`${to.name}\`, it looks only at the rows that link there`,
     });
   }
   return [...out.values()].sort((a, b) => a.pos - b.pos);
@@ -73,7 +84,13 @@ function* links(ck, checked) {
       if (link) {
         const rest = [asks.filter((_, k) => k !== at).map(a => a.e), gs.slice(i + 1), h.s ? h.b : [h.body, h.order]];
         if (still(link, g, rest) && (!anew.has(link.f) || (order(h) && calm(rest)))) {
-          yield { g, at, link, often, put: (g, at, link) => put(h, g, asks, at, link, gs.length === 1) };
+          yield {
+            g,
+            at,
+            link,
+            often,
+            put: (g, at, link) => put(h, g, asks, at, link, gs.length === 1, anew.has(link.f)),
+          };
           return;
         }
       }
@@ -114,14 +131,11 @@ function* links(ck, checked) {
   // it a new value, `calm` allows nothing in the loop that could
   function still({ path }, g, rest) {
     const eff = ck.effOf(rest, null); // a `commit` in it is only tried, because no other can stand in a loop over a table
-    return (
-      !eff.news.has(g.table) &&
-      !eff.sets.includes(path.v) &&
-      !path.fields.some(x => eff.writes.has(x))
-    );
+    return !eff.news.has(g.table) && !eff.sets.includes(path.v) && !path.fields.some(x => eff.writes.has(x));
   }
+  // The same answer in any order? With `--checked`, a sum isn't: on its way it may get too large in one order only
   function order(h) {
-    return h.h === 'Agg' && ['any', 'all', 'count', 'sum'].includes(h.op);
+    return h.h === 'Agg' && (['any', 'all', 'count'].includes(h.op) || (h.op === 'sum' && !checked));
   }
 
   // Can this never stop the program, and never change anything? Then it doesn't matter whether and when it is asked
@@ -129,7 +143,11 @@ function* links(ck, checked) {
     if (Array.isArray(e)) return e.every(x => calm(x, inside));
     if (!e) return true;
     const all = (...xs) => xs.every(x => calm(x, inside));
-    if (e.gen) return ['table', 'back', 'list', 'range'].includes(e.kind) && all(e.row, e.e, e.lo, e.hi, ...parts(e.where).map(a => a.e));
+    if (e.gen)
+      return (
+        ['table', 'back', 'list', 'range'].includes(e.kind) &&
+        all(e.row, e.e, e.lo, e.hi, ...parts(e.where).map(a => a.e))
+      );
     switch (e.h) {
       case 'Const':
       case 'Text':
@@ -172,7 +190,7 @@ const parts = w =>
   !w ? [] : Array.isArray(w) ? w.flatMap(c => (c.v ? [c] : flat(c.e).map(e => ({ e })))) : flat(w).map(e => ({ e }));
 const both = es => es.reduce((a, b) => ({ h: 'And', a, b, t: BOOL }));
 
-function put(h, g, asks, at, { f, row }, alone) {
+function put(h, g, asks, at, { f, row }, alone, mixed) {
   const rest = asks.filter((_, i) => i !== at),
     where = rest.filter(a => !a.body),
     body = rest.filter(a => a.body);
@@ -183,9 +201,11 @@ function put(h, g, asks, at, { f, row }, alone) {
     Object.assign(h, { h: 'BackLen', row, f: f.chain, t: INT });
     return;
   }
-  // A list with most of the rows takes longer than the table, whose rows lie side by side. So a small question is there
-  // in both ways, and the length of the list decides while the program runs
+  // A list with many of the rows takes longer than the table, whose rows lie side by side. So a small question is there
+  // in both ways, and the length of the list decides while the program runs. The limit is an eighth of the table, and a
+  // sixteenth if links change, because then the list may go back and forth in memory
   const whole = !h.s && !loops(rest.map(a => a.e)) && !loops([h.body, h.order]) && alone;
+  if (whole) g.most = mixed ? 4 : 3; // so many times the size of the table is halved
   if (whole) g.whole = { gen: 1, kind: 'table', table: g.table, v: g.v, vt: g.vt, where: filter([asks[at], ...where]) };
   delete g.table;
   Object.assign(g, { kind: 'back', row, f: f.chain, where: filter(where) });

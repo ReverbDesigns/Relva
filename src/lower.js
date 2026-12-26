@@ -2221,10 +2221,10 @@ export class Lower {
         this.set(row, this.atom(this.ev(g.row).l[0]));
       });
       if (g.whole) {
-        // the program asked every row of the table, and still does if the list holds more than half of them
+        // the program asked every row of the table, and still does if the list holds many of them
         const n = this.used(this.tmp(CO(list, row)));
         this.iff(
-          cmp('gt', n, B('shr', 'i32', R.n, I(1))),
+          cmp('gt', n, B('shr', 'i32', R.n, I(g.most))),
           () => this.gen(g.whole, eff, body, s),
           () => this.gen({ ...g, whole: null }, eff, body, s),
         );
