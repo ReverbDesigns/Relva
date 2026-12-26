@@ -2,7 +2,7 @@
   "name": "relva",
   "displayName": "Relva",
   "description": "Shows mistakes while you type, and colours, for Relva, a programming language with undo built in",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "publisher": "ReverbDesigns",
   "license": "MIT",
   "repository": { "type": "git", "url": "https://github.com/ReverbDesigns/Relva.git", "directory": "editors/vscode" },

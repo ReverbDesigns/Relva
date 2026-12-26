@@ -2,7 +2,7 @@
 
 Versions count in hundredths now, because 0.6 sounded closer to finished than it is. What was called 0.1 to 0.6 is 0.01 to 0.06 here. Older commits and branches keep the old names. npm allows no zero in front of a number, so there 0.06 is written 0.0.6.
 
-## After 0.11
+## 0.12
 
 * **What you try is what you get.** A `commit` can run inside an `attempt` now, if the block always ends in `reject`. So a question can call the same function that does it for real: `attempt { sell(p); reject income() }`. Everything in the block is as after a real `commit`: the rows are gone, links to them are empty, and their keys are free again. `reject` brings all of it back. Before, only `cascade()` worked there, and it leaves the rows in every loop, sum, list and link. [How it works](https://github.com/ReverbDesigns/Relva/blob/main/docs/guide.md#a-commit-that-is-only-tried).
 * **Such a trial runs in a loop over a table too,** because no row moves. An `attempt` that may succeed can't commit yet, and neither can a trial in a `par for`. Both get a message that says what to write.
