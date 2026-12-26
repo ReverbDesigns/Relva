@@ -164,7 +164,7 @@ await test('the example for web pages', async load => {
   w.leave(a); assert.deepEqual([a.gone, b.gone, b.x, w.drones().length], [true, false, 300, 4000]); assert.ok(lost() > 1000 && lost() < 3000); assert.ok(w.drones().every(d => d.x >= 2 && d.x <= 638 && d.y >= 2 && d.y <= 478)); for (let i = 0; i < 2500; i++) w.tick(640, 480); assert.equal(lost(), 0); assert.equal(w.$end(), 0);
 });
 await test('the example with a rota: every offer is what really happens, and asking changes nothing', async load => {
-  const source = read('../examples/rota/rota.rv').toString(), page = read('../examples/rota/index.html').toString(), shown = page.match(/<pre>([^]*?)<\/pre>/)[1].replaceAll('&gt;', '>').split('\n\n'); assert.equal(shown.length, 2); for (const part of shown) assert.ok(source.includes(part), 'the page shows other code than the program has: ' + part);
+  const source = read('../examples/rota/rota.rv').toString(), page = read('../examples/rota/index.html').toString(), shown = [...page.matchAll(/<pre>([^]*?)<\/pre>/g)].flatMap(m => m[1].replaceAll('&gt;', '>').split('\n\n')); assert.equal(shown.length, 3); for (const part of shown) assert.ok(source.includes(part), 'the page shows other code than the program has: ' + part);
   const { start } = await load(source), w = await start(), people = w.people(), shifts = w.shifts(), name = n => people.find(p => p.name === n), all = () => { const { cost, open, problems } = w.week(); return JSON.stringify([cost, open, problems.map(p => p.who.name + ' ' + p.what), shifts.map(s => s.who?.name)]); };
   const open = shifts.filter(s => !s.who); assert.equal(open.length, 1); assert.deepEqual(w.week().problems, []); const cost = w.week().cost; assert.deepEqual(w.offers(open[0]).filter(o => !o.problems.length).map(o => [o.who.name, o.cost - cost, o.hours]), [['Mina', 128, 24]]);
   w.give(open[0], name('Ruth')); assert.deepEqual(w.offers(shifts.find(s => s.day === 1 && s.oven)).find(o => o.who.name === 'Ruth').problems, ['can’t work the oven on Tuesday']); w.give(open[0], null); // the same rule once more
@@ -179,6 +179,38 @@ await test('the example with a rota: every offer is what really happens, and ask
     w.give(shifts[random(shifts.length)], random(9) ? people[random(people.length)] : null);
   }
   assert.ok(broken > 1000); assert.ok(people.every(p => !p.gone) && shifts.every(s => !s.gone)); assert.equal(w.$end(), 0);
+});
+await test('the example with a rota: why not, and every way out, against all changes tried by hand', async load => {
+  const { start } = await load(read('../examples/rota/rota.rv').toString()), w = await start(), people = w.people(), shifts = w.shifts(), names = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+  // the rules once more, over plain lists: who has which shift, who bakes, who is ill
+  const week = () => ({ who: shifts.map(s => s.who ? people.indexOf(s.who) : -1), bakes: people.map(p => p.bakes), ill: people.map(p => names.map((_, d) => w.is_ill(p, d))) });
+  const broken = m => new Set(people.flatMap((p, i) => {
+    const mine = shifts.filter((_, k) => m.who[k] === i), on = names.map((_, d) => mine.filter(s => s.day === d)), days = on.filter(x => x.length).length;
+    return [...mine.filter(s => s.oven && !m.bakes[i]).map(s => `can’t work the oven on ${names[s.day]}`), ...mine.flatMap(s => (on[s.day + 1] ?? []).filter(t => 24 - s.to + t.from < 11).map(t => `gets only ${24 - s.to + t.from} hours of rest before ${names[t.day]}`)),
+      ...on.flatMap((x, d) => [...(x.length && m.ill[i][d] ? [`is ill on ${names[d]}`] : []), ...(x.length > 1 ? [`has ${x.length} shifts on ${names[d]}`] : [])]), ...(days > 5 ? [`works ${days} days`] : [])].map(x => `${p.name} ${x}`);
+  }));
+  const price = m => people.reduce((sum, p, i) => { const h = shifts.reduce((n, s, k) => n + (m.who[k] === i ? s.to - s.from : 0), 0); return sum + p.rate * h + Math.trunc(p.rate * Math.max(0, h - p.agreed) / 2); }, 0), key = steps => steps.map(x => x.join('>')).sort().join(' ');
+  function byHand(shift, to) { // no change, then every single one, then every pair. -1 is the oven that somebody learns
+    const m = week(), old = broken(m), out = [], all = [...shifts.keys()].filter(k => k !== shift && m.who[k] >= 0).flatMap(k => people.map((_, i) => [k, i]).filter(([, i]) => m.who[k] !== i)).concat(people.map((_, i) => [-1, i]).filter(([, i]) => !m.bakes[i])); m.who[shift] = to;
+    const go = steps => { const x = { ...m, who: [...m.who], bakes: [...m.bakes] }; for (const [k, i] of steps) k < 0 ? x.bakes[i] = true : x.who[k] = i; if ([...broken(x)].every(b => old.has(b))) out.push([key(steps), price(x)]); };
+    go([]); if (!out.length) all.forEach(a => go([a])); if (!out.length) all.forEach((a, n) => all.slice(n + 1).forEach(b => { if (a[0] < 0 || a[0] !== b[0]) go([a, b]); })); return out.sort();
+  }
+  let seed = 11; const random = n => (seed = seed * 48271 % 2147483647) % n, state = () => JSON.stringify([w.week().cost, week()]), needed = [0, 0, 0, 0];
+  for (let round = 0; round < 45; round++) {
+    for (let k = 0; k < 3; k++) {
+      const shift = random(shifts.length), to = random(people.length), s = shifts[shift], p = people[to], before = state(); if (s.who === p) continue;
+      const why = w.why_not(s, p), m = week(); m.who[shift] = to; assert.deepEqual(why.map(x => x.what), w.offers(s)[to].problems);
+      for (const { what, shifts: behind } of why) { // these shifts alone break the rule, and none of them can be spared
+        const has = keep => broken({ ...m, who: m.who.map((x, k) => x === to && !keep.includes(shifts[k]) ? -1 : x) }).has(`${p.name} ${what}`); assert.ok(behind.includes(s) && has(behind)); for (const x of behind) assert.ok(!has(behind.filter(y => y !== x)));
+      }
+      const ways = w.ways(s, p, 2); assert.ok(ways.every(x => x.who === p)); assert.deepEqual(ways.map(x => [key(x.steps.map(y => [y.shift ? shifts.indexOf(y.shift) : -1, people.indexOf(y.who)])), x.cost]).sort(), byHand(shift, to)); // all of them, and none twice
+      assert.equal(state(), before); needed[ways.length ? ways[0].steps.length : 3]++;
+      if (ways.length) { const { steps, cost } = ways[random(ways.length)], was = steps.map(x => x.shift?.who), had = s.who; for (const x of steps) x.shift ? w.give(x.shift, x.who) : w.learn(x.who, true); w.give(s, p); assert.equal(w.week().cost, cost); w.give(s, had); steps.forEach((x, i) => x.shift ? w.give(x.shift, was[i]) : w.learn(x.who, false)); }
+    }
+    if (round % 7 === 3) { const p = people[random(people.length)], d = random(7); w.is_ill(p, d) ? w.well_again(p, d) : w.call_in_ill(p, d); } if (round % 11 === 5) w.learn(people[2 + random(5)], random(4) === 0);
+    w.give(shifts[random(shifts.length)], random(12) ? people[random(people.length)] : null);
+  }
+  assert.ok(needed.every(n => n > 3), `${needed}`); assert.equal(w.$end(), 0);
 });
 await test('a function that has to stay out is told so in the words of whoever asks', async () => {
   const src = 'pub fn up(mut n: int) { n += 1 }\npub fn dots() { draw_clear(0) }\npub fn twice(x) = x + x\npub fn then() -> int = 3', why = js => new Map(check(src, { js }).ck.leftOut), out = why(true), inC = why('C');
