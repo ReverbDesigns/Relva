@@ -62,7 +62,7 @@ export function program(seed, copied = false) { // `copied`: loops over `back` l
       return [`delete ${y} for ${y} in ${q.name} where ${y}.num == ${at}${chance(40) ? ` or ${y}.num % 7 == 3` : ''}\ncommit\nif not any(${old}.num == ${at} for ${old} in ${q.name}) { ${w} }`, true]; }
     if (k === 27) { const m = `h${uid++}`; return [`let ${m} = attempt { let ${m}_ = attempt {\n${block(V, X, d + 2, 1 + R(2), {})}\ncommit\nreject mix(h, see${q.i}()) }; reject mix(${m}_, look()) }\nh = mix(h, ${m})`, false]; } // only the inner one commits
     if (k === 28) return v && !c.loop ? [`last${t.i}(${v.n})`, true] : again();
-    if (k === 29) return [`for y in ${q.name} { y.more = (y.more + tally${pick(T).i}(y.num)) % 1000 }`, false]; // every turn on its own, with a function that looks at a table
+    if (k === 29) { const p = pick(T); return p.size * q.size > 1e6 ? again() : [`for y in ${q.name} { y.more = (y.more + tally${p.i}(y.num)) % 1000 }`, false]; } // every turn on its own, with a function that looks at a table. Two large ones would take minutes
     if (k === 30) return c.loop ? again() : [`commit\nclear ${q.name}\n${chance(50) ? `h = mix(h, len(${q.name}))\n` : ''}commit`, true];
     if (k < 2) return v ? [`delete ${v.n}`, false] : again();
     if (k === 2) return [`delete y for y in ${q.name} where y.num % ${5 + R(12)} == ${R(5)}`, false];
