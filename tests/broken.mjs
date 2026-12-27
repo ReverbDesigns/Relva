@@ -283,7 +283,7 @@ if (!isMainThread) {
       }
       if (broke) report(files.find(f => !said.has(f.uri))?.seed ?? files[0].seed, 'lsp', broke);
     }
-    p.removeAllListeners('close'); p.kill();
+    p.removeAllListeners('close'); if (p.exitCode === null && p.signalCode === null) { const closed = new Promise(r => p.once('close', r)); p.kill(); await closed; } // it works in the folder that goes next
   };
   await Promise.all(Array.from({ length: cores }, crew));
   await Promise.all([native(), native(), editor(Array.from({ length: Math.ceil(n / 3) }, (_, i) => from + 3 * i))]);
