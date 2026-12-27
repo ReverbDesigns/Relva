@@ -14756,7 +14756,9 @@ async function inflate(bytes, unpacker) {
 
 // `{ text }`, or `{ trouble }` in words for the visitor. Never throws, whatever the address holds
 async function unpack(hash) {
-  const damaged = { trouble: 'This link is damaged. Maybe a part of it was cut off on the way. Ask for it again.' },
+  const damaged = {
+      trouble: 'This link is damaged, so its program can’t be shown. Maybe the end was cut off. Ask for it again.',
+    },
     large = { trouble: 'The program in this link is too large for this page.' };
   if (hash.length > LONGEST) return large;
   // Some chats take the full stop or the bracket behind a link for a part of it
