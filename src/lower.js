@@ -200,7 +200,8 @@ export class Lower {
 
   // ---- back lists. The rows of each list lie side by side, in the order in which they were linked, as row numbers in a pool that all lists of one field share.
   // A row says where its list begins and how many places of it are used, both in one number: (place << 32) + used. In
-  // the pool, the place before the first item says how many the list has room for. Place 0 means: no room yet.
+  // the pool, the place before the first item says how many the list has room for, as a negative number. Place 0 means:
+  // no room yet.
   // A list that needs more room moves to the end of the pool, and leaves a gap behind. `tidy` closes the gaps when they
   // add up.
   // A short list has no holes: when it loses an item, the ones behind it move up. A list with room for `long` items or
@@ -212,6 +213,9 @@ export class Lower {
   // An `attempt` saves the number, and the holes made in long lists. The rest of the pool needs no saving, because
   // nothing that was there before is changed: a new item goes behind the last one, where nobody looks after a `reject`,
   // and a short list that loses an item moves first, unless it has moved already.
+  // It needn't move to lose its first item: it begins one place later then. The place before it still belongs to the
+  // item that left, if the list is older than the attempt. So that place has a row number and not a negative one, and
+  // that means: no room.
   pool(name) {
     const P = {
       d: { sym: name, fields: [], keys: [] },
@@ -311,8 +315,16 @@ export class Lower {
   setItem(p, i, e) {
     this.st('r', { k: 'ea', t: 'p', p, i, st: 4 }, 4, e);
   }
-  roomIn(p) {
+  // the room of a list as the pool has it. If it's a row number, there is just room for the n items that are there
+  roomIn(p, n) {
+    const m = this.minusRoom(p);
+    return this.tmp({ k: 'sel', t: 'i32', c: cmp('lt', m, I(0)), a: B('sub', 'i32', I(0), m), b: n });
+  }
+  minusRoom(p) {
     return this.tmp(LD('i32', p, 0));
+  }
+  setRoom(p, room) {
+    this.st('i32', p, 0, this.tmp(B('sub', 'i32', I(0), room)));
   }
   roomFor(n) {
     return this.tmp({
@@ -4119,18 +4131,30 @@ export class Lower {
       const x = this.loc('i64'),
         n = this.loc('i32'),
         at = this.loc('i32'),
-        room = this.loc('i32'),
+        m = this.loc('i32'),
         see = e => {
           this.set(x, e);
           this.set(n, this.used(x));
           this.set(at, this.place(x));
         };
       see(CO(list, t));
-      this.set(room, I(0));
-      this.iff(at, () => this.set(room, this.roomIn(this.items(P, at))));
-      this.iff(cmp('ge', this.trail ? n : B('add', 'i32', n, B('shr', 'i32', n, I(4))), room), () =>
-        see(this.call(this.moveFn(f), 'i64', [t, this.roomFor(this.size(P, x))])),
-      ); // a list keeps some room to spare, so that an `attempt` that adds to it doesn't have to copy it each time
+      this.set(m, I(0));
+      this.iff(at, () => this.set(m, this.minusRoom(this.items(P, at))));
+      const full = this.trail ? n : B('add', 'i32', n, B('shr', 'i32', n, I(4)));
+      this.iff(cmp('ge', m, B('sub', 'i32', I(0), full)), () => {
+        const room = this.loc('i32'),
+          most = this.long - 1;
+        this.set(room, this.roomFor(this.size(P, x)));
+        // in an `attempt`, a short list stays short while that leaves a quarter of its room free: the place of each row
+        // in a long one would have to be saved
+        if (this.trail)
+          this.iff(this.not(this.isLong(x)), () =>
+            this.iff(B('and', 'i32', cmp('gt', room, I(most)), cmp('lt', n, I(most - (most >> 2)))), () =>
+              this.set(room, I(most)),
+            ),
+          );
+        see(this.call(this.moveFn(f), 'i64', [t, room]));
+      }); // a list keeps some room to spare, so that an `attempt` that adds to it doesn't have to copy it each time
       this.setItem(this.items(P, at), n, r);
       this.iff(this.isLong(x), () => put(pos, r, n));
       put(list, t, B('add', 'i64', x, J(1)));
@@ -4174,8 +4198,25 @@ export class Lower {
         else this.iff(cmp('gt', h, B('shr', 'i32', n, I(1))), () => this.callv(this.closeFn(f), [o]));
         this.ret();
       });
-      if (this.trail)
-        this.iff(cmp('lt', this.place(x), this.since(P)), () => {
+      if (this.trail) {
+        const at = this.place(x),
+          p = this.items(P, at);
+        this.iff(cmp('eq', this.tmp(this.item(p, I(0))), r), () => {
+          // the first item: the list begins one place later, with room for one less
+          this.iff(cmp('ge', at, this.since(P)), () => {
+            const m = this.minusRoom(p);
+            this.setItem(p, I(0), {
+              k: 'sel',
+              t: 'i32',
+              c: cmp('lt', m, I(0)),
+              a: B('add', 'i32', m, I(1)),
+              b: I(0),
+            });
+          });
+          put(list, o, B('add', 'i64', x, J(2 ** 32 - 1)));
+          this.ret();
+        });
+        this.iff(cmp('lt', at, this.since(P)), () => {
           const a = this.roomFor(n),
             most = I(this.long - 1);
           this.set(
@@ -4183,6 +4224,7 @@ export class Lower {
             this.call(this.moveFn(f), 'i64', [o, this.tmp({ k: 'sel', t: 'i32', c: cmp('lt', a, most), a, b: most })]),
           );
         });
+      }
       this.callv('rt_unlist', [this.items(P, this.place(x)), n, r]);
       put(list, o, B('sub', 'i64', x, J(1)));
     });
@@ -4234,7 +4276,7 @@ export class Lower {
         n = this.loc('i32'),
         q = this.items(P, at);
       this.set(n, this.used(x));
-      this.st('i32', q, 0, room);
+      this.setRoom(q, room);
       this.gset(P.n, B('add', 'i32', B('add', 'i32', at, room), I(1)));
       this.iff(long, () => {
         for (const i of [1, 2]) this.st('i32', this.items(P, B('sub', 'i32', at, I(i))), 0, I(0));
@@ -4332,7 +4374,7 @@ export class Lower {
             this.iff(
               n,
               () => {
-                const a = this.roomIn(this.items(P, at)),
+                const a = this.roomIn(this.items(P, at), n),
                   b = this.roomFor(u ? n : this.size(P, x)),
                   room = this.tmp({ k: 'sel', t: 'i32', c: cmp('lt', a, b), a, b }),
                   was = this.tmp(this.isLong(x)),
@@ -4364,7 +4406,7 @@ export class Lower {
               p = this.items(P, at),
               m = this.loc('i32');
             this.set(m, n);
-            this.st('i32', to, 0, room);
+            this.setRoom(to, room);
             this.iff(long, () => {
               this.st('i32', cell(q, this.tmp(B('sub', 'i32', i0, I(1)))), 0, u ? this.holesAt(P, at) : I(0));
               this.st('i32', cell(q, this.tmp(B('sub', 'i32', i0, I(2)))), 0, u ? this.firstAt(P, at) : I(0));

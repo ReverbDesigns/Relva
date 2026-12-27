@@ -2,6 +2,15 @@
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { spawnSync } from 'node:child_process'; import { fileURLToPath } from 'node:url';
 import { compile, formatError } from '../src/relva.js'; import { instantiate } from '../src/host.js'; import { gccOptions } from '../src/emit_c.js';
 const here = path.dirname(fileURLToPath(import.meta.url)), rt = new WebAssembly.Module(fs.readFileSync(path.join(here, '../runtime/rt.wasm'))); let bad = 0, n = 0;
+// 1,600 back lists of n rows, with the first row and the one in the middle of each 16th. How long does the same take with either?
+const linedUp = n => `table T { js: back J.t }
+table J { t: T?, n: int }
+for i in 0..1600 { new T() }
+for k in 0..${n} { for t in T { new J(t, k) } }
+let all = [j for j in J]
+let ends = [all[i * 16] for i in 0..100]; let middles = [all[${n / 2} * 1600 + i * 16] for i in 0..100]`, ENDS_TO_MIDDLES = `
+fn least(js: [J]) -> float { var x = 1e9; for r in 0..30 { let t = clock(); for i in 0..300 { out(js) }; x = min(x, clock() - t) }; return x }
+print(least(ends) / least(middles) * 100.0)`;
 // each program prints the milliseconds that count
 const CASES = [
   ['delete a chain of 40,000 rows in the worst order', 60, 0, `
@@ -242,6 +251,14 @@ let c = first(t for t in Team where t.n == 1)!
 var x = 1e9; var y = 1e9; many(c, 2_000)
 for r in 0..5 { var t = clock(); many(c, 3_000); x = min(x, clock() - t); t = clock(); many(b, 3_000); y = min(y, clock() - t) }
 print(y / x * 100.0)`, '%'],
+  ['a try that takes the first of 50 rows out of 100 back lists, next to one that takes the 26th', 70, 0, `
+${linedUp(50)}
+fn out(js: [J]) -> int = attempt { for j in js { j.t = none }; reject 1 }
+${ENDS_TO_MIDDLES}`, '%'],
+  ['a try that takes a row out of 100 back lists of 40 and puts it back: the first one, next to the 21st', 200, 0, `
+${linedUp(40)}
+fn out(js: [J]) -> int = attempt { for j in js { if let t = j.t { j.t = none; j.t = t } }; reject 1 }
+${ENDS_TO_MIDDLES}`, '%'],
 ];
 for (const [name, limit, mb, src, unit = 'ms'] of CASES) {
   let best = Infinity, mem = 0; for (let k = 0; k < 3 && best > limit; k++) {

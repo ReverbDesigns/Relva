@@ -686,6 +686,88 @@ print(look(T[1]!), look(T[2]!)); new J(T[1]!, 7); print(look(T[1]!))
 //> 187 [528, 531, 534, 537, 543, 546] 117 117 32688 true 63
 //> 0 0 0 true -1 0 0 0 true -1
 //> 1 1 7 true 7
+=== rows leave a list of back-links from the front inside an `attempt`
+table T { n: int key, js: back J.t }
+table J { t: T?, n: int }
+fn see(t: T) -> text = "{[j.n for j in t.js]}"
+fn fill(t: T, from: int, to: int) { for i in from..to { new J(t, i) } }
+fn drop(t: T, m: int) { for k in 0..m { if let j = first(t.js) { j.t = none } } }
+// the first one goes to the end, m times
+fn turn(t: T, m: int) { for k in 0..m { if let j = first(t.js) { j.t = none; j.t = t } } }
+let a = new T(1); let b = new T(2)
+fill(a, 0, 7)
+print(attempt { drop(a, 3); reject see(a) }, attempt { drop(a, 7); reject see(a) }, attempt { drop(a, 9); fill(a, 50, 52); reject see(a) }, see(a))
+// the list has lost its first rows and gets others, and then loses one from the middle and the last one
+fn mixed(t: T) -> text = attempt {
+  drop(t, 2); fill(t, 20, 23); drop(t, 1)
+  for j in [j for j in t.js where j.n == 5 or j.n == 22] { j.t = none }
+  reject see(t)
+}
+print(mixed(a), mixed(a), see(a))
+// what an attempt inside another one takes back, and what it keeps
+print(attempt {
+  drop(a, 1); fill(a, 30, 32)
+  let one = attempt { drop(a, 2); fill(a, 40, 42); drop(a, 1); reject see(a) }
+  let two = see(a)
+  attempt { drop(a, 2) }
+  let three = see(a)
+  drop(a, 1); fill(a, 60, 61)
+  let four = attempt { turn(a, 3); reject see(a) }
+  attempt { turn(a, 2) }
+  reject "{one} {two} {three} {four} {see(a)}"
+}, see(a))
+// each of them alone
+print([attempt { for j in [j for j in a.js where j.n == k] { j.t = b }; reject see(a) + see(b) } for k in 0..3])
+// kept: the list goes on without its first rows, also when others are added, leave, and are renumbered by a `commit`
+attempt { drop(a, 2) }
+print(see(a)); fill(a, 70, 72); print(see(a)); drop(a, 1); print(see(a))
+attempt { drop(a, 1) }
+for j in J { if j.t == none or j.n == 6 { delete j } }
+commit
+let c = T[1]!
+print(see(c)); fill(c, 80, 81); print(see(c), len(J))
+attempt { drop(c, 9) }
+print(see(c)); fill(c, 90, 91); print(see(c), len(J))
+// lists of every length up to 80 go round and round
+var wrong = 0
+for n in 1..=80 {
+  for j in J { delete j }
+  commit
+  let a = T[1]!; let b = T[2]!
+  fill(a, 0, n); fill(b, 100, 103)
+  let was = see(a)
+  let want = [(i + 150) % n for i in 0..n]
+  if attempt { turn(a, 150); reject [j.n for j in a.js] } != want or see(a) != was { wrong += 1 }
+  attempt { turn(a, 100) }
+  turn(a, 50)
+  if [j.n for j in a.js] != want or see(b) != "[100, 101, 102]" { wrong += 1 }
+}
+print(wrong)
+//> [3, 4, 5, 6] [] [50, 51] [0, 1, 2, 3, 4, 5, 6]
+//> [3, 4, 6, 20, 21] [3, 4, 6, 20, 21] [0, 1, 2, 3, 4, 5, 6]
+//> [4, 5, 6, 30, 31, 40, 41] [1, 2, 3, 4, 5, 6, 30, 31] [3, 4, 5, 6, 30, 31] [30, 31, 60, 4, 5, 6] [6, 30, 31, 60, 4, 5] [0, 1, 2, 3, 4, 5, 6]
+//> ["[1, 2, 3, 4, 5, 6][0]", "[0, 2, 3, 4, 5, 6][1]", "[0, 1, 3, 4, 5, 6][2]"]
+//> [2, 3, 4, 5, 6]
+//> [2, 3, 4, 5, 6, 70, 71]
+//> [3, 4, 5, 6, 70, 71]
+//> [4, 5, 70, 71]
+//> [4, 5, 70, 71, 80] 5
+//> []
+//> [90] 6
+//> 0
+=== gaps are closed between lists that have lost their first rows
+table T { n: int key, js: back J.t }
+table J { t: T?, n: int }
+for i in 0..300 { let t = new T(i); for k in 0..8 { new J(t, i * 1000 + k) } }
+attempt { for t in T { for k in 0..5 { if let j = first(t.js) { j.t = none } } } }
+let one = T[0]!
+for k in 8..9000 { new J(one, k) }
+for k in 8..12 { for t in T { if t.n > 0 { new J(t, t.n * 1000 + k) } } }
+print(count(t for t in T where t.n > 0 and [j.n - t.n * 1000 for j in t.js] == [5, 6, 7, 8, 9, 10, 11]))
+let ns = [j.n for j in one.js]
+print(ns.len, all(ns[i] == i + 5 for i in 0..ns.len))
+//> 299
+//> 8995 true
 === choosing a row first, and then its list of back-links
 table Team { n: int, jobs: back Job.team }
 table Job { team: Team, n: int }

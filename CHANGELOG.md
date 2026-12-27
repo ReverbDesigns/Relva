@@ -2,6 +2,10 @@
 
 Versions count in hundredths now, because 0.6 sounded closer to finished than it is. What was called 0.1 to 0.6 is 0.01 to 0.06 here. Older commits and branches keep the old names. npm allows no zero in front of a number, so there 0.06 is written 0.0.6.
 
+## After 0.14
+
+* **Taking the first row out of a `back` list is faster inside an `attempt`.** The whole list was copied for it, if it was a short one. Now it begins one place later. That helps questions that empty a list from its start, such as "what if this flight is cancelled?". Rows from the middle take as long as before, and so do lists with room for 64 rows or more.
+
 ## 0.14
 
 * **`relva layout file.rv` shows how the tables lie in memory, and why:** which fields are side by side, which are by themselves, how many bytes a row takes, and which line of the program was the reason. [An example](docs/guide.md#where-the-fields-lie).

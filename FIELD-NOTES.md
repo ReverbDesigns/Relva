@@ -759,6 +759,8 @@ How long a chain takes to read depends on where its rows are in memory. For 50 r
 
 **After 0.10:** closing the gaps goes through all rows that have such a list. That now happens only if at least as many places may be gaps, or few rows in very many lists are slow to move: 100,000 moves of 200 rows among a million lists took 560 ms, and take 9 ms. Gaps are also closed while an `attempt` runs, among the lists that were placed since it began. Before, 16 million moves in one `attempt` took 124 MB, and take 13 MB.
 
+**After 0.14:** inside an `attempt`, taking a row out of a short list from before the `attempt` copied the list. For the first row that isn't needed, because the list can begin one place later. The place before it, which says how much room a list has, then still belongs to the row that left. So room is a negative number there now, and a row number means "none": the next row that is added copies the list. As native programs on one core of an Intel Xeon at 2.3 GHz, a cancelled flight takes 121 ns and not 137, and the questions about teams 152 ms and not 172, because both empty their lists from the start. As WebAssembly it is 270 ns and not 305, and 207 ms and not 253. A row from the middle takes as long as before. Smaller undo notes changed nothing here either.
+
 **Tried as well:** holes in lists with room for 32. Giving a row to another list of 50 then took less than half as long, but a question about a team 12% longer.
 
 ### 51. `len` of an `if` with two `back` lists
