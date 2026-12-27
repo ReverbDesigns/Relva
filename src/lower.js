@@ -2666,6 +2666,7 @@ export class Lower {
     let acc = null;
     for (let i = n - 1; i >= 0; i--) {
       hz[i] = acc;
+      if (!i) break; // nothing stands in front of the first one
       const w = this.writesOf(hs[i]);
       if (w) acc = new Set([...(acc || []), ...w]);
     }
