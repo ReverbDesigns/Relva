@@ -5,6 +5,11 @@ Versions count in hundredths now, because 0.6 sounded closer to finished than it
 ## After 0.14
 
 * **Taking the first row out of a `back` list is faster inside an `attempt`.** The whole list was copied for it, if it was a short one. Now it begins one place later. That helps questions that empty a list from its start, such as "what if this flight is cancelled?". Rows from the middle take about as long as before, and so do lists with room for 64 rows or more.
+* **Whatever you type, you get a clear error, or a program that runs.** A new test changes one to three words in programs that work, and runs what comes out. These broke the compiler before, or kept it busy for ever: a key that contains itself, a key with nothing in it, tables that need each other and never get a row, more than about 500 blocks inside each other, a function that calls itself with ever new types, and a type called `toString`.
+* **An error is in the line where the mistake is, more often than before.** A bracket that is never closed is shown itself, and not the place where that got noticed. A line that stops too early says so at its end. And if the mistake may be somewhere else, the error says where: "see: `total` is in line 3". That shows in the terminal, in the playground and in your editor. In a test that changes one word of a program for another of its kind, 90% of the errors were in the line of the change. Now 97% are in it or name it. If a word is left out, doubled or changed for anything, 97% are in the right line, and not 93%.
+* **Words from other languages get an answer in Relva.** `function`, `null`, `xs.length`, `x++`, `f"{x}"`, `cond ? a : b`, `for (i = 0; ...)`, `switch` and about a hundred more: the error says how it is done here, and a test makes sure that this works.
+* **Suggestions fit better.** Two letters that have changed places count as one slip, and a short word isn't taken for another short one. If a name is missing and there is exactly one that nothing uses, you have probably renamed it, and the error asks for that.
+* **A few things that made no sense are refused now:** `1e+` and `1e400`, hexadecimal numbers with more than 64 bits, `12abc`, half a character as `\u{D800}`, and a name that is given twice to parameters, in a pattern or in a loop, such as `fn f(a: int, a: int)`. The first of the two could never be reached.
 
 ## 0.14
 

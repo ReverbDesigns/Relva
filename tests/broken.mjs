@@ -62,6 +62,7 @@ function badError(e, src) {
   const text = e.file?.text ?? src;
   if (typeof e.message !== 'string' || !e.message.trim()) return 'an error without words';
   if (/undefined|\[object|NaN|\bnull\b|\$|Infinity/.test(e.message + (e.hint ?? '')) && !/undefined|NaN|null|\$|Infinity/.test(text)) return `strange words: ${e.message} / ${e.hint}`;
+  if (e.message.includes('nested too deeply') && text.length < 2000) return 'something goes round in circles, and that was taken for a program that is nested too deeply';
   if (e.hint != null && (typeof e.hint !== 'string' || !e.hint.trim())) return `an empty hint: ${e.message}`;
   if (!Number.isInteger(e.pos) || e.pos < 0 || e.pos > text.length) return `no place: ${e.message} (${e.pos})`;
   const { line, col } = lineCol(text, e.pos);
@@ -85,6 +86,9 @@ function run(rt, r, { trace } = {}) {
   if (log) structuredClone(log.result);
   return { out: out.slice(0, PRINTED), stop, leak, vague: stop === 'enough' || /^(out of memory|too much recursion)/.test(stop ?? '') };
 }
+class Refused extends Error {
+  constructor(errors) { super('refused'); this.errors = errors; }
+}
 export function examine(p, runtimes, say) {
   const { src, load, opt } = p, bad = [];
   let step = 'check';
@@ -95,16 +99,21 @@ export function examine(p, runtimes, say) {
     for (const e of c.errors) { const why = badError(e, src); if (why) bad.push(['error', why]); }
     if (!c.ok) {
       if (!c.errors.length) bad.push(['check', 'refused without a reason']);
-      return { bad, refused: c.errors.length };
+      return { bad, refused: c.errors[0]?.message ?? '?' };
     }
     at('hints', () => c.hints.forEach(h => { const why = badError(h, src); if (why) bad.push(['hint', why]); }));
     at('effects', () => describeEffects(c.ck).map(effectText).join('\n'));
-    const r = at('compile', () => compile(src, { ...opt, load }));
-    if (!r.ok) return { bad: [...bad, ['compile', `refused after all: ${r.errors[0]?.message}`]] };
-    at('layout', () => { const l = compile(src, { load, target: 'c' }); return layoutText(explainLayout(l.prog, l.files)); });
-    at('emit C', () => compile(src, { ...opt, load, target: 'c' }).c.length);
-    at('emit JavaScript', () => compile(src, { load, js: true }));
-    const d = at('debugger, compile', () => compile(src, { load, trace: true, leaks: true, checked: opt.checked }));
+    // each step needs a little more or less room than the one before. So if a program is close to the limit, a later one may be the first to give up
+    const make = more => {
+      const r = compile(src, { load, ...more });
+      if (!r.ok) throw new Refused(r.errors);
+      return r;
+    };
+    const r = at('compile', () => make(opt));
+    at('layout', () => { const l = make({ target: 'c' }); return layoutText(explainLayout(l.prog, l.files)); });
+    at('emit C', () => make({ ...opt, target: 'c' }).c.length);
+    at('emit JavaScript', () => compile(src, { load, js: true })); // it may refuse a program that has nothing for JavaScript to call
+    const d = at('debugger, compile', () => make({ trace: true, leaks: true, checked: opt.checked }));
     const a = at('run', () => run(runtimes[0], r)), b = at('run, checking', () => run(runtimes[1], r));
     const same = (x, y) => (x.vague || y.vague ? x.out.startsWith(y.out) || y.out.startsWith(x.out) : x.out === y.out && x.stop === y.stop);
     if (!same(a, b)) bad.push(['checking runtime', `${JSON.stringify([a.out.slice(-200), a.stop])}\n  and not ${JSON.stringify([b.out.slice(-200), b.stop])}`]);
@@ -117,11 +126,15 @@ export function examine(p, runtimes, say) {
     }
     return { bad, stop: a.stop, out: a.out, vague: a.vague, native: !a.vague && !b.vague && !r.prog.frame };
   } catch (e) {
+    if (e instanceof Refused) {
+      const why = !e.errors[0]?.message.includes('nested too deeply') ? `refused after all: ${e.errors[0]?.message}` : badError(e.errors[0], src);
+      return { bad: why ? [...bad, [step, why]] : bad, refused: e.errors[0]?.message ?? '?' };
+    }
     return { bad: [...bad, [step, `${e.stack?.split('\n').slice(0, 6).join('\n') ?? e}`]] };
   }
 }
 
-// ---- by hand: what nobody finds by changing a word. Each with the words its first error has to have, or nothing if it has to run
+// ---- by hand: what nobody finds by changing a word. Each with the words its first error has to have, nothing if it has to run, or `null` if both are fine
 const deep = (n, a, mid, b = '') => a.repeat(n) + mid + b.repeat(n);
 const ODD = [
   ['nothing at all', ''],
@@ -146,22 +159,34 @@ const ODD = [
     ['brackets', n => `print(${deep(n, '(', '1', ')')})`], ['lists', n => `let a = ${deep(n, '[', '1', ']')}`], ['calls', n => `fn f(x: int) -> int = x\nprint(${deep(n, 'f(', '1', ')')})`], ['types', n => `fn f(a: ${deep(9 * n, '[', 'int', ']')}) {}`],
     ['`if`s', n => deep(n, 'if true {\n', 'print(1)\n', '}\n')], ['`else if`s', n => `let x = 5\nif x == 1 { print(1) }${deep(n, ' else if x == 2 { print(2) }', '')}`], ['a sum', n => `print(${deep(n, '1 + ', '1')})`], ['a long text', n => `print("a"${deep(n, ' + "b"', '')})`],
     ['`not`s', n => `print(${deep(3 * n, 'not ', 'true')})`], ['`and`s', n => `print(true${deep(n, ' and true', '')})`], ['texts in texts', n => `print("${deep(n, '{"', 'x', '"}')}")`],
-  ].flatMap(([what, f]) => [[`200 ${what}`, f(what === 'types' ? 20 : 200)], [`12,000 ${what}`, f(12_000), 'nested too deeply']]),
+  ].flatMap(([what, f]) => [[`200 ${what}`, f(what === 'types' ? 20 : 200)], [`12,000 ${what}`, f(12_000), 'nested too deeply'], ...[500, 900, 1500, 2500].map(n => [`${n} ${what}`, f(n), null])]), // somewhere in between, only a later step has to give up
+  ['a key that contains itself', 'struct At { x: int, y: At }\ntable Cell { at: At key }', 'contains itself'],
+  ['two that contain each other, as a key', 'struct A { b: B }\nenum B { Is(a: A), Not }\ntable T { k: B? key }', 'contains itself'],
+  ['a key with nothing in it', 'struct A { }\ntable T { k: A key }', 'holds nothing'],
+  ['a function with ever new types', 'fn f(x) { f([x]) }\nf(1)', 'calls itself with another type'],
+  ['two of them', 'fn f(x) { g([x]) }\nfn g(x) { f(x) }\nf(1)', 'calls itself with another type'],
+  ['names that mean something in JavaScript', 'fn toString(constructor) = constructor + 1\nlet __proto__ = toString(1)\nlet hasOwnProperty = __proto__\nassert(hasOwnProperty == 2)'],
+  ['a type that only JavaScript knows', 'let a: toString = 1', 'no type called'],
+  ...[')', ']', '}', 'print(1))', 'if true { ) }', 'fn f() { ] }', 'match 1 { ) }', 'table T { ) }', 'enum E { ] }', 'let a = [)', 'f(]', '(}'].map(s => [`a closing bracket for nothing: ${s}`, s, '`']),
 ];
+
+// The ones by hand have the numbers -1, -2 and so on
+const program = (all, seed) => (seed < 0 ? { name: ODD[-1 - seed][0], src: ODD[-1 - seed][1], load: () => null, changes: [], opt: { leaks: true } } : broken(all, seed));
 
 if (!isMainThread) {
   const all = originals(), runtimes = ['runtime/rt.wasm', 'tests/rt-check.wasm'].map(small);
-  parentPort.on('message', seed => parentPort.postMessage({ done: examine(broken(all, seed), runtimes, step => parentPort.postMessage({ step })) }));
+  parentPort.on('message', seed => parentPort.postMessage({ done: examine(program(all, seed), runtimes, step => parentPort.postMessage({ step })) }));
   parentPort.postMessage({ ready: true });
 } else if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const from = +(process.argv[2] || 1), n = +(process.argv[3] || 1500), every = +(process.argv[4] || 40);
   const all = originals(), sum = { refused: 0, ran: 0, stopped: 0, long: 0, native: 0, edited: 0 }, cores = Math.min(4, os.availableParallelism()), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'relva-b-')), jobs = [];
+  const todo = ODD.map((_, i) => -1 - i); // these first, and then the random ones
   let bad = 0, next = from;
   const report = (seed, how, why) => {
     if (bad++ < 12) {
-      const p = broken(all, seed), f = path.join(os.tmpdir(), `broken-${seed}.rv`);
+      const p = program(all, seed), f = path.join(os.tmpdir(), `broken-${seed}.rv`);
       fs.writeFileSync(f, p.src);
-      console.log(`FAIL seed ${seed} [${how}] ${p.name}, ${p.changes.map(c => `${JSON.stringify(c.from)} -> ${JSON.stringify(c.to)}`).join(', ')}   ${f}\n  ${why}`);
+      console.log(seed < 0 ? `FAIL ${p.name} [${how}]   ${f}\n  ${why}` : `FAIL seed ${seed} [${how}] ${p.name}, ${p.changes.map(c => `${JSON.stringify(c.from)} -> ${JSON.stringify(c.to)}`).join(', ')}   ${f}\n  ${why}`);
     }
   };
   // The time for a program that runs is short, because many never end. The compiler gets much more, so that a busy computer isn't taken for a mistake
@@ -170,12 +195,12 @@ if (!isMainThread) {
     let w, seed = null, step = '', timer = null;
     const go = () => {
       clearTimeout(timer);
-      if (next >= from + n) { w.terminate(); return finished(); }
-      seed = next++; step = 'start'; w.postMessage(seed); limit();
+      if (!todo.length && next >= from + n) { w.terminate(); return finished(); }
+      seed = todo.length ? todo.shift() : next++; step = 'start'; w.postMessage(seed); limit();
     };
     const limit = () => {
       clearTimeout(timer);
-      timer = setTimeout(() => { const s = step; w.removeAllListeners(); w.terminate(); if (s.startsWith('run')) sum.long++; else report(seed, s, 'takes forever'); hire(); }, step.startsWith('run') ? RUN : COMPILE);
+      timer = setTimeout(() => { const s = step; w.removeAllListeners(); w.terminate(); if (s.startsWith('run') && seed >= 0) sum.long++; else report(seed, s, 'takes forever'); hire(); }, step.startsWith('run') ? RUN : COMPILE);
     };
     const hire = () => {
       w = new Worker(fileURLToPath(import.meta.url));
@@ -184,7 +209,10 @@ if (!isMainThread) {
         if (m.step) { step = m.step; return limit(); }
         const r = m.done;
         for (const [how, why] of r.bad) report(seed, how, why);
-        if (r.refused) sum.refused++; else if (!r.bad.length) { sum.ran++; if (r.stop && !r.vague) sum.stopped++; if (r.native && sum.ran % every === 0) jobs.push([seed, r]); }
+        if (seed < 0) {
+          const want = ODD[-1 - seed][2], got = r.refused ?? r.stop ?? undefined;
+          if (!r.bad.length && want !== null && (want === undefined ? got !== undefined : !got?.includes(want))) report(seed, 'by hand', `${got ?? 'it ran'}, and not: ${want ?? 'it runs'}`);
+        } else if (r.refused) sum.refused++; else if (!r.bad.length) { sum.ran++; if (r.stop && !r.vague) sum.stopped++; if (r.native && sum.ran % every === 0) jobs.push([seed, r]); }
         go();
       });
       w.on('error', e => { report(seed, step, `the worker broke: ${e.stack ?? e}`); hire(); });
@@ -240,12 +268,6 @@ if (!isMainThread) {
     }
     p.removeAllListeners('close'); p.kill();
   };
-  for (const [name, src, want] of ODD) {
-    const r = examine({ src, load: () => null, opt: { leaks: true } }, ['runtime/rt.wasm', 'tests/rt-check.wasm'].map(small), () => {});
-    const got = r.refused ? check(src).errors[0].message : r.stop ?? undefined;
-    for (const [how, why] of r.bad) { bad++; console.log(`FAIL ${name} [${how}]\n  ${why}`); }
-    if (!r.bad.length && (want === undefined ? got !== undefined : !got?.includes(want))) { bad++; console.log(`FAIL ${name}: ${got ?? 'it ran'}, and not: ${want ?? 'it runs'}`); }
-  }
   await Promise.all(Array.from({ length: cores }, crew));
   await Promise.all([native(), native(), editor(Array.from({ length: Math.ceil(n / 3) }, (_, i) => from + 3 * i))]);
   fs.rmSync(tmp, { recursive: true, force: true });
