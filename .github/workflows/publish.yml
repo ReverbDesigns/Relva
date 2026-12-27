@@ -1,4 +1,5 @@
 # Puts every new version on npm: give package.json a new version on main, and it goes out as soon as all tests pass.
+# If they have passed already for exactly this commit, on any branch, they don't run a second time.
 # No password is kept here. npm trusts this repository and the name of this file, so tell npm when one of them changes.
 name: publish
 on:
@@ -12,8 +13,12 @@ concurrency: publish
 jobs:
   look:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     outputs:
       new: ${{ steps.look.outputs.new }}
+      passed: ${{ steps.before.outputs.passed }}
     steps:
       - uses: actions/checkout@v5
       - name: Is this version on npm already?
@@ -23,13 +28,22 @@ jobs:
           version=$(node -p "require('./package.json').version")
           have=$(npm view "$name" versions --json)
           if echo "$have" | grep -qF "\"$version\""; then echo "$name $version is there already"; else echo "$name $version is new"; echo "new=$version" >> "$GITHUB_OUTPUT"; fi
+      - name: Have all tests passed for this commit?
+        id: before
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: | # only a push counts, because a pull request can come from anybody. Without a clear answer, the tests run
+          runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/tests.yml/runs?head_sha=$GITHUB_SHA&event=push&status=success" --jq '[.workflow_runs[] | select(.conclusion == "success" and .head_sha == env.GITHUB_SHA)] | length') || runs=0
+          if [[ $runs =~ ^[1-9][0-9]*$ ]]; then echo "all tests have passed for $GITHUB_SHA"; echo "passed=yes" >> "$GITHUB_OUTPUT"; else echo "the tests have to run"; fi
   tests:
     needs: look
-    if: needs.look.outputs.new
+    if: needs.look.outputs.new && needs.look.outputs.passed != 'yes'
     uses: ./.github/workflows/tests.yml
   publish:
     needs: [look, tests]
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' && needs.look.result == 'success' && needs.look.outputs.new &&
+      (needs.tests.result == 'success' || (needs.tests.result == 'skipped' && needs.look.outputs.passed == 'yes'))
     runs-on: ubuntu-latest
     permissions:
       contents: read
