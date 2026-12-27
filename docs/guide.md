@@ -367,6 +367,35 @@ error: `double` is marked `pure`, but it adds to `Log`
    |         ^
 ```
 
+### The exact rules
+
+A few things that other languages do differently:
+
+* **Whole numbers:** `/` rounds down, and `%` has the sign of the number behind it.
+* **The right side comes first.** In `a[i] = f(mut i)`, the place is looked up after the call, with the new `i`. And `i += f(mut i)` adds to the new `i`.
+* **`len` of a text counts bytes,** and so does the number in `s[0]`. Text is UTF-8, where `é` takes two. `s.chars()` is a list of the characters. A width such as `{name:8}` counts characters.
+* **What counts as a space:** the space, the tab and the two line ends `\n` and `\r`. `words()`, `trim()`, `to_int()` and `to_float()` go by that. A no-break space is a character like any other.
+* **`to_int()` and `to_float()` ignore spaces around the number.** If there is anything else, or the number is too big for an `int`, the answer is `none`.
+* **`print` shows a `float` with as few digits as it takes to tell it from every other one.** There is an exponent only from `1e21` on, and below 0.000001.
+* **A fixed number of decimals rounds the exact middle away from zero,** and shows no minus in front of a zero.
+
+```rust relva
+fn next(mut i: int) -> int { i += 1; return i }
+var i = 0
+var a = [0, 0]
+a[i] = next(mut i)
+i += next(mut i)
+print(-3 / 2, -3 % 2, a, i)
+print(len("é"), len("é".chars()), "[{"é":3}]", " 12 ".to_int(), "1 2".to_int())
+print(1e20, 1e21, 0.000001, 1e-7, 0.1 + 0.2, "{1.25:.1} {-0.04:.1}")
+```
+
+```text prints
+-2 1 [0, 1] 4
+2 1 [  é] 12 none
+100000000000000000000.0 1e+21 0.000001 1e-7 0.30000000000000004 1.3 0.0
+```
+
 ## Several files
 
 ```rust relva
@@ -582,7 +611,7 @@ This is an argument, not a mathematical proof. You also have to trust the compil
 
 ## What stops a running program
 
-An index outside a list, a whole number divided by zero, `!` on nothing, two rows with one key, running out of memory, and runaway recursion. The program prints what it had printed so far, says what went wrong, and on which line of which file, and ends with exit code 101.
+An index outside a list, a whole number divided by zero, `!` on nothing, two rows with one key, running out of memory, and runaway recursion. The program prints what it had printed so far, says what went wrong, and on which line, and ends with exit code 101. If that line isn't in the main file, it names the file too.
 
 Calls inside each other need room. A native program and `relva run --wasm` have enough for some hundred thousand, a browser for some thousand.
 

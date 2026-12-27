@@ -191,7 +191,7 @@ if (!isMainThread) {
     }
   };
   // The time for a program that runs is short, because many never end. The compiler gets much more, so that a busy computer isn't taken for a mistake
-  const RUN = 1500, COMPILE = 20_000;
+  const RUN = 1500, COMPILE = 60_000;
   const crew = () => new Promise(finished => {
     let w, seed = null, step = '', timer = null;
     const go = () => {
@@ -244,6 +244,7 @@ if (!isMainThread) {
     const p = spawn(process.execPath, [path.join(root, 'bin/relva.js'), 'lsp'], { cwd: tmp }), said = new Map(); let rest = Buffer.alloc(0), broke = '', wake = () => {};
     const send = (method, params) => { const b = Buffer.from(JSON.stringify({ jsonrpc: '2.0', method, params })); p.stdin.write(`Content-Length: ${b.length}\r\n\r\n`); p.stdin.write(b); };
     p.stderr.on('data', d => { broke += d; }); p.on('close', () => { broke ||= 'it ended'; wake(); });
+    p.stdin.on('error', () => {}); // on Windows, the last words to a server that was just stopped arrive as an error. One that breaks by itself is noticed by `close`
     p.stdout.on('data', d => {
       rest = Buffer.concat([rest, d]);
       for (let at; (at = rest.indexOf('\r\n\r\n')) >= 0;) {
