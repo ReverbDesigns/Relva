@@ -2,6 +2,11 @@
 
 Versions count in hundredths now, because 0.6 sounded closer to finished than it is. What was called 0.1 to 0.6 is 0.01 to 0.06 here. Older commits and branches keep the old names. npm allows no zero in front of a number, so there 0.06 is written 0.0.6.
 
+## After 0.16
+
+* **The playground can put your program into a link.** **Copy link** copies it, and whoever opens it sees the same program. There is no account, and nothing is uploaded: the program is packed into the link itself. A shared program has a place of its own, so it never replaces what you have written, and it only runs when you press Run. If you change it, your changes are still there after a reload. A link has room for about 400 lines.
+* **Two tabs with the playground keep the work of both.** The one where you typed last used to write over what you had changed in the other.
+
 ## 0.16
 
 * **You see several mistakes at once, also in a program that can't be read.** A missing bracket or a `&&` used to end everything, so you had to mend one mistake to see the next. Ten small programs in the style of Python, JavaScript, Rust, Go and C showed 10 errors on the first try, one each. Now they show 156, in 145 lines, and every one of these lines had to change. The first error is the same as before. An error that may only follow from another one isn't shown: with two or three mistakes in a program, fewer than 1 in 1,000 errors is about a line that is right. `relva check` stops after 20 and says how many more there are, the playground after 5 and marks the lines of the others, and an editor shows 100. If every mistake is a sign from another language, such as `&&` or `#`, the types are checked too.

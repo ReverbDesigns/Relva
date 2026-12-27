@@ -47,6 +47,8 @@ jobs:
         run: node tests/lib.mjs $((GITHUB_RUN_NUMBER * 1000)) 60
       - name: Programs called from JavaScript, and 300 random ones
         run: node tests/js.mjs $((GITHUB_RUN_NUMBER * 1000)) 300
+      - name: Programs in a link, there and back, and links that are damaged
+        run: node tests/share.mjs
       - name: A festival planner, next to the same rules in JavaScript
         run: node tests/festival.mjs $((GITHUB_RUN_NUMBER * 1000)) 20
       - name: Speculative debugger
@@ -135,6 +137,8 @@ jobs:
         run: node tests/lib.mjs $((GITHUB_RUN_NUMBER * 1000)) 40
       - name: Programs called from JavaScript, and 300 random ones
         run: node tests/js.mjs $((GITHUB_RUN_NUMBER * 1000)) 300
+      - name: Programs in a link, there and back, and links that are damaged
+        run: node tests/share.mjs
       - name: A festival planner, next to the same rules in JavaScript
         run: node tests/festival.mjs $((GITHUB_RUN_NUMBER * 1000)) 20
       - name: Speculative debugger
@@ -269,6 +273,8 @@ jobs:
         run: node tests/maths.mjs $GITHUB_RUN_NUMBER 100000
       - name: Programs called from JavaScript, and 300 random ones
         run: node tests/js.mjs $((GITHUB_RUN_NUMBER * 1000)) 300
+      - name: Programs in a link, there and back, and links that are damaged
+        run: node tests/share.mjs
       - name: A festival planner, next to the same rules in JavaScript
         run: node tests/festival.mjs $((GITHUB_RUN_NUMBER * 1000)) 20
       - name: Loops that move into functions of their own, in 5,000 random pieces of code

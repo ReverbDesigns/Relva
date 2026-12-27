@@ -78,7 +78,9 @@ nav{background:var(--deep);color:#e4f2ee;display:flex;flex-wrap:wrap;gap:0 .25re
 .ed pre{pointer-events:none;color:#dcefea;position:relative}.ed textarea{color:transparent;caret-color:#ffb37c;background:none;resize:none;overflow:hidden;width:100%;height:100%;outline-offset:-3px;border-radius:1rem}.ed textarea::selection{background:#2f6f64}
 .ed i{position:absolute;left:0;right:0;height:1.4375rem;background:#8a3414aa;box-shadow:inset .25rem 0 #ff9f6b}
 .keys{margin-top:.5rem;font-size:.9375rem;color:var(--soft)}@media(pointer:coarse){.keys{display:none}}.keys kbd{font:.875rem var(--mono);border:1px solid #46766d;border-radius:.3125rem;padding:1px .375rem}
-.tools{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}.tools span{font-size:.9375rem;color:var(--soft);flex:1 1 9.375rem}
+.tools{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}.tools span{font-size:.9375rem;line-height:1.35;color:var(--soft);flex:1 1 9.375rem}@media(max-width:72em){.tools button{padding-inline:.8125rem}}@media(max-width:30em){.tools span{flex-basis:6.5rem}}
+#letter{border-radius:1rem;background:#184a43;padding:.625rem 1rem}#letter:empty{padding:0;margin:0}#debugger:focus{outline:none}
+#byhand{margin-top:.75rem;font-size:.9375rem}#byhand input{display:block;width:100%;min-height:2.75rem;margin-top:.375rem;padding:.5rem .75rem;border:0;border-radius:.625rem;background:#e4f2ee;color:#0c2f2b;font:1rem var(--mono)}
 .shown{margin-top:.75rem}.shown canvas{display:block;width:100%;height:min(60svh,28.75rem);border-radius:1rem;touch-action:none;background:#000}
 #out{font-size:1rem;line-height:1.42;white-space:pre-wrap;overflow-wrap:anywhere;max-height:26.25rem;overflow:auto;padding:.875rem 1rem;border-radius:1rem;box-shadow:inset 0 0 0 1.5px #2a4f48}
 #err{border-radius:1rem;background:#7a2f12;color:#fff;padding:1rem;margin:.75rem 0}#err p{margin:.375rem 0 0}#err p:first-child{margin-top:0}#err pre{overflow-x:auto;margin-top:.5rem;padding:.5rem .625rem;background:#0003;border-radius:.5rem}#err section+section{margin-top:1rem;padding-top:.875rem;border-top:1px solid #fff4}
@@ -113,13 +115,15 @@ nav{background:var(--deep);color:#e4f2ee;display:flex;flex-wrap:wrap;gap:0 .25re
 @media(max-width:58.6875em){#try:has(#trace:not([hidden])) .ed{max-height:26svh}}
 </style>
 <section class="band deep" id="try">
-  <h2 id="debugger">Try it</h2>
+  <h2 id="debugger" tabindex="-1">Try it</h2>
   <p>The whole compiler runs inside this page. Change anything and press Run. Use Debug to step through table changes and see what an <code>attempt</code> takes back.</p>
   <div class="chips scroll" id="chips" role="group" aria-label="Examples"></div>
+  <p id="letter" role="status"></p>
   <div class="bench">
     <div><div class="ed" id="ed"><div><i id="trace-line" hidden></i><span id="bad"></span><textarea id="src" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-label="Relva code" aria-describedby="keys"></textarea><pre id="hl" aria-hidden="true"></pre></div></div><p class="keys" id="keys"><kbd>Ctrl</kbd> <kbd>Enter</kbd> runs it, <kbd>Esc</kbd> leaves the editor</p></div>
     <div>
-      <div class="tools"><button id="run" type="button">Run</button><button id="debug" type="button">Debug</button><button id="reset" class="quiet" type="button">Start over</button><button id="copy" class="quiet" type="button">Copy</button><span id="note" role="status"></span></div>
+      <div class="tools"><button id="run" type="button">Run</button><button id="debug" type="button">Debug</button><button id="reset" class="quiet" type="button">Start over</button><button id="copy" class="quiet" type="button">Copy</button><button id="link" class="quiet" type="button">Copy link</button><span id="note" role="status"></span></div>
+      <div id="byhand" hidden><label>The link to this program<input id="address" readonly></label></div>
       <div id="err" hidden></div>
       <section id="trace" hidden aria-label="Speculative debugger">
         <div class="trace-head"><h3>Watch it change its mind <small>Speculative debugger</small></h3><button id="trace-close" aria-label="Close debugger">×</button></div>
@@ -305,8 +309,19 @@ $('undo').addEventListener('click', () => { done = []; before = ''; $('ran').tex
 tell();
 
 // The playground.
-const KEEP = 'relva-1', src = $('src'); let S = { cur: 'whatif', code: {} }, printed = '', waiting = 0;
-const example = () => EXAMPLES.find(e => e.id === S.cur) || EXAMPLES[0], save = () => { try { localStorage.setItem(KEEP, JSON.stringify(S)); } catch {} };
+// S.code has what the visitor wrote, for each program. S.shared has the programs that came with a link, as they were sent.
+const KEEP = 'relva-1', src = $('src'); let S = { cur: 'whatif', code: {}, shared: [] }, printed = '', waiting = 0;
+const programs = () => [...S.shared.map(p => ({ ...p, name: 'Shared program' + (p.n > 1 ? ' ' + p.n : ''), no: 0, shared: true })), ...EXAMPLES];
+const example = () => programs().find(e => e.id === S.cur) || EXAMPLES[0], changed = p => (S.code[p.id] ?? p.src) !== p.src;
+const kept = () => { try { return JSON.parse(localStorage.getItem(KEEP) || localStorage.getItem('verdigris-1') || '{}') || {}; } catch { return {}; } };
+let safe = true; // the last change was kept
+// Another tab may have kept something since, so a change is made to what is there now. No tab writes over the work of another.
+const change = (f, id = S.cur) => {
+  const mine = S.shared.find(p => p.id === id);
+  if (safe) S = { ...S, ...kept(), cur: S.cur };
+  if (mine && !S.shared.some(p => p.id === mine.id)) S.shared = [mine, ...S.shared];
+  f(); try { localStorage.setItem(KEEP, JSON.stringify(S)); safe = true; } catch { safe = false; }
+};
 const paint = () => { $('hl').innerHTML = highlight(src.value) + '\n'; };
 const mark = (...lines) => { $('bad').replaceChildren(...[...new Set(lines)].filter(Boolean).slice(0, 200).map(line => { const i = document.createElement('i'); i.style.top = `${1 + (line - 1) * 1.4375}rem`; return i; })); };
 const where = pos => pos === undefined ? 0 : lineCol(src.value, pos).line;
@@ -318,6 +333,7 @@ const facts = c => {
     + (c.prog.stores.length ? `<p>How it laid the tables out in memory. Fields in one box sit side by side, because the program reads them together.</p><dl>` + describeLayout(c.prog).map(t => `<div><dt>${esc(t.table)}</dt><dd>${join(t.groups.map(g => g.join('  ')))}</dd></div>`).join('') + '</dl>' : '') + `<p>Compiled to ${c.bytes.length.toLocaleString('en-US')} bytes of WebAssembly.</p>`;
 };
 <!--DEBUGGER-->
+<!--SHARE-->
 const replay = debuggerPanel();
 let tracing = false;
 const player = Runner($('cv'), {
@@ -330,8 +346,9 @@ let speed = '';
 const show = () => { $('out').hidden = !printed; $('out').textContent = printed; };
 const idle = () => { tracing = false; $('run').textContent = 'Run'; };
 const LONG = 8000; let patience = 0; // a program may take its time, but nobody should have to guess whether it ever ends
+const clear = () => { clearTimeout(patience); player.stop(); replay.close(); clearTimeout(waiting); printed = ''; $('err').hidden = true; mark(0); show(); };
 const go = (debug = false) => {
-  clearTimeout(patience); player.stop(); replay.close(); tracing = debug; clearTimeout(waiting); printed = ''; $('err').hidden = true; mark(0); show(); const text = src.value, t = performance.now(); let c;
+  clear(); tracing = debug; const text = src.value, t = performance.now(); let c;
   try { c = compile(text, { trace: debug }); } catch (e) { $('cv').hidden = true; $('more').hidden = true; idle(); $('note').textContent = ''; return complain('The compiler itself broke. That is a bug in Relva, not in your program.', [{ msg: e.message }]); }
   speed = `Compiled in ${time(performance.now() - t)}`; $('more').hidden = !c.ok;
   if (!c.ok) { $('cv').hidden = true; idle(); $('note').textContent = ''; return complain('The compiler refused this', c.errors.map(e => ({ msg: e.message, hint: e.hint, also: e.also, line: where(e.pos) }))); }
@@ -343,29 +360,78 @@ const go = (debug = false) => {
   facts(c); const picture = draws(text); $('cv').hidden = !picture; $('run').textContent = 'Stop'; $('note').textContent = 'Running.'; player.start(c, picture);
   patience = setTimeout(() => { if (player.running && $('note').textContent === 'Running.') $('note').textContent = 'Still running. If it never ends, press Stop.'; }, LONG);
 };
-const chips = () => { $('chips').innerHTML = EXAMPLES.map(e => `<button type="button" data-id="${e.id}" class="${e.no ? 'no' : ''}" aria-pressed="${e.id === S.cur}">${esc(e.name)}</button>`).join('');
+const chips = () => { $('chips').innerHTML = programs().map(e => `<button type="button" data-id="${e.id}" class="${e.no ? 'no' : ''}" aria-pressed="${e.id === S.cur}">${esc(e.name)}</button>`).join('');
   const row = $('chips'), a = row.getBoundingClientRect(), b = row.querySelector('[aria-pressed=true]').getBoundingClientRect(); // the one that was picked is in sight
   if (b.left < a.left || b.right > a.right) row.scrollLeft += b.left - a.left - 50;
   edges(row);
 };
-const pick = (id, text) => { S.cur = id; src.value = text ?? S.code[id] ?? example().src; if (text !== undefined) S.code[id] = text; save(); chips(); paint(); $('ed').scrollTo(0, 0); go(id === 'rollback'); };
-$('chips').addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (b) pick(b.dataset.id); });
+const write = () => { src.value = S.code[S.cur] ?? example().src; chips(); paint(); };
+const explain = p => { $('letter').textContent = changed(p) ? 'This is a shared program with your changes. Start over shows it as it was sent.' : 'Somebody shared this program. It only runs when you press Run.'; };
+let shown = '';
+const pick = (id, text) => {
+  change(() => { S.cur = id; if (text !== undefined) S.code[id] = text; }, id);
+  const p = example(); shown = id; write(); $('ed').scrollTo(0, 0); $('byhand').hidden = true; $('letter').textContent = '';
+  try { history.replaceState({ cur: id }, ''); } catch {}
+  if (!p.shared) return go(id === 'rollback');
+  // Whoever sent it may have written a program that never ends. So it only runs when the visitor says so.
+  clear(); idle(); $('cv').hidden = true; $('more').hidden = true; $('note').textContent = ''; explain(p);
+};
+
+// ---- programs in links
+// The address holds the program that is shown, or none. Otherwise a reload would bring back something else.
+const leave = () => { if (isLink(location.hash)) try { history.replaceState({ cur: S.cur }, '', location.pathname + location.search); } catch {} };
+const choose = (id, text) => { leave(); pick(id, text); };
+let turn = 0;
+const arrive = async (first = false) => {
+  const mine = ++turn, fresh = !history.state, { text, trouble } = await unpack(location.hash); if (mine !== turn) return; // a reload and a step back come with a state, and keep their place on the page
+  if (trouble) { if (first) pick(S.cur); $('letter').textContent = trouble; }
+  else {
+    const sent = text.replace(/\r\n?/g, '\n'), same = p => p.src === sent; let p; // the editor has only \n
+    change(() => { // the programs that the visitor has changed stay, and the others make room
+      const gone = S.shared.filter(q => !same(q) && !changed(q)); for (const q of gone) delete S.code[q.id]; S.shared = S.shared.filter(q => !gone.includes(q));
+      p = S.shared.find(same); if (!p) S.shared.unshift(p = { id: 'shared-' + Date.now().toString(36), n: Math.max(0, ...S.shared.map(q => q.n)) + 1, src: sent });
+    }, '');
+    if (p.id !== shown) pick(p.id); else { chips(); explain(p); }
+    if (changed(p) && safe) leave();
+  }
+  if (fresh) { $('debugger').scrollIntoView(); $('debugger').focus({ preventScroll: true }); }
+};
+addEventListener('hashchange', () => { if (isLink(location.hash)) arrive(); });
+addEventListener('popstate', ({ state }) => { // back to where another program was shown
+  const to = programs().find(p => p.id === state?.cur); if (to && to.id !== S.cur && (to.shared || example().shared)) pick(to.id);
+});
+// A page from a disk has no address that others could open
+const home = () => /^https?:$/.test(location.protocol) ? location.origin + location.pathname : document.querySelector('meta[property="og:url"]').content;
+$('link').addEventListener('click', async () => {
+  const making = pack(src.value).then(hash => hash && home() + hash), say = s => { $('note').textContent = s; }; let copied = true; $('byhand').hidden = true; say('');
+  // Safari allows it only right after the click, so it gets the promise of a link. Without a link, nothing is copied.
+  const item = making.then(link => link ? new Blob([link], { type: 'text/plain' }) : Promise.reject()); item.catch(() => {});
+  try { await navigator.clipboard.write([new ClipboardItem({ 'text/plain': item })]); }
+  catch { try { const link = await making; if (link) await navigator.clipboard.writeText(link); } catch { copied = false; } }
+  const link = await making; if (!link) return say('This program is too long for a link. Copy the program itself instead.');
+  if (copied) return say(link.length > 2000 ? `Link copied. It has ${link.length.toLocaleString('en-US')} characters, and some chats allow only 2,000.` : 'Link copied.');
+  $('byhand').hidden = false; $('address').value = link; $('address').focus(); $('address').select(); say('Your browser didn’t copy it. Here is the link, selected.');
+});
+
+$('chips').addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (b) choose(b.dataset.id); });
 $('debug').addEventListener('click', () => go(true));
 $('run').addEventListener('click', () => { if (player.running) { player.stop(); idle(); $('note').textContent = 'Stopped.'; } else go(); });
-$('reset').addEventListener('click', () => { delete S.code[S.cur]; pick(S.cur); });
+$('reset').addEventListener('click', () => { change(() => { delete S.code[S.cur]; }); pick(S.cur); });
 $('copy').addEventListener('click', () => { navigator.clipboard.writeText(src.value).then(() => { $('note').textContent = 'Copied.'; }, () => { src.select(); $('note').textContent = 'Selected. Copy it from here.'; }); });
-$('pondcode').addEventListener('click', () => { pick('koi'); $('try').scrollIntoView({ behavior: calm ? 'auto' : 'smooth' }); });
+$('pondcode').addEventListener('click', () => { choose('koi'); $('try').scrollIntoView({ behavior: calm ? 'auto' : 'smooth' }); });
+let warned = false;
 src.addEventListener('input', () => {
   if (tracing) { player.stop(); idle(); $('note').textContent = 'Stopped.'; }
-  replay.close(); S.code[S.cur] = src.value; paint(); mark(0); save(); });
+  replay.close(); paint(); mark(0); $('byhand').hidden = true; change(() => { S.code[S.cur] = src.value; });
+  if (safe) leave(); else if (!warned) { warned = true; $('letter').textContent = 'This browser doesn’t keep your changes. Copy your program before you leave this page.'; addEventListener('beforeunload', e => { if (!safe) e.preventDefault(); }); } });
 src.addEventListener('keydown', e => {
   if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); go(); }
   else if (e.key === 'Tab' && !e.shiftKey && !e.altKey && !e.ctrlKey) { e.preventDefault(); src.setRangeText('  ', src.selectionStart, src.selectionEnd, 'end'); src.dispatchEvent(new Event('input')); }
   else if (e.key === 'Escape') src.blur();
 });
-$('cards').addEventListener('click', e => { const b = e.target.closest('[data-n]'); if (b) { const p = b.closest('article').querySelector('pre'); pick('guide', p.textContent); $('try').scrollIntoView({ behavior: calm ? 'auto' : 'smooth' }); } });
-const begin = kept => { try { S = { ...S, ...JSON.parse(localStorage.getItem(KEEP) || localStorage.getItem('verdigris-1') || '{}') }; } catch {} if (kept?.cur) S = kept; else if (location.hash === '#debugger') S.cur = 'rollback'; if (!EXAMPLES.some(e => e.id === S.cur)) S.cur = 'whatif'; pick(S.cur); };
-begin();
+$('cards').addEventListener('click', e => { const b = e.target.closest('[data-n]'); if (b) { const p = b.closest('article').querySelector('pre'); choose('guide', p.textContent); $('try').scrollIntoView({ behavior: calm ? 'auto' : 'smooth' }); } });
+S = { ...S, ...kept() }; if (location.hash === '#debugger') S.cur = 'rollback'; if (!programs().some(e => e.id === S.cur)) S.cur = 'whatif';
+if (isLink(location.hash)) { write(); arrive(true); } else pick(S.cur);
 }
 </script>
 </body>

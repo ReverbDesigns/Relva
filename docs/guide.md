@@ -470,7 +470,7 @@ print([s.name for s in Score], sum(s.points for s in Score))
 * **No writing inside `attempt`.** Its promise is all or nothing, and a file on disk can't be rolled back. The compiler looks through every function you call.
 * **`pure fn` and `par for` can't touch files**, and `relva effects` lists every function that does.
 
-In the playground, files live in memory and vanish when the program ends.
+In the playground, files live in memory and vanish when the program ends. **Copy link** makes a link that holds the whole program, so whoever opens it sees the same one. Nothing is uploaded, and it only runs when they press Run.
 
 ```rust relva refused
 fn save(n: int) { if not write_file("n.txt", "{n}") { fail("disk") } }
@@ -750,6 +750,7 @@ Whoever can put a program there decides what `relva run` starts. So the folder i
 | `tests/console.mjs`, `tests/visualc.mjs` | only on Windows: letters in a real console, and a library called from programs made with Visual C++ |
 | `tests/maths.mjs` | `sin` and the others: how far they are off, special values, and the same bits natively and as WebAssembly |
 | `tests/js.mjs` | programs called from JavaScript: values of random types there and back, and rows that stay right through thousands of deletions |
+| `tests/share.mjs` | programs that travel in a link of the playground: there and back, thousands of damaged links, and small links that unpack to something huge |
 | `tests/festival.mjs` | a festival planner, called from JavaScript: thousands of random changes give the same answers as the same rules in plain JavaScript, and every preview says what the real change then does |
 | `tests/lib.mjs` | programs called from C and C++, also under memory detectors, and random ones that have to give the same answers and errors as in JavaScript |
 | `tests/moved.mjs` | random low-level code, before and after the step that moves busy loops into functions of their own |
