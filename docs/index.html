@@ -150,7 +150,7 @@ nav{background:var(--deep);color:#e4f2ee;display:flex;flex-wrap:wrap;gap:0 .25re
 <style>
 .key{display:flex;flex-wrap:wrap;gap:.375rem 1.25rem;margin-top:1.375rem;font-size:.9375rem}.key span::before,.bars i{background:var(--c)}.key span::before{content:"";display:inline-block;width:.8125rem;height:.8125rem;border-radius:3px;margin-right:.5rem;vertical-align:-1px}
 .bars{display:grid;gap:1.875rem clamp(1.75rem,5vw,4rem);margin-top:1.625rem}@media(min-width:47.5em){.bars{grid-template-columns:1fr 1fr}}
-.bars small{display:block;color:var(--soft);font-size:.9375rem;margin-bottom:.5rem}.bars div{display:flex;align-items:center;gap:.625rem;height:1.375rem;margin-top:2px}.bars i{height:1.125rem;border-radius:0 .25rem .25rem 0;flex:none}.bars b{font-weight:500;font-size:.9375rem;font-variant-numeric:tabular-nums;white-space:nowrap}
+.bars small{display:block;color:var(--soft);font-size:.9375rem;margin-bottom:.5rem}.bars div{display:flex;align-items:center;gap:.625rem;height:1.375rem;margin-top:2px}.bars i{height:1.125rem;border-radius:0 .25rem .25rem 0;flex:none}.bars b{font-weight:500;font-size:min(.9375rem,5.5vw);font-variant-numeric:tabular-nums;white-space:nowrap}
 .big{display:grid;gap:1.375rem 2.5rem;margin-top:2.75rem;padding-top:1.625rem;border-top:1.5px solid var(--line)}@media(min-width:42.5em){.big{grid-template-columns:repeat(3,1fr)}}.big strong{display:block;font:400 2.75rem/1.05 Marcellus,Georgia,serif;color:var(--cop)}
 .fine{font-size:.9375rem;color:var(--soft);margin-top:1.625rem}
 </style>
@@ -789,6 +789,7 @@ const CALL_HINTS = words([
   ['println printf puts echo say write writeln', 'use `print(...)`'],
   ['log', 'use `ln(...)` for the natural logarithm, and `print(...)` to show something'],
   ['range', 'write `0..n`'],
+  ['enumerate', 'write `for i, x in xs { ... }`'],
   [
     'random randint randrange rand_range random_int randInt',
     'use `rand()` for a number from 0.0 to 1.0, or `rand_int(6)` for 0 to 5',
@@ -828,6 +829,7 @@ const STARTS = words([
     'class record interface type typedef data',
     'use `table` for rows that others can link to, and `struct` for a plain value',
   ],
+  ['package module namespace', 'leave this line out: a file needs no name of its own'],
   ['import include require using from', 'a name from another file comes with `use name from "file.rv"`'],
   ['switch case', 'use `match`: `match n { 1 => print("one"), _ => print("more") }`'],
   ['foreach', 'a loop is `for x in xs { ... }`'],
@@ -845,6 +847,8 @@ const STARTS = words([
 ]);
 // what comes after a value, and can't
 function inside(last, t) {
+  if (t.k === '{' && last.k === 'id' && /^[A-Z]/.test(last.v))
+    return `a value is made with round brackets: \`${last.v}(...)\``;
   if (t.k === '=' || (t.k === 'id' && t.v === 'is')) return 'compare with `==`';
   if (last.k === 'id' && t.k === 'str' && t.pos === last.end)
     return 'a text needs nothing in front of it: `"{x}"` puts in the value of `x`';
@@ -859,17 +863,39 @@ function goesOn(last, before, t, next) {
   if (last.k === '!' && before?.k === 'id')
     return CALL_HINTS.get(before.v) ?? `leave out the \`!\`: \`${before.v}(...)\``;
   if (t.k === '=') return 'store one value at a time, and compare with `==`';
+  if (t.k === '{' && before?.k === 'new') return `write \`new ${last.v}(...)\``;
   const h = inside(last, t);
   if (h) return h;
-  if (t.k === '{' && before?.k === 'new') return `write \`new ${last.v}(...)\``;
+  if (last.k === ')' && before?.k === 'id' && isType(before.v) && ['id', 'int', 'float'].includes(t.k))
+    return 'a number changes its type with `float(n)` or `int(x)`';
+  if (last.k === ']' && before?.k === '[' && t.k === 'id') return 'a list needs no type in front of it: `[1, 2]`';
+  if (t.k === ',' && before?.k === 'return')
+    return 'a function gives back one value. That can be a list, or a `struct` with several parts';
   if (begins && STARTS.has(last.v)) return STARTS.get(last.v);
   if (begins && t.k === 'id' && (next.k === '=' || next.k === ':'))
     return `a new variable begins with \`let\`, or with \`var\` if it changes: \`let ${t.v} = ...\``;
+  if (begins && t.k === 'id' && isType(last.v))
+    return next.k !== '('
+      ? `a new variable begins with \`let\`, or with \`var\` if it changes: \`let ${t.v} = ...\``
+      : t.v === 'main'
+        ? 'a function begins with `fn`: `fn main() { ... }`'
+        : `a function begins with \`fn\`, and types stand behind the names: \`fn ${t.v}(a: int) -> int { ... }\``;
   if (last.k === 'id' && (['str', 'int', 'float'].includes(t.k) || (begins && t.k === 'id')))
     return CALL_HINTS.get(last.v) ?? `what a function gets stands in brackets: \`${last.v}(...)\``;
-  if (t.k === '{' && /^[A-Z]/.test(last.v)) return `a value is made with round brackets: \`${last.v}(...)\``;
   if (t.k === ',' && last.k === 'int' && next.k === 'int' && next.pos === t.end)
     return 'a large number is written like this: `1_000`';
+}
+const isType = v =>
+  TYPE_HINTS.has(v) || /^(int|float|bool|text|byte|i32|f32)$/.test(v) || (/^[A-Z]/.test(v) && v !== 'Print');
+// a function among the fields of `type`, which begins with these three words
+function method(type, table, a, b, c) {
+  const word = a.k === 'fn' || (a.k === 'id' && b.k !== ':' && STARTS.get(a.v) === STARTS.get('def')),
+    name = word ? b : a;
+  if ((word ? c : b).k !== '(' || !/^\w+$/.test(name.v ?? name.k)) return;
+  if (/^(__init__|constructor|init|new)$/.test(name.v ?? name.k) || name.v === type)
+    return `write only the fields, such as \`name: text\`. Then \`${table ? 'new ' : ''}${type}(...)\` makes one`;
+  const p = type[0].toLowerCase();
+  return `a function stands outside: \`fn ${name.v}(${p}: ${type}) { ... }\`, called as \`${p}.${name.v}()\``;
 }
 // a block that doesn't begin
 const noBlock = t =>
@@ -880,6 +906,7 @@ const noBlock = t =>
       : 'a block stands between `{` and `}`';
 // something in place of a value
 function noValue(t, next) {
+  if (t.k === 'const') return '`const` stands outside of functions. In here, a fixed value begins with `let`';
   if (t.k === '.' && next.k === 'int' && next.pos === t.end) return `write \`0.${next.v}\``;
   if (t.k === '{')
     return next.k === 'str' || next.k === '}'
@@ -889,12 +916,12 @@ function noValue(t, next) {
     return 'a function needs a name, and stands outside of the others: `fn twice(n) = n * 2`';
 }
 
-return { CALL_HINTS, METHOD_HINTS, TYPE_HINTS, VALUE_HINTS, goesOn, inside, noBlock, noValue };
+return { CALL_HINTS, METHOD_HINTS, TYPE_HINTS, VALUE_HINTS, goesOn, inside, method, noBlock, noValue };
 })();
 // ===== src/syntax.js
 const syntax$ = (() => {
 // Relva: lexer and parser.  Source text -> plain-object syntax tree.
-const { goesOn, inside, noBlock, noValue } = habits$;
+const { goesOn, inside, method, noBlock, noValue } = habits$;
 
 class RelvaError extends Error {
   constructor(msg, pos, hint) {
@@ -973,6 +1000,15 @@ const OPS = [
 // habits from other languages that can't mean anything here, and what to write instead
 const HABITS = [
   [/&&/y, 'use `and`'],
+  [
+    /::/y,
+    (line, x) =>
+      /^(String|str|string)$/.test(x)
+        ? 'a text is only `"..."`, with nothing around it'
+        : /^(Vec|vector|HashMap|Map)$/.test(x)
+          ? 'a list is `[1, 2]`, and an empty one is `var xs: [int] = []`'
+          : `leave out what stands in front of it, together with the \`::\``,
+  ],
   [/\|\|/y, 'use `or`'],
   [/\+\+(?=[ \t]*["\w([])/y, 'texts and lists are joined with one `+`'],
   [
@@ -986,18 +1022,26 @@ const HABITS = [
         ? 'a loop that counts down is `for i in 0..10 order by i desc { ... }`'
         : `write \`${x} -= 1\``,
   ],
-  [/:=/y, 'write `let n = 1` for something new, and `n = 1` to change it'],
+  [
+    /:=/y,
+    line =>
+      /^\s*for\b/.test(line)
+        ? 'a loop is `for x in xs { ... }`, or `for i, x in xs { ... }` with the index'
+        : 'write `let n = 1` for something new, or `var n = 1` if it changes later. Then `n = 2` changes it',
+  ],
   [/===/y, 'write `==`'],
   [/!==|<>/y, 'write `!=`'],
   [/\*\*/y, 'write `pow(2.0, 3.0)`'],
   [/\/\*/y, 'a comment starts with `//` and ends with the line'],
+  [/#[ \t]*(include|import)\b/y, 'nothing has to be brought in for `print` and the like. Leave this line out'],
+  [/#[ \t]*define\b/y, 'a fixed value is `const size = 10`'],
   [/#/y, 'a comment starts with `//`'],
 ];
 const GLUED = /[A-Za-z_]\w*/y; // what stands right behind a number
 // characters that a keyboard, a word processor or a web page puts in place of plain ones
 const PLAIN = new Map([
   ...[...'“”„‟«»″'].map(c => [c, '`"`']),
-  ...[...'‘’‚‛′`´'].map(c => [c, '`\'`, or `"` for a text']),
+  ...[...'‘’‚‛′´'].map(c => [c, '`\'`, or `"` for a text']),
   ...[...'–—−‐‑'].map(c => [c, '`-`']),
   ...[...'×∗·'].map(c => [c, '`*`']),
   ['÷', '`/`'],
@@ -1131,6 +1175,15 @@ function lex(src, base = 0) {
         p,
         'delete it, and type a space if one belongs there',
       );
+    if (c === '`') {
+      const to = src.indexOf(c, p + 1),
+        value = /\$\{(\w+)/.exec(src.slice(p, to < 0 ? n : to));
+      fail(
+        'a text stands between two `"`, not between backticks',
+        p,
+        value ? `a value in it needs no \`$\`: \`"{${value[1]}}"\`` : undefined,
+      );
+    }
     if (/\p{L}|\p{M}|\p{Extended_Pictographic}/u.test(c))
       fail(
         `a name can't have \`${c}\` in it`,
@@ -1213,7 +1266,8 @@ function lex(src, base = 0) {
         if (fmt.zeros && fmt.left)
           fail('zeros behind a number would make it another number', colon + 1, 'leave out the `<` or the `0`');
       }
-      if (!src.slice(p0, end).trim()) fail('this `{}` is empty', p0 - 1, 'write \\{ for a plain brace');
+      if (!src.slice(p0, end).trim())
+        fail('this `{}` is empty', p0 - 1, 'the value stands inside of it: `"{name}: {n}"`. A plain brace is `\\{`');
       if (cur) parts.push(cur);
       cur = '';
       parts.push({ src: src.slice(p0, end), base: base + p0, fmt });
@@ -1422,6 +1476,8 @@ class Parser {
       fields = [];
     const open = this.need('{');
     while (!this.ends(open)) {
+      const inner = method(n.v, kind === 'Table', this.p, this.t[this.i + 1], this.t[this.i + 2]);
+      if (inner) this.fail(`a ${kind.toLowerCase()} has fields, and no functions`, inner);
       const f = this.lower('a field name');
       this.need(':', undefined, `a field has a name and a type: \`${f.v}: int\``);
       const o = { name: f.v, pos: f.pos };
@@ -1486,7 +1542,9 @@ class Parser {
             ? `the name comes first, and then the type: \`${this.p.v}: ${p.v}\``
             : this.at('=')
               ? 'a parameter has no value of its own: say it in every call'
-              : undefined,
+              : this.at('[')
+                ? `a list of \`int\` is \`[int]\`: \`${p.v ?? 'xs'}: [int]\``
+                : undefined,
         );
     }
     const ret = this.eat('->') ? this.type() : null,
@@ -1496,7 +1554,7 @@ class Parser {
       this.end();
     } else
       f.body = this.block(
-        !ret && (this.at(':') || this.at('id'))
+        !ret && (this.at('id') || (this.at(':') && !this.t[this.i + 1].nl))
           ? 'the type of what it gives back stands after an arrow: `-> int`'
           : undefined,
       );
@@ -1512,7 +1570,12 @@ class Parser {
     } else if (this.eat('(')) {
       t = this.type();
       this.need(')');
-    } else t = { k: 'TName', n: this.name('a type').v, pos: p.pos };
+    } else if (this.at('&'))
+      this.fail(
+        'there are no references in Relva',
+        'leave out the `&`. A function that changes what it gets says so: `fn f(mut a: int)`, called as `f(mut x)`',
+      );
+    else t = { k: 'TName', n: this.name('a type').v, pos: p.pos };
     if ((this.at('<') || (this.at('[') && this.t[this.i + 1].k === ']')) && !this.p.nl)
       this.fail(
         `expected the end of the type here, found \`${this.p.k}\``,
@@ -1818,7 +1881,11 @@ class Parser {
           ']',
           t,
           undefined,
-          this.at(':') ? 'write `x[0..3]` for the part from 0 up to 3, without 3' : undefined,
+          this.at(':')
+            ? 'write `x[0..3]` for the part from 0 up to 3, without 3'
+            : e.e.k === 'Unwrap' && e.e.e.n === 'vec'
+              ? 'a list stands alone: `[1, 2]`, or `[0; 10]` for ten times a 0'
+              : undefined,
         );
       } else if (t.k === '!' && !t.nl) {
         this.i++;
@@ -2020,7 +2087,7 @@ class Parser {
       r = { k: 'List', items, pos };
     }
     this.depth--;
-    this.close(']', open, '`,` or `]`');
+    this.close(']', open, '`,` or `]`', inside(this.t[this.i - 1], this.p));
     return r;
   }
   pat() {
@@ -2943,7 +3010,16 @@ class Checker {
   // ---- functions
   enter(inst, mod = inst.decl.mod) {
     const old = this.fx;
-    this.fx = { mod: this.mod, inst, scopes: [new Map()], weak: new Set(), dead: false, loops: [], old };
+    this.fx = {
+      mod: this.mod,
+      inst,
+      scopes: [new Map()],
+      gone: new Map(),
+      weak: new Set(),
+      dead: false,
+      loops: [],
+      old,
+    };
     this.mod = mod;
     return this.fx;
   }
@@ -3087,7 +3163,7 @@ class Checker {
   scoped(f) {
     this.fx.scopes.push(new Map());
     const r = f();
-    this.fx.scopes.pop();
+    for (const [n, v] of this.fx.scopes.pop()) this.fx.gone.set(n, v);
     return r;
   }
   save() {
@@ -3291,6 +3367,7 @@ class Checker {
     return { s: 'Expr', e };
   }
   sAssign(s) {
+    this.setting = s;
     this.fx.okCall = s.op ? null : s.e;
     let v;
     const pre = s.place.k === 'Name' && !upper(s.place.n) && this.find(s.place.n);
@@ -3814,7 +3891,21 @@ class Checker {
           c.busy = false;
         }
       }
-      if (this.fns.has(n) || BUILTINS.has(n)) this.err(`\`${n}\` is a function`, e.pos, `call it: \`${n}(...)\``);
+      const set = this.setting?.place === e ? this.setting : null;
+      if (this.fns.has(n) || BUILTINS.has(n))
+        this.err(
+          `\`${n}\` is a function`,
+          e.pos,
+          set ? `a variable of that name begins with \`let\` or \`var\`: \`var ${n} = ...\`` : `call it: \`${n}(...)\``,
+        );
+      const gone = this.fx.gone.get(n);
+      if (gone)
+        this.err(
+          `there is nothing called \`${n}\` here`,
+          e.pos,
+          `\`${n}\` ends with the block it is made in. Make it in front of the block: \`var ${n} = ...\``,
+          [n, gone.pos],
+        );
       const names = [...this.fx.scopes.flatMap(s => [...s.keys()]), ...this.consts.keys()],
         g = near(n, names) || (VALUE_HINTS.has(n) ? null : this.unused(names));
       if (
@@ -3830,7 +3921,11 @@ class Checker {
       this.err(
         `there is nothing called \`${n}\` here`,
         e.pos,
-        VALUE_HINTS.get(n) || like(g) || `create it with \`let ${n} = ...\``,
+        VALUE_HINTS.get(n) ||
+          like(g) ||
+          (set
+            ? `create it with \`${set.op ? `var ${n} = ...\`` : `let ${n} = ...\`, or with \`var\` if it changes later`}`
+            : `create it with \`let ${n} = ...\``),
         g && [g, (this.seek(g) ?? this.consts.get(g)).pos],
       );
     }
@@ -4756,8 +4851,10 @@ class Checker {
     const pos = e.pos,
       A = args.map(a => a.e),
       need = (k, sig) => {
-        if (args.length !== k)
-          this.err(`\`${n}\` takes ${k} value${k === 1 ? '' : 's'}, but got ${args.length}`, pos, sig);
+        if (args.length === k) return;
+        const own = args[0]?.recv ? 1 : 0, // the `xs` of `xs.pop()` isn't one that somebody would count
+          takes = k > own ? `${k - own} value${k - own === 1 ? '' : 's'}` : 'nothing';
+        this.err(`\`${n}\` takes ${takes}, but got ${args.length - own}`, pos, sig);
       };
     const bad = args.find(a => a.name || (a.mut && !LISTMUT.hasOwnProperty(n)));
     if (bad) this.err(bad.name ? `\`${n}\` has no named parameters` : 'remove `mut`', bad.pos);
@@ -4994,7 +5091,7 @@ class Checker {
         return B('join', [x0, arg(1, TEXT)], TEXT);
       }
       if (LISTMUT.hasOwnProperty(n)) {
-        need(LISTMUT[n] + 1);
+        need(LISTMUT[n] + 1, n === 'pop' ? '`.remove(0)` takes out the first one' : undefined);
         this.checkPlace(x0, A[0].pos, true);
         const P = (as, r) => ({ h: 'B', f: n, place: x0, args: as, t: r, pos }),
           of = this.origin(this.root(x0)),

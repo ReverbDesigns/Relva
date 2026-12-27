@@ -1,5 +1,5 @@
 // Relva: lexer and parser.  Source text -> plain-object syntax tree.
-import { goesOn, inside, noBlock, noValue } from './habits.js';
+import { goesOn, inside, method, noBlock, noValue } from './habits.js';
 
 export class RelvaError extends Error {
   constructor(msg, pos, hint) {
@@ -78,6 +78,15 @@ const OPS = [
 // habits from other languages that can't mean anything here, and what to write instead
 const HABITS = [
   [/&&/y, 'use `and`'],
+  [
+    /::/y,
+    (line, x) =>
+      /^(String|str|string)$/.test(x)
+        ? 'a text is only `"..."`, with nothing around it'
+        : /^(Vec|vector|HashMap|Map)$/.test(x)
+          ? 'a list is `[1, 2]`, and an empty one is `var xs: [int] = []`'
+          : `leave out what stands in front of it, together with the \`::\``,
+  ],
   [/\|\|/y, 'use `or`'],
   [/\+\+(?=[ \t]*["\w([])/y, 'texts and lists are joined with one `+`'],
   [
@@ -91,18 +100,26 @@ const HABITS = [
         ? 'a loop that counts down is `for i in 0..10 order by i desc { ... }`'
         : `write \`${x} -= 1\``,
   ],
-  [/:=/y, 'write `let n = 1` for something new, and `n = 1` to change it'],
+  [
+    /:=/y,
+    line =>
+      /^\s*for\b/.test(line)
+        ? 'a loop is `for x in xs { ... }`, or `for i, x in xs { ... }` with the index'
+        : 'write `let n = 1` for something new, or `var n = 1` if it changes later. Then `n = 2` changes it',
+  ],
   [/===/y, 'write `==`'],
   [/!==|<>/y, 'write `!=`'],
   [/\*\*/y, 'write `pow(2.0, 3.0)`'],
   [/\/\*/y, 'a comment starts with `//` and ends with the line'],
+  [/#[ \t]*(include|import)\b/y, 'nothing has to be brought in for `print` and the like. Leave this line out'],
+  [/#[ \t]*define\b/y, 'a fixed value is `const size = 10`'],
   [/#/y, 'a comment starts with `//`'],
 ];
 const GLUED = /[A-Za-z_]\w*/y; // what stands right behind a number
 // characters that a keyboard, a word processor or a web page puts in place of plain ones
 const PLAIN = new Map([
   ...[...'“”„‟«»″'].map(c => [c, '`"`']),
-  ...[...'‘’‚‛′`´'].map(c => [c, '`\'`, or `"` for a text']),
+  ...[...'‘’‚‛′´'].map(c => [c, '`\'`, or `"` for a text']),
   ...[...'–—−‐‑'].map(c => [c, '`-`']),
   ...[...'×∗·'].map(c => [c, '`*`']),
   ['÷', '`/`'],
@@ -236,6 +253,15 @@ export function lex(src, base = 0) {
         p,
         'delete it, and type a space if one belongs there',
       );
+    if (c === '`') {
+      const to = src.indexOf(c, p + 1),
+        value = /\$\{(\w+)/.exec(src.slice(p, to < 0 ? n : to));
+      fail(
+        'a text stands between two `"`, not between backticks',
+        p,
+        value ? `a value in it needs no \`$\`: \`"{${value[1]}}"\`` : undefined,
+      );
+    }
     if (/\p{L}|\p{M}|\p{Extended_Pictographic}/u.test(c))
       fail(
         `a name can't have \`${c}\` in it`,
@@ -318,7 +344,8 @@ export function lex(src, base = 0) {
         if (fmt.zeros && fmt.left)
           fail('zeros behind a number would make it another number', colon + 1, 'leave out the `<` or the `0`');
       }
-      if (!src.slice(p0, end).trim()) fail('this `{}` is empty', p0 - 1, 'write \\{ for a plain brace');
+      if (!src.slice(p0, end).trim())
+        fail('this `{}` is empty', p0 - 1, 'the value stands inside of it: `"{name}: {n}"`. A plain brace is `\\{`');
       if (cur) parts.push(cur);
       cur = '';
       parts.push({ src: src.slice(p0, end), base: base + p0, fmt });
@@ -527,6 +554,8 @@ class Parser {
       fields = [];
     const open = this.need('{');
     while (!this.ends(open)) {
+      const inner = method(n.v, kind === 'Table', this.p, this.t[this.i + 1], this.t[this.i + 2]);
+      if (inner) this.fail(`a ${kind.toLowerCase()} has fields, and no functions`, inner);
       const f = this.lower('a field name');
       this.need(':', undefined, `a field has a name and a type: \`${f.v}: int\``);
       const o = { name: f.v, pos: f.pos };
@@ -591,7 +620,9 @@ class Parser {
             ? `the name comes first, and then the type: \`${this.p.v}: ${p.v}\``
             : this.at('=')
               ? 'a parameter has no value of its own: say it in every call'
-              : undefined,
+              : this.at('[')
+                ? `a list of \`int\` is \`[int]\`: \`${p.v ?? 'xs'}: [int]\``
+                : undefined,
         );
     }
     const ret = this.eat('->') ? this.type() : null,
@@ -601,7 +632,7 @@ class Parser {
       this.end();
     } else
       f.body = this.block(
-        !ret && (this.at(':') || this.at('id'))
+        !ret && (this.at('id') || (this.at(':') && !this.t[this.i + 1].nl))
           ? 'the type of what it gives back stands after an arrow: `-> int`'
           : undefined,
       );
@@ -617,7 +648,12 @@ class Parser {
     } else if (this.eat('(')) {
       t = this.type();
       this.need(')');
-    } else t = { k: 'TName', n: this.name('a type').v, pos: p.pos };
+    } else if (this.at('&'))
+      this.fail(
+        'there are no references in Relva',
+        'leave out the `&`. A function that changes what it gets says so: `fn f(mut a: int)`, called as `f(mut x)`',
+      );
+    else t = { k: 'TName', n: this.name('a type').v, pos: p.pos };
     if ((this.at('<') || (this.at('[') && this.t[this.i + 1].k === ']')) && !this.p.nl)
       this.fail(
         `expected the end of the type here, found \`${this.p.k}\``,
@@ -923,7 +959,11 @@ class Parser {
           ']',
           t,
           undefined,
-          this.at(':') ? 'write `x[0..3]` for the part from 0 up to 3, without 3' : undefined,
+          this.at(':')
+            ? 'write `x[0..3]` for the part from 0 up to 3, without 3'
+            : e.e.k === 'Unwrap' && e.e.e.n === 'vec'
+              ? 'a list stands alone: `[1, 2]`, or `[0; 10]` for ten times a 0'
+              : undefined,
         );
       } else if (t.k === '!' && !t.nl) {
         this.i++;
@@ -1125,7 +1165,7 @@ class Parser {
       r = { k: 'List', items, pos };
     }
     this.depth--;
-    this.close(']', open, '`,` or `]`');
+    this.close(']', open, '`,` or `]`', inside(this.t[this.i - 1], this.p));
     return r;
   }
   pat() {

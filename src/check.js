@@ -656,7 +656,16 @@ export class Checker {
   // ---- functions
   enter(inst, mod = inst.decl.mod) {
     const old = this.fx;
-    this.fx = { mod: this.mod, inst, scopes: [new Map()], weak: new Set(), dead: false, loops: [], old };
+    this.fx = {
+      mod: this.mod,
+      inst,
+      scopes: [new Map()],
+      gone: new Map(),
+      weak: new Set(),
+      dead: false,
+      loops: [],
+      old,
+    };
     this.mod = mod;
     return this.fx;
   }
@@ -800,7 +809,7 @@ export class Checker {
   scoped(f) {
     this.fx.scopes.push(new Map());
     const r = f();
-    this.fx.scopes.pop();
+    for (const [n, v] of this.fx.scopes.pop()) this.fx.gone.set(n, v);
     return r;
   }
   save() {
@@ -1004,6 +1013,7 @@ export class Checker {
     return { s: 'Expr', e };
   }
   sAssign(s) {
+    this.setting = s;
     this.fx.okCall = s.op ? null : s.e;
     let v;
     const pre = s.place.k === 'Name' && !upper(s.place.n) && this.find(s.place.n);
@@ -1527,7 +1537,21 @@ export class Checker {
           c.busy = false;
         }
       }
-      if (this.fns.has(n) || BUILTINS.has(n)) this.err(`\`${n}\` is a function`, e.pos, `call it: \`${n}(...)\``);
+      const set = this.setting?.place === e ? this.setting : null;
+      if (this.fns.has(n) || BUILTINS.has(n))
+        this.err(
+          `\`${n}\` is a function`,
+          e.pos,
+          set ? `a variable of that name begins with \`let\` or \`var\`: \`var ${n} = ...\`` : `call it: \`${n}(...)\``,
+        );
+      const gone = this.fx.gone.get(n);
+      if (gone)
+        this.err(
+          `there is nothing called \`${n}\` here`,
+          e.pos,
+          `\`${n}\` ends with the block it is made in. Make it in front of the block: \`var ${n} = ...\``,
+          [n, gone.pos],
+        );
       const names = [...this.fx.scopes.flatMap(s => [...s.keys()]), ...this.consts.keys()],
         g = near(n, names) || (VALUE_HINTS.has(n) ? null : this.unused(names));
       if (
@@ -1543,7 +1567,11 @@ export class Checker {
       this.err(
         `there is nothing called \`${n}\` here`,
         e.pos,
-        VALUE_HINTS.get(n) || like(g) || `create it with \`let ${n} = ...\``,
+        VALUE_HINTS.get(n) ||
+          like(g) ||
+          (set
+            ? `create it with \`${set.op ? `var ${n} = ...\`` : `let ${n} = ...\`, or with \`var\` if it changes later`}`
+            : `create it with \`let ${n} = ...\``),
         g && [g, (this.seek(g) ?? this.consts.get(g)).pos],
       );
     }
@@ -2469,8 +2497,10 @@ export class Checker {
     const pos = e.pos,
       A = args.map(a => a.e),
       need = (k, sig) => {
-        if (args.length !== k)
-          this.err(`\`${n}\` takes ${k} value${k === 1 ? '' : 's'}, but got ${args.length}`, pos, sig);
+        if (args.length === k) return;
+        const own = args[0]?.recv ? 1 : 0, // the `xs` of `xs.pop()` isn't one that somebody would count
+          takes = k > own ? `${k - own} value${k - own === 1 ? '' : 's'}` : 'nothing';
+        this.err(`\`${n}\` takes ${takes}, but got ${args.length - own}`, pos, sig);
       };
     const bad = args.find(a => a.name || (a.mut && !LISTMUT.hasOwnProperty(n)));
     if (bad) this.err(bad.name ? `\`${n}\` has no named parameters` : 'remove `mut`', bad.pos);
@@ -2707,7 +2737,7 @@ export class Checker {
         return B('join', [x0, arg(1, TEXT)], TEXT);
       }
       if (LISTMUT.hasOwnProperty(n)) {
-        need(LISTMUT[n] + 1);
+        need(LISTMUT[n] + 1, n === 'pop' ? '`.remove(0)` takes out the first one' : undefined);
         this.checkPlace(x0, A[0].pos, true);
         const P = (as, r) => ({ h: 'B', f: n, place: x0, args: as, t: r, pos }),
           of = this.origin(this.root(x0)),

@@ -44,6 +44,7 @@ export const CALL_HINTS = words([
   ['println printf puts echo say write writeln', 'use `print(...)`'],
   ['log', 'use `ln(...)` for the natural logarithm, and `print(...)` to show something'],
   ['range', 'write `0..n`'],
+  ['enumerate', 'write `for i, x in xs { ... }`'],
   [
     'random randint randrange rand_range random_int randInt',
     'use `rand()` for a number from 0.0 to 1.0, or `rand_int(6)` for 0 to 5',
@@ -83,6 +84,7 @@ const STARTS = words([
     'class record interface type typedef data',
     'use `table` for rows that others can link to, and `struct` for a plain value',
   ],
+  ['package module namespace', 'leave this line out: a file needs no name of its own'],
   ['import include require using from', 'a name from another file comes with `use name from "file.rv"`'],
   ['switch case', 'use `match`: `match n { 1 => print("one"), _ => print("more") }`'],
   ['foreach', 'a loop is `for x in xs { ... }`'],
@@ -100,6 +102,8 @@ const STARTS = words([
 ]);
 // what comes after a value, and can't
 export function inside(last, t) {
+  if (t.k === '{' && last.k === 'id' && /^[A-Z]/.test(last.v))
+    return `a value is made with round brackets: \`${last.v}(...)\``;
   if (t.k === '=' || (t.k === 'id' && t.v === 'is')) return 'compare with `==`';
   if (last.k === 'id' && t.k === 'str' && t.pos === last.end)
     return 'a text needs nothing in front of it: `"{x}"` puts in the value of `x`';
@@ -114,17 +118,39 @@ export function goesOn(last, before, t, next) {
   if (last.k === '!' && before?.k === 'id')
     return CALL_HINTS.get(before.v) ?? `leave out the \`!\`: \`${before.v}(...)\``;
   if (t.k === '=') return 'store one value at a time, and compare with `==`';
+  if (t.k === '{' && before?.k === 'new') return `write \`new ${last.v}(...)\``;
   const h = inside(last, t);
   if (h) return h;
-  if (t.k === '{' && before?.k === 'new') return `write \`new ${last.v}(...)\``;
+  if (last.k === ')' && before?.k === 'id' && isType(before.v) && ['id', 'int', 'float'].includes(t.k))
+    return 'a number changes its type with `float(n)` or `int(x)`';
+  if (last.k === ']' && before?.k === '[' && t.k === 'id') return 'a list needs no type in front of it: `[1, 2]`';
+  if (t.k === ',' && before?.k === 'return')
+    return 'a function gives back one value. That can be a list, or a `struct` with several parts';
   if (begins && STARTS.has(last.v)) return STARTS.get(last.v);
   if (begins && t.k === 'id' && (next.k === '=' || next.k === ':'))
     return `a new variable begins with \`let\`, or with \`var\` if it changes: \`let ${t.v} = ...\``;
+  if (begins && t.k === 'id' && isType(last.v))
+    return next.k !== '('
+      ? `a new variable begins with \`let\`, or with \`var\` if it changes: \`let ${t.v} = ...\``
+      : t.v === 'main'
+        ? 'a function begins with `fn`: `fn main() { ... }`'
+        : `a function begins with \`fn\`, and types stand behind the names: \`fn ${t.v}(a: int) -> int { ... }\``;
   if (last.k === 'id' && (['str', 'int', 'float'].includes(t.k) || (begins && t.k === 'id')))
     return CALL_HINTS.get(last.v) ?? `what a function gets stands in brackets: \`${last.v}(...)\``;
-  if (t.k === '{' && /^[A-Z]/.test(last.v)) return `a value is made with round brackets: \`${last.v}(...)\``;
   if (t.k === ',' && last.k === 'int' && next.k === 'int' && next.pos === t.end)
     return 'a large number is written like this: `1_000`';
+}
+const isType = v =>
+  TYPE_HINTS.has(v) || /^(int|float|bool|text|byte|i32|f32)$/.test(v) || (/^[A-Z]/.test(v) && v !== 'Print');
+// a function among the fields of `type`, which begins with these three words
+export function method(type, table, a, b, c) {
+  const word = a.k === 'fn' || (a.k === 'id' && b.k !== ':' && STARTS.get(a.v) === STARTS.get('def')),
+    name = word ? b : a;
+  if ((word ? c : b).k !== '(' || !/^\w+$/.test(name.v ?? name.k)) return;
+  if (/^(__init__|constructor|init|new)$/.test(name.v ?? name.k) || name.v === type)
+    return `write only the fields, such as \`name: text\`. Then \`${table ? 'new ' : ''}${type}(...)\` makes one`;
+  const p = type[0].toLowerCase();
+  return `a function stands outside: \`fn ${name.v}(${p}: ${type}) { ... }\`, called as \`${p}.${name.v}()\``;
 }
 // a block that doesn't begin
 export const noBlock = t =>
@@ -135,6 +161,7 @@ export const noBlock = t =>
       : 'a block stands between `{` and `}`';
 // something in place of a value
 export function noValue(t, next) {
+  if (t.k === 'const') return '`const` stands outside of functions. In here, a fixed value begins with `let`';
   if (t.k === '.' && next.k === 'int' && next.pos === t.end) return `write \`0.${next.v}\``;
   if (t.k === '{')
     return next.k === 'str' || next.k === '}'
