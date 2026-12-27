@@ -713,6 +713,14 @@ let b = 2
 print(a, b)
 //! expected a value after `+`
 //! line 1:12
+=== a line that stops too early, and what begins below it is right
+let a = 1
+let b = a +
+fn f() -> int = 1
+print(f())
+//! expected a value after `+`
+//! line 2:12
+//0 a function needs a name
 === a variable without its value
 let a =
 print(1)

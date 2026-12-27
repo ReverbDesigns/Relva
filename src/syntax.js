@@ -1108,7 +1108,9 @@ class Parser {
       }
     }
     this.i--;
-    return this.missing('a value', noValue(t, this.t[this.i + 1]), true);
+    // if the line above stops too early, there is nothing wrong with this word
+    const early = t.nl && this.i && !WHOLE.has(this.t[this.i - 1].k);
+    return this.missing('a value', early ? undefined : noValue(t, this.t[this.i + 1]), true);
   }
   stmtNoEnd() {
     const t = this.p;
