@@ -298,7 +298,7 @@ print(total)</pre><pre>175000.0</pre><button class="quiet" type="button" data-n=
     <div>
       <h2>What it is not yet</h2>
       <ul>
-        <li>It is a prototype, version 0.14. Nothing in it has been proven mathematically, while Rust’s rules have been studied for years.</li>
+        <li>It is a prototype, version 0.15. Nothing in it has been proven mathematically, while Rust’s rules have been studied for years.</li>
         <li>There are no packages or libraries yet, and no network of its own. A web page or Node can call a Relva program, and bring what it lacks. On a computer a program can span several files and read and write real ones. Here it runs one file at a time, and files it writes vanish when it ends.</li>
         <li>Functions cannot be stored in variables or passed around.</li>
         <li>A <code>commit</code> looks at every link that could point at a deleted row. Deleting many rows at once is cheap. Deleting one row at a time from a very large table is not.</li>
@@ -997,7 +997,7 @@ const GLUED = /[A-Za-z_]\w*/y; // what stands right behind a number
 // characters that a keyboard, a word processor or a web page puts in place of plain ones
 const PLAIN = new Map([
   ...[...'“”„‟«»″'].map(c => [c, '`"`']),
-  ...[...'‘’‚‛′`´'].map(c => [c, "`'`, or `\"` for a text"]),
+  ...[...'‘’‚‛′`´'].map(c => [c, '`\'`, or `"` for a text']),
   ...[...'–—−‐‑'].map(c => [c, '`-`']),
   ...[...'×∗·'].map(c => [c, '`*`']),
   ['÷', '`/`'],
@@ -2873,7 +2873,12 @@ class Checker {
       this.err(
         `table \`${t.name}\` has no field \`${f.back.field}\``,
         pos,
-        like(near(f.back.field, t.ast.fields.filter(x => !x.back).map(x => x.name))),
+        like(
+          near(
+            f.back.field,
+            t.ast.fields.filter(x => !x.back).map(x => x.name),
+          ),
+        ),
         [t.name, t.pos],
       );
     if (!l.t) return; // its own type was refused already
@@ -4249,7 +4254,15 @@ class Checker {
       }
       if (out.has(f)) this.err(`\`${f.name}\` is given twice`, a.pos);
       const see = [f.name, f.pos];
-      out.set(f, this.fit(this.because(f.t, see, () => this.ex(a.e, f.t)), f.t, a.e.pos, see));
+      out.set(
+        f,
+        this.fit(
+          this.because(f.t, see, () => this.ex(a.e, f.t)),
+          f.t,
+          a.e.pos,
+          see,
+        ),
+      );
     }
     const missing = [],
       order = [...out.keys()];
@@ -4272,7 +4285,12 @@ class Checker {
   }
   noTable(name, pos, more = '') {
     const d = this.types.get(name),
-      g = d ? null : near(name, this.tables.map(t => t.name)) || this.unused(this.tables.map(t => t.name));
+      g = d
+        ? null
+        : near(
+            name,
+            this.tables.map(t => t.name),
+          ) || this.unused(this.tables.map(t => t.name));
     this.err(
       `there is no table called \`${name}\``,
       pos,
@@ -4505,7 +4523,7 @@ class Checker {
       case 'PBind':
         if (noBind) this.err("names can't be used together with `|`", p.pos);
         if (p.n !== '_' && this.fx.scopes.at(-1).has(p.n))
-          this.err(`\`${p.n}\` is listed twice`, p.pos, 'write `_` for what you don\'t need');
+          this.err(`\`${p.n}\` is listed twice`, p.pos, "write `_` for what you don't need");
         return { p: 'bind', v: this.declare(p.n, t, p.pos) };
       case 'PNone':
         if (t.k !== 'opt') this.err(`\`${tstr(t)}\` is never \`none\``, p.pos);
@@ -4976,7 +4994,13 @@ class Checker {
         this.checkPlace(x0, A[0].pos, true);
         const P = (as, r) => ({ h: 'B', f: n, place: x0, args: as, t: r, pos }),
           of = this.origin(this.root(x0)),
-          item = (i, t) => this.fit(this.because(t, of, () => this.ex(A[i], t)), t, A[i].pos, of);
+          item = (i, t) =>
+            this.fit(
+              this.because(t, of, () => this.ex(A[i], t)),
+              t,
+              A[i].pos,
+              of,
+            );
         if (n === 'push') return P([item(1, el)], UNIT);
         if (n === 'pop') {
           if (el.k === 'opt') this.err('`pop` on a list of optionals is confusing', pos);
@@ -13797,7 +13821,20 @@ function compile(src, options = {}) {
 }
 function translate(
   { ck, files },
-  { target = 'wasm', trace = false, checked = false, leaks = false, runtime, sweeps, tidy, long, few, links, lib, lines },
+  {
+    target = 'wasm',
+    trace = false,
+    checked = false,
+    leaks = false,
+    runtime,
+    sweeps,
+    tidy,
+    long,
+    few,
+    links,
+    lib,
+    lines,
+  },
 ) {
   if (lib) target = 'c';
   const build = trace && target === 'wasm' ? lowerTraced : lower,
@@ -13809,7 +13846,10 @@ function translate(
     return { prog, lib: x, ...(x.error ? {} : { header: x.header, c: emitC(prog, { runtime, files: own, lib: x }) }) };
   }
   if (target === 'wasm') return { prog, ...emitWasm(prog) };
-  return { prog, c: emitC(prog, { runtime, files: files.map(f => f.name), lines: lines && (pos => place(files, pos)) }) };
+  return {
+    prog,
+    c: emitC(prog, { runtime, files: files.map(f => f.name), lines: lines && (pos => place(files, pos)) }),
+  };
 }
 
 return { check, compile, describeEffects, describeLayout, effectText, formatError, lineCol };

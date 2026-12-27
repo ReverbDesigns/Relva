@@ -2,7 +2,7 @@
 
 Versions count in hundredths now, because 0.6 sounded closer to finished than it is. What was called 0.1 to 0.6 is 0.01 to 0.06 here. Older commits and branches keep the old names. npm allows no zero in front of a number, so there 0.06 is written 0.0.6.
 
-## After 0.14
+## 0.15
 
 * **Taking the first row out of a `back` list is faster inside an `attempt`.** The whole list was copied for it, if it was a short one. Now it begins one place later. That helps questions that empty a list from its start, such as "what if this flight is cancelled?". Rows from the middle take about as long as before, and so do lists with room for 64 rows or more.
 * **Whatever you type, you get a clear error, or a program that runs.** A new test changes one to three words in programs that work, and runs what comes out. These broke the compiler before, or kept it busy for ever: a key that contains itself, a key with nothing in it, tables that need each other and never get a row, more than about 500 blocks inside each other, a function that calls itself with ever new types, and a type called `toString`.

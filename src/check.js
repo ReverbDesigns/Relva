@@ -586,7 +586,12 @@ export class Checker {
       this.err(
         `table \`${t.name}\` has no field \`${f.back.field}\``,
         pos,
-        like(near(f.back.field, t.ast.fields.filter(x => !x.back).map(x => x.name))),
+        like(
+          near(
+            f.back.field,
+            t.ast.fields.filter(x => !x.back).map(x => x.name),
+          ),
+        ),
         [t.name, t.pos],
       );
     if (!l.t) return; // its own type was refused already
@@ -1962,7 +1967,15 @@ export class Checker {
       }
       if (out.has(f)) this.err(`\`${f.name}\` is given twice`, a.pos);
       const see = [f.name, f.pos];
-      out.set(f, this.fit(this.because(f.t, see, () => this.ex(a.e, f.t)), f.t, a.e.pos, see));
+      out.set(
+        f,
+        this.fit(
+          this.because(f.t, see, () => this.ex(a.e, f.t)),
+          f.t,
+          a.e.pos,
+          see,
+        ),
+      );
     }
     const missing = [],
       order = [...out.keys()];
@@ -1985,7 +1998,12 @@ export class Checker {
   }
   noTable(name, pos, more = '') {
     const d = this.types.get(name),
-      g = d ? null : near(name, this.tables.map(t => t.name)) || this.unused(this.tables.map(t => t.name));
+      g = d
+        ? null
+        : near(
+            name,
+            this.tables.map(t => t.name),
+          ) || this.unused(this.tables.map(t => t.name));
     this.err(
       `there is no table called \`${name}\``,
       pos,
@@ -2218,7 +2236,7 @@ export class Checker {
       case 'PBind':
         if (noBind) this.err("names can't be used together with `|`", p.pos);
         if (p.n !== '_' && this.fx.scopes.at(-1).has(p.n))
-          this.err(`\`${p.n}\` is listed twice`, p.pos, 'write `_` for what you don\'t need');
+          this.err(`\`${p.n}\` is listed twice`, p.pos, "write `_` for what you don't need");
         return { p: 'bind', v: this.declare(p.n, t, p.pos) };
       case 'PNone':
         if (t.k !== 'opt') this.err(`\`${tstr(t)}\` is never \`none\``, p.pos);
@@ -2689,7 +2707,13 @@ export class Checker {
         this.checkPlace(x0, A[0].pos, true);
         const P = (as, r) => ({ h: 'B', f: n, place: x0, args: as, t: r, pos }),
           of = this.origin(this.root(x0)),
-          item = (i, t) => this.fit(this.because(t, of, () => this.ex(A[i], t)), t, A[i].pos, of);
+          item = (i, t) =>
+            this.fit(
+              this.because(t, of, () => this.ex(A[i], t)),
+              t,
+              A[i].pos,
+              of,
+            );
         if (n === 'push') return P([item(1, el)], UNIT);
         if (n === 'pop') {
           if (el.k === 'opt') this.err('`pop` on a list of optionals is confusing', pos);

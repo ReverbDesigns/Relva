@@ -133,7 +133,20 @@ export function compile(src, options = {}) {
 }
 function translate(
   { ck, files },
-  { target = 'wasm', trace = false, checked = false, leaks = false, runtime, sweeps, tidy, long, few, links, lib, lines },
+  {
+    target = 'wasm',
+    trace = false,
+    checked = false,
+    leaks = false,
+    runtime,
+    sweeps,
+    tidy,
+    long,
+    few,
+    links,
+    lib,
+    lines,
+  },
 ) {
   if (lib) target = 'c';
   const build = trace && target === 'wasm' ? lowerTraced : lower,
@@ -145,5 +158,8 @@ function translate(
     return { prog, lib: x, ...(x.error ? {} : { header: x.header, c: emitC(prog, { runtime, files: own, lib: x }) }) };
   }
   if (target === 'wasm') return { prog, ...emitWasm(prog) };
-  return { prog, c: emitC(prog, { runtime, files: files.map(f => f.name), lines: lines && (pos => place(files, pos)) }) };
+  return {
+    prog,
+    c: emitC(prog, { runtime, files: files.map(f => f.name), lines: lines && (pos => place(files, pos)) }),
+  };
 }

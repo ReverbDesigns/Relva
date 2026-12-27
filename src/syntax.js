@@ -102,7 +102,7 @@ const GLUED = /[A-Za-z_]\w*/y; // what stands right behind a number
 // characters that a keyboard, a word processor or a web page puts in place of plain ones
 const PLAIN = new Map([
   ...[...'“”„‟«»″'].map(c => [c, '`"`']),
-  ...[...'‘’‚‛′`´'].map(c => [c, "`'`, or `\"` for a text"]),
+  ...[...'‘’‚‛′`´'].map(c => [c, '`\'`, or `"` for a text']),
   ...[...'–—−‐‑'].map(c => [c, '`-`']),
   ...[...'×∗·'].map(c => [c, '`*`']),
   ['÷', '`/`'],
