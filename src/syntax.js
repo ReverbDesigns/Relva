@@ -1,5 +1,5 @@
 // Relva: lexer and parser.  Source text -> plain-object syntax tree.
-import { goesOn, inside, method, noBlock, noValue, FOLLOWS, HOLDERS } from './habits.js';
+import { constant, fieldLike, goesOn, inside, method, noBlock, noValue, FOLLOWS, HOLDERS } from './habits.js';
 
 export class RelvaError extends Error {
   constructor(msg, pos, hint) {
@@ -858,7 +858,7 @@ class Parser {
       else if (this.at('const')) {
         this.i++;
         const n = this.lower('a constant name');
-        this.need('=');
+        this.need('=', undefined, constant(n.v, this.p, this.t[this.i + 1], this.t[this.i + 2]));
         items.push({ k: 'Const', name: n.v, e: this.expr(), pos: n.pos });
         this.end();
       } else top.push(this.stmt());
@@ -900,8 +900,10 @@ class Parser {
   field(kind, fields, type) {
     const inner = method(type, kind === 'Table', this.p, this.t[this.i + 1], this.t[this.i + 2]);
     if (inner) this.fail(`a ${kind.toLowerCase()} has fields, and no functions`, inner);
+    if (this.at('const'))
+      this.fail('expected a field name here, found `const`', 'a field has a name and a type: `name: text`');
     const f = this.lower('a field name');
-    this.need(':', undefined, `a field has a name and a type: \`${f.v}: int\``);
+    this.need(':', undefined, `a field has a name and a type: \`${fieldLike(f.v, this.p)}\``);
     const o = { name: f.v, pos: f.pos };
     if (this.word('back') && kind === 'Table') {
       this.i++;
@@ -966,9 +968,11 @@ class Parser {
             ? `the name comes first, and then the type: \`${this.p.v}: ${p.v}\``
             : this.at('=')
               ? 'a parameter has no value of its own: say it in every call'
-              : this.at('[')
-                ? `a list of \`int\` is \`[int]\`: \`${p.v ?? 'xs'}: [int]\``
-                : undefined,
+              : this.at('*')
+                ? `there are no pointers. A function that changes what it gets says so: \`mut ${p.v}: ${this.t[this.i + 1].v ?? 'int'}\``
+                : this.at('[')
+                  ? `a list of \`int\` is \`[int]\`: \`${p.v ?? 'xs'}: [int]\``
+                  : undefined,
         );
     }
     const ret = this.eat('->') ? this.type() : null,
@@ -994,10 +998,10 @@ class Parser {
     } else if (this.eat('(')) {
       t = this.type();
       this.need(')');
-    } else if (this.at('&'))
+    } else if (this.at('&') || this.at('*'))
       this.fail(
-        'there are no references in Relva',
-        'leave out the `&`. A function that changes what it gets says so: `fn f(mut a: int)`, called as `f(mut x)`',
+        `there are no ${this.at('&') ? 'references' : 'pointers'} in Relva`,
+        `leave out the \`${this.p.k}\`. A function that changes what it gets says so: \`fn f(mut a: int)\`, called as \`f(mut x)\``,
       );
     else t = { k: 'TName', n: this.name('a type').v, pos: p.pos };
     if ((this.at('<') || (this.at('[') && this.t[this.i + 1].k === ']')) && !this.p.nl)
@@ -1026,9 +1030,9 @@ class Parser {
       );
   }
   more() {
-    const [before, last, t, next] = [-2, -1, 0, 1].map(n => this.t[this.i + n]);
+    const [before, last, t, next, then] = [-2, -1, 0, 1, 2].map(n => this.t[this.i + n]);
     this.closes(t);
-    const h = goesOn(last, before, t, next);
+    const h = goesOn(last, before, t, next, then);
     // a value or a name, and then a `,` or a `:`
     const row = !h && (t.k === ',' || t.k === ':');
     throw Object.assign(new RelvaError(`expected a new line before ${show(t)}`, t.pos, h), { row });
@@ -1193,6 +1197,11 @@ class Parser {
     const pos = this.p.pos,
       vars = [this.at('_') ? (this.i++, '_') : this.lower('a loop variable').v];
     if (this.eat(',')) {
+      if (this.at('_') && vars[0] !== '_')
+        this.fail(
+          'expected a loop variable here, found `_`',
+          `for the numbers alone, write \`for ${vars[0]} in 0..xs.len { ... }\``,
+        );
       const v = this.lower('a loop variable');
       if (v.v === vars[0])
         this.fail(`\`${v.v}\` is listed twice`, 'the first name counts the rounds, the second one is the value', v);
@@ -1453,7 +1462,13 @@ class Parser {
     // If the line above stops too early, there is nothing wrong with this word. In a list, it belongs to the line above
     const last = t.nl && this.i && this.t[this.i - 1].k,
       early = last && !WHOLE.has(last) && !'([,:'.includes(last);
-    return this.missing('a value', early ? undefined : noValue(t, this.t[this.i + 1]), true);
+    return this.missing(
+      'a value',
+      early
+        ? undefined
+        : noValue(t, this.t[this.i + 1], this.t[this.i + 2], this.t.slice(Math.max(0, this.i - 3), this.i)),
+      true,
+    );
   }
   arms() {
     const open = this.opens(),
@@ -1477,8 +1492,10 @@ class Parser {
     );
     arms.push({ pats, guard, pos, body: this.at('{') ? this.block() : [this.stmtNoEnd()] });
     while (this.eat(',') || this.eat(';'));
-    if (!this.at('}') && !this.p.nl && ![',', ';'].includes(this.t[this.i - 1].k))
+    if (!this.at('}') && !this.p.nl && ![',', ';'].includes(this.t[this.i - 1].k)) {
+      if (this.t[this.i - 1].k === '!') this.more(); // println!(...)
       this.fail('put a `,` or a new line between the arms of a `match`');
+    }
   }
   stmtNoEnd() {
     const t = this.p;

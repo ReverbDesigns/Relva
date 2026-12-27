@@ -15,6 +15,35 @@ const LIST = 'let xs = [3, 1, 2]\n',
   POINT = 'struct Point { x: int, y: int }\n';
 // what somebody writes, words from the error or its hint, and how it is done
 const HABITS = [
+  // hints that sent an outside tester the wrong way in 0.16
+  ['let a: int? = 3\nif a is not None { print(a!) }', '`!=` in place of `is not`', 'let a: int? = 3\nif a != none { print(a!) }'],
+  ['struct S { int score; }', '`score: int`', 'struct S { score: int }'],
+  ['struct S { double mean; }', '`mean: float`', 'struct S { mean: float }'],
+  ['struct S { const char* name; }', '`name: text`', 'struct S { name: text }'],
+  ['let xs = {20.0, 21.5}', 'square brackets', 'let xs = [20.0, 21.5]'],
+  ['let xs = {"a", "b"}', 'square brackets', 'let xs = ["a", "b"]'],
+  ['let xs = {"a": 1}', '`Word["a"]`', 'table Word { spelling: text key, count: int }\nnew Word("a", 1)\nprint(Word["a"])'],
+  ['let p = {x: 1, y: 2}', '`Point(x: 1, y: 2)`', POINT + 'let p = Point(x: 1, y: 2)'],
+  ['let q = vec![1, 2]', 'square brackets', 'let q = [1, 2]'],
+  ['let q = vec![]', 'needs its type', 'var q: [int] = []'],
+  ['let n = 2\nprintf("%d items\\n", n)', 'inside the text', 'let n = 2\nprint("{n} items")'],
+  ['match 1 { 1 => println!("a"), _ => print("b") }', 'use `print(...)`', 'match 1 {\n  1 => print("a"),\n  _ => print("b"),\n}'],
+  ['let a: int? = 3\nmatch a { Some(x) => print(x), None => print("no") }', '`none => ...`', 'let a: int? = 3\nmatch a { none => print("no"), x => print(x) }'],
+  ['fn f() -> int? { return Some(3) }', 'leave it out', 'fn f() -> int? { return 3 }'],
+  ['let a: int? = 3\nprint(a.unwrap())', '`x ?? 0`', 'let a: int? = 3\nprint(a ?? 0, a!)'],
+  ['struct A { n: int }\nvar a: A? = A(1)\na!.n = 2', 'change a copy', 'struct A { n: int }\nvar a: A? = A(1)\nvar b = a!\nb.n = 1\na = b'],
+  ['const row = [1]\nfn add(mut xs: [int]) { xs.push(1) }\nadd(mut row)', 'make it a `var`', 'fn add(mut xs: [int]) { xs.push(1) }\nvar row = [1]\nadd(mut row)'],
+  ['fn n() -> int = xs.len\nconst xs = []', 'A list that grows is a `var`', 'fn n(xs: [int]) -> int = xs.len\nvar xs: [int] = []\nprint(n(xs))'],
+  ['for i, _ in [1, 2] { print(i) }', '`for i in 0..xs.len { ... }`', LIST + 'for i in 0..xs.len { print(i) }'],
+  ['const char* grade(int s) { return "A" }', '`fn grade(a: int) -> text { ... }`', 'fn grade(a: int) -> text { return "A" }'],
+  ['const name: text = "x"', '`const name = ...`', 'const name = "x"'],
+  [LIST + 'print([x for x in xs if x > 1])', 'says `where`', LIST + 'print([x for x in xs where x > 1])'],
+  ['print(Math.floor(2.5))', '`floor(...)`', 'print(floor(2.5))'],
+  ['struct B { n: int }\nfn take(b *B) { b.n = 1 }', '`mut b: B`', 'struct B { n: int }\nfn take(mut b: B) { b.n = 1 }'],
+  ['struct B { n: int }\nfn take(b: *B) { b.n = 1 }', 'there are no pointers', 'struct B { n: int }\nfn take(mut b: B) { b.n = 1 }'],
+  ['def go(self):', 'stands outside', 'struct T { a: int }\nfn go(t: T) -> int { return 1 }'],
+  ['import "fmt"', 'needs no such line', 'print(1)'],
+  ['if 3 > 2 { status = "big" }', 'in front of the block', 'var status = "small"\nif 3 > 2 { status = "big" }\nprint(status)'],
   // functions
   ['function add(a: int) -> int { return a }', 'begins with `fn`', 'fn add(a: int) -> int { return a }'],
   ['def add(a): return a', 'begins with `fn`', 'fn add(a) { return a }'],
@@ -199,6 +228,15 @@ const say = (what, src, more) => {
   bad++;
   console.log(`FAIL ${what}\n${src.replace(/^/gm, '    ')}\n${more}\n`);
 };
+// a program that breaks off anywhere in a habit still gets an answer. A hint may look at words that are no longer there
+for (const [wrong] of HABITS)
+  for (let i = 0; i < wrong.length; i++)
+    try {
+      check(wrong.slice(0, i));
+    } catch (e) {
+      bad++;
+      console.log(`FAIL the compiler crashes at the end of ${JSON.stringify(wrong.slice(0, i))}: ${e.message}`);
+    }
 for (const [wrong, words, right] of [...HABITS, ...OWN]) {
   const c = check(wrong),
     e = c.errors[0];

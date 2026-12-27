@@ -9,6 +9,7 @@ Versions count in hundredths now, because 0.6 sounded closer to finished than it
 * **JavaScript can add and delete rows for as long as it likes.** After a commit, the next row that a call returned went through every row that JavaScript had ever held, until the garbage was collected. With 30,000 rows that had come and gone, adding and deleting one took about a millisecond. Now it stays at one or two microseconds. Rows that JavaScript still holds cost what they did, about a tenth of a microsecond each.
 * **A world that has stopped says so first,** also if the next call gets a wrong value.
 * **The guide says more about the borders to JavaScript and C:** when a number is too large to be returned, what the function changed stays changed. In C, a deleted row counts as `none` where a function takes a `Player?`, and nobody checks that a text is UTF-8.
+* **Hints that sent people the wrong way.** An outside tester brought twenty programs from Python, JavaScript, Rust, Go and C, and noted every hint that didn't help. `is not None` led to `== not None`, `printf("%d items", n)` to a `print` that shows `%d`, and `int score;` in a struct to a field called `int`. These and about twenty others, such as `Some(x)`, `vec![1, 2]`, `.unwrap()`, `{1, 2}` for a list and `Math.floor(x)`, now say what to write. Two errors that only followed from an earlier one are gone.
 
 ## 0.16
 

@@ -41,7 +41,10 @@ const BOTH = [
 ];
 export const CALL_HINTS = words([
   ...BOTH,
-  ['println printf puts echo say write writeln', 'use `print(...)`'],
+  ['println puts echo say write writeln', 'use `print(...)`'],
+  ['printf', 'use `print(...)`. The values stand inside the text: `print("{n} of {total}, {x:.2}")`'],
+  ['Some Just', 'leave it out: where `int?` is expected, an `int` fits too'],
+  ['Ok Err', 'a function that may have no answer gives back `int?`: the value, or `none`'],
   ['log', 'use `ln(...)` for the natural logarithm, and `print(...)` to show something'],
   ['range', 'write `0..n`'],
   ['enumerate', 'write `for i, x in xs { ... }`'],
@@ -60,6 +63,10 @@ export const METHOD_HINTS = words([
   ['add', 'use `.push(...)` for a list, and `new` for a table'],
   ['log error info', 'use `print(...)`'],
   ['random', 'use `rand()` for a number from 0.0 to 1.0, or `rand_int(6)` for 0 to 5'],
+  [
+    'unwrap expect unwrap_or getOrElse',
+    'write `x ?? 0` for another value if there is none, or `x!` if there is always one',
+  ],
   ['forEach for_each each', 'write a loop: `for x in xs { ... }`'],
   ['strip', 'use `.trim()`'],
   ['startsWith startswith', 'use `.starts_with(...)`'],
@@ -68,6 +75,7 @@ export const METHOD_HINTS = words([
   ['shift pop_front popleft', 'use `.remove(0)`'],
   ['equals', 'compare with `==`'],
 ]);
+const LIST = 'a list stands in square brackets: `[1, 2]`. An empty one needs its type: `var xs: [int] = []`';
 export const VALUE_HINTS = words([
   ['null nil undefined NULL nullptr Null Nil None', 'use `none`'],
   ['True TRUE', 'use `true`'],
@@ -75,6 +83,7 @@ export const VALUE_HINTS = words([
   ['self this', 'a function works with what it is given: `fn grow(p: Plant)`, called as `p.grow()`'],
   ['pi PI Pi', 'make one: `const pi = 3.141592653589793`'],
   ['Math math', 'the functions stand alone: `sqrt(x)`'],
+  ['vec', LIST],
 ]);
 
 // the first word of a line that goes on in a way that can't be
@@ -85,7 +94,10 @@ const STARTS = words([
     'use `table` for rows that others can link to, and `struct` for a plain value',
   ],
   ['package module namespace', 'leave this line out: a file needs no name of its own'],
-  ['import include require using from', 'a name from another file comes with `use name from "file.rv"`'],
+  [
+    'import include require using from',
+    'what the language has needs no such line. A name from another file comes with `use name from "file.rv"`',
+  ],
   ['switch case', 'use `match`: `match n { 1 => print("one"), _ => print("more") }`'],
   ['foreach', 'a loop is `for x in xs { ... }`'],
   ['do loop forever repeat', 'use `while true { ... }`, with a `break` in it'],
@@ -101,11 +113,14 @@ const STARTS = words([
   ['remove free del destroy drop', 'use `delete`'],
   ['public export private static', 'write `pub fn` for a function that other files may use'],
 ]);
+const IS = 'compare with `==`, and with `!=` in place of `is not`';
 // what comes after a value, and can't
 export function inside(last, t) {
   if (t.k === '{' && last.k === 'id' && /^[A-Z]/.test(last.v))
     return `a value is made with round brackets: \`${last.v}(...)\``;
-  if (t.k === '=' || (t.k === 'id' && t.v === 'is')) return 'compare with `==`';
+  if (t.k === '=') return 'compare with `==`';
+  if (t.k === 'id' && t.v === 'is') return IS;
+  if (t.k === 'if') return 'a list that leaves some out says `where`: `[x for x in xs where x > 1]`';
   if (last.k === 'id' && t.k === 'str' && t.pos === last.end)
     return 'a text needs nothing in front of it: `"{x}"` puts in the value of `x`';
   if (t.k === '=>' || t.k === '->' || (last.k === 'id' && last.v === 'lambda'))
@@ -113,7 +128,7 @@ export function inside(last, t) {
 }
 // what to say if a line goes on after it could have ended. The words are the last one that fit, the one in front of it,
 // and the next two
-export function goesOn(last, before, t, next) {
+export function goesOn(last, before, t, next, then) {
   const begins = last.k === 'id' && (last.nl || !before || ['{', ';', '=>', '}'].includes(before.k));
   if (t.k === 'if' || t.k === '?') return 'an `if` has a value: `if ready { 1 } else { 2 }`';
   if (last.k === '!' && before?.k === 'id')
@@ -127,6 +142,8 @@ export function goesOn(last, before, t, next) {
   if (last.k === ']' && before?.k === '[' && t.k === 'id') return 'a list needs no type in front of it: `[1, 2]`';
   if (t.k === ',' && before?.k === 'return')
     return 'a function gives back one value. That can be a list, or a `struct` with several parts';
+  if (begins && next.k === '(' && ['self', 'this'].includes(then?.v) && STARTS.get(last.v) === STARTS.get('def'))
+    return 'a function belongs to no type. It stands outside, and gets the value: `fn grow(p: Plant) { ... }`, called as `p.grow()`';
   if (begins && STARTS.has(last.v)) return STARTS.get(last.v);
   if (begins && t.k === 'id' && (next.k === '=' || next.k === ':'))
     return `a new variable begins with \`let\`, or with \`var\` if it changes: \`let ${t.v} = ...\``;
@@ -159,19 +176,42 @@ export const FOLLOWS = new Set('catch except finally rescue case default'.split(
 export const HOLDERS = new Set('class interface impl trait object module namespace extends extension'.split(' '));
 // a block that doesn't begin
 export const noBlock = t =>
-  t.k === '=' || (t.k === 'id' && t.v === 'is')
+  t.k === '='
     ? 'compare with `==`'
-    : t.k === 'not'
-      ? 'write `not` in front of all of it: `not (x in xs)`'
-      : 'a block stands between `{` and `}`';
+    : t.k === 'id' && t.v === 'is'
+      ? IS
+      : t.k === 'not'
+        ? 'write `not` in front of all of it: `not (x in xs)`'
+        : 'a block stands between `{` and `}`';
 // something in place of a value
-export function noValue(t, next) {
+export function noValue(t, next, then, before) {
   if (t.k === 'const') return '`const` stands outside of functions. In here, a fixed value begins with `let`';
   if (t.k === '.' && next.k === 'int' && next.pos === t.end) return `write \`0.${next.v}\``;
-  if (t.k === '{')
-    return next.k === 'str' || next.k === '}'
-      ? 'a `table` with a `key` finds its rows by a value'
-      : 'a value with several parts is a `struct`: `Point(x: 1, y: 2)`';
+  if (t.k === ']' && before?.[0]?.v === 'vec' && before[1].k === '!') return LIST; // vec![]
+  if (t.k === '{') {
+    if (next.k === '}' || (next.k === 'str' && then?.k === ':'))
+      return 'a `table` with a `key` finds its rows by a value: `table Word { spelling: text key, count: int }`, and then `Word["a"]`';
+    if (['int', 'float', 'str', '-', '{'].includes(next.k)) return LIST;
+    if (next.k === 'id' && [',', ':'].includes(then?.k))
+      return 'a value with several parts is a `struct`: `Point(x: 1, y: 2)`';
+    return;
+  }
   if (t.k === 'fn' || t.k === '|')
     return 'a function needs a name, and stands outside of the others: `fn twice(n) = n * 2`';
+}
+// `int score` among fields. What is a type elsewhere becomes the one that it is here
+export function fieldLike(name, t) {
+  if (t.k !== 'id' || t.nl || !isType(name)) return `${name}: int`;
+  return `${t.v}: ${/^`(\w+)`/.exec(TYPE_HINTS.get(name))?.[1] ?? name}`;
+}
+// a constant that goes on with something else than `=`
+export function constant(name, t, a, b) {
+  if (t.k === '*' || (t.k === 'id' && isType(name))) {
+    const own = t.k === '*' ? a : t;
+    if (own?.k !== 'id') return;
+    return (t.k === '*' ? b : a)?.k === '('
+      ? `a function begins with \`fn\`, and types stand behind the names: \`fn ${own.v}(a: int) -> text { ... }\``
+      : `a constant gets its type from its value: \`const ${own.v} = ...\``;
+  }
+  if (t.k === ':') return `a constant gets its type from its value: \`const ${name} = ...\``;
 }

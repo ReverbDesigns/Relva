@@ -152,6 +152,8 @@ export class Checker {
     this.enums = [];
     this.insts = new Map();
     this.errors = [];
+    this.taken = new Set(); // functions whose name somebody meant for a variable
+    this.changed = new Set(); // where parameters stand that would have to be `mut`
     this.varId = 0;
     this.fieldId = 0;
     this.notes = [];
@@ -1538,12 +1540,15 @@ export class Checker {
         }
       }
       const set = this.setting?.place === e ? this.setting : null;
-      if (this.fns.has(n) || BUILTINS.has(n))
+      if (this.fns.has(n) || BUILTINS.has(n)) {
+        if (set) this.taken.add(n);
+        else if (this.taken.has(n) && this.errors.length) this.echo(); // it was meant as a variable, and that has been said
         this.err(
           `\`${n}\` is a function`,
           e.pos,
           set ? `a variable of that name begins with \`let\` or \`var\`: \`var ${n} = ...\`` : `call it: \`${n}(...)\``,
         );
+      }
       const gone = this.fx.gone.get(n);
       if (gone)
         this.err(
@@ -1569,9 +1574,11 @@ export class Checker {
         e.pos,
         VALUE_HINTS.get(n) ||
           like(g) ||
-          (set
-            ? `create it with \`${set.op ? `var ${n} = ...\`` : `let ${n} = ...\`, or with \`var\` if it changes later`}`
-            : `create it with \`let ${n} = ...\``),
+          (set && !set.op && this.fx.scopes.length > 2
+            ? `create it in front of the block, so that it is still there afterwards: \`var ${n} = ...\``
+            : set
+              ? `create it with \`${set.op ? `var ${n} = ...\`` : `let ${n} = ...\`, or with \`var\` if it changes later`}`
+              : `create it with \`let ${n} = ...\``),
         g && [g, (this.seek(g) ?? this.consts.get(g)).pos],
       );
     }
@@ -1615,7 +1622,13 @@ export class Checker {
     if (!e.items.length) {
       if (!et && this.fx.open === e) return { h: 'List', items: [], t: EMPTY, pos: e.pos };
       if (!et)
-        this.err('I cannot tell what this empty list holds', e.pos, 'write the type, for example `var xs: [int] = []`');
+        this.err(
+          'I cannot tell what this empty list holds',
+          e.pos,
+          [...this.consts.values()].some(c => c.e === e)
+            ? 'a `const` never changes. A list that grows is a `var`, and a function gets it as a parameter. Or make each value a row of a `table`'
+            : 'write the type, for example `var xs: [int] = []`',
+        );
       return { h: 'List', items: [], t: this.ty.list(et) };
     }
     let hs = e.items.map(x => this.ex(x, et || undefined));
@@ -2282,7 +2295,18 @@ export class Checker {
         return t.k === 'opt' ? { p: 'some', sub: c } : c;
       }
       case 'PVar': {
-        if (t.k === 'opt') return { p: 'some', sub: this.pat(p, t.of, noBind) };
+        if (t.k === 'opt') {
+          if (
+            /^(Some|None|Just|Nothing|Ok|Err)$/.test(p.n) &&
+            !(t.of.k === 'enum' && t.of.d.variants.some(x => x.name === p.n))
+          )
+            this.err(
+              `\`${tstr(t)}\` has no variant \`${p.n}\``,
+              p.pos,
+              'the arms are `none => ...`, and a name for the value if there is one: `x => ...`',
+            );
+          return { p: 'some', sub: this.pat(p, t.of, noBind) };
+        }
         if (t.k !== 'enum') this.err(`\`${tstr(t)}\` has no variants`, p.pos);
         const v = t.d.variants.find(x => x.name === p.n);
         if (!v || (p.en && this.types.get(p.en) !== t.d)) {
@@ -2312,6 +2336,7 @@ export class Checker {
   // ---- places that can be changed
   canChange(v, pos) {
     if (v.mut) return;
+    if (v.param !== undefined) this.changed.add(v.pos);
     this.err(
       `\`${v.name}\` can't be changed`,
       pos,
@@ -2325,10 +2350,12 @@ export class Checker {
   }
   place(e) {
     const h = this.ex(e);
-    this.checkPlace(h, e.pos, true);
+    let own = e; // the name that the place begins with
+    while (own.e && ['Field', 'Index'].includes(own.k)) own = own.e;
+    this.checkPlace(h, e.pos, true, own);
     return h;
   }
-  checkPlace(h, pos, top) {
+  checkPlace(h, pos, top, own) {
     if (h.h === 'Var') {
       this.canChange(h.v, pos);
       if (h.weak) {
@@ -2340,8 +2367,7 @@ export class Checker {
       if (h.f.key) this.err(`\`${h.f.name}\` is a key, so it can't change`, pos, 'delete the row and make a new one');
       return;
     }
-    if (h.h === 'Fld') return this.checkPlace(h.e, pos);
-    if (h.h === 'Idx') return this.checkPlace(h.e, pos);
+    if (h.h === 'Fld' || h.h === 'Idx') return this.checkPlace(h.e, pos, false, own);
     if (h.h === 'Back')
       this.err(
         `\`${h.f.name}\` keeps itself up to date`,
@@ -2349,7 +2375,15 @@ export class Checker {
         `change \`${h.f.link.owner.name}.${h.f.link.name}\` instead`,
       );
     if (h.h === 'Rows' || (h.h === 'B' && h.f === 'len')) this.err("a length can't be assigned", pos);
-    this.err("this can't be changed", pos);
+    this.err(
+      "this can't be changed",
+      pos,
+      h.h === 'Unwrap'
+        ? 'change a copy, and store that: `var b = a!`, then `b.n = 1` and `a = b`. The rows of a `table` can be changed right here'
+        : own?.k === 'Name' && this.consts.has(own.n)
+          ? `a \`const\` stays as it is. If it changes, make it a \`var\`, or keep it in a \`table\``
+          : undefined,
+    );
   }
   root(h) {
     while (h.h === 'Fld' || h.h === 'Idx') h = h.e;
@@ -2368,6 +2402,14 @@ export class Checker {
         return this.variant(v, args, e.pos);
       }
       if (f.opt) this.err('`?.` works on fields, not calls', f.pos, 'use `if let`');
+      if (
+        f.e.k === 'Name' &&
+        /^[Mm]ath$/.test(f.e.n) &&
+        !this.seek(f.e.n) &&
+        !this.consts.has(f.e.n) &&
+        !this.types.has(f.e.n)
+      )
+        this.err(`there is nothing called \`${f.e.n}\` here`, f.e.pos, `the functions stand alone: \`${name}(...)\``);
       args = [{ name: null, mut: false, e: f.e, recv: true, pos: f.e.pos }, ...args];
     }
     if (upper(name)) {
@@ -2456,6 +2498,7 @@ export class Checker {
         ts[j] = h.t;
         return;
       }
+      if (a.mut && this.changed.has(p.pos) && this.errors.length) this.echo(); // it should, and the function has been told
       if (a.mut) this.err(`\`${d.name}\` doesn't change this value`, a.pos, 'remove `mut`');
       const see = [d.name, d.pos];
       let h = this.because(pt, see, () => this.ex(a.e, pt));
