@@ -623,3 +623,22 @@ table T { id: int = attempt { new Log(1); reject len(Lag) }, n: int = 1 }
 print(new T().n)
 //! there is no
 //! there is nothing called `nope` here
+=== a key that contains itself
+struct At { x: int, y: At }
+table Cell { at: At key }
+//! `At` contains itself, so it would be infinitely large
+//0 can't be a key
+=== an enum and a struct that contain each other, as a key
+enum E { Leaf, Node(s: S) }
+struct S { n: int, e: E }
+table Cell { at: E? key }
+//! `E` contains itself
+//! `S` contains itself
+=== only what contains itself is named, and not what holds it
+struct Outer { inner: Inner }
+struct Inner { n: int, again: Inner? }
+struct Late { outer: Outer }
+table T { o: Outer, l: Late key }
+//! `Inner` contains itself
+//0 `Outer` contains itself
+//0 `Late` contains itself

@@ -357,6 +357,7 @@ export class Checker {
           this.ty.leaves(o.k === 'struct' ? this.ty.struct(o) : this.ty.enum(o));
         } catch (e) {
           if (!e.recursive) throw e;
+          if (e.recursive.d !== o) return; // only something inside it does, and that has a message of its own
           this.err(
             `\`${o.name}\` contains itself, so it would be infinitely large`,
             o.pos,
@@ -519,17 +520,15 @@ export class Checker {
     if (o.k === 'enum') for (const v of o.variants) for (const f of v.ast.fields) add(v.fields, f, o);
     else for (const f of o.ast.fields) add(o.fields, f, o);
   }
-  keyable(t) {
-    return (
-      isInt(t) ||
-      t === TEXT ||
-      t === BOOL ||
-      t.k === 'link' ||
-      (t.k === 'opt' && this.keyable(t.of)) ||
-      (t.k === 'struct' && this.within(t.d.mod, () => t.d.ast.fields.every(f => this.keyable(this.type(f.type))))) ||
-      (t.k === 'enum' &&
-        this.within(t.d.mod, () => t.d.ast.variants.every(v => v.fields.every(f => this.keyable(this.type(f.type))))))
-    );
+  // This runs before anybody has looked whether a type contains itself. `seen` stops at one that does, and it gets its
+  // message later
+  keyable(t, seen = new Set()) {
+    if (isInt(t) || t === TEXT || t === BOOL || t.k === 'link' || seen.has(t)) return true;
+    if (t.k === 'opt') return this.keyable(t.of, seen);
+    if (t.k !== 'struct' && t.k !== 'enum') return false;
+    seen.add(t);
+    const parts = t.k === 'struct' ? t.d.ast.fields : t.d.ast.variants.flatMap(v => v.fields);
+    return this.within(t.d.mod, () => parts.every(f => this.keyable(this.type(f.type), seen)));
   }
   back(o, f) {
     const t = this.types.get(f.back.table),

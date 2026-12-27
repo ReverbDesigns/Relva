@@ -63,6 +63,13 @@ export class Types {
     if (t.lv) return t.lv;
     if (t.busy) throw { recursive: t };
     t.busy = true;
+    try {
+      return (t.lv = this.flatten(t));
+    } finally {
+      t.busy = false;
+    }
+  }
+  flatten(t) {
     let r;
     if (SCALAR[t.k]) r = [{ ...SCALAR[t.k], path: '' }];
     else if (t.k === 'link') r = [{ mt: 'r', w: 'r', kind: 'link', table: t.table, req: true, path: '' }];
@@ -104,8 +111,7 @@ export class Types {
       }
     } else if (t.k === 'unit' || t.k === 'never' || t.k === 'none') r = [];
     else throw new Error('no leaves for ' + t.k);
-    t.busy = false;
-    return (t.lv = r);
+    return r;
   }
   hasHeap(t) {
     return this.leaves(t).some(l => l.kind === 'text' || l.kind === 'list');
