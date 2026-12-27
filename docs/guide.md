@@ -595,7 +595,7 @@ room 1: shoot: `p`: this Player is gone
 
 A library needs `gcc`, on Linux, Windows or a Mac. It runs on every computer of the same kind. What `draw_...` draws isn't shown, `args()` is empty, and a function that changes a variable of its caller is left out, as the build tells you.
 
-A call takes 5 to 10 ns, reading a field 2 to 3 ns, a change from one world to another about 35 ns, and handing over 10,000 positions as a list about a hundredth of a millisecond.
+A call takes 5 to 10 ns, reading a field 2 to 3 ns, and handing over 10,000 positions as a list about a hundredth of a millisecond. A change from one world to another takes about 40 ns in a program with one table, 80 ns with twenty and 230 ns with sixty, because the places of all columns change with it. So do everything for one world before you go on to the next.
 
 ## Why a program cannot touch freed memory
 
