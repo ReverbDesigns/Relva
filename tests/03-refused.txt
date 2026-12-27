@@ -651,3 +651,15 @@ table Fine { k: Nothing key, n: int key }
 //! `k` holds nothing, so it can't tell two rows apart
 //! `a` holds nothing, so it can't tell two rows apart
 //0 5 |
+=== a function that calls itself with ever new types
+fn wrap(x) { wrap([x]); wrap([[x]]); wrap("a") }
+fn ping(x) { pong(x) }
+fn pong(y) { ping([y]) }
+wrap(1)
+wrap("b")
+ping(true)
+print(zork)
+//! `wrap` calls itself with another type each time, so there is no end to it
+//! `ping` calls itself with another type each time
+//! nothing called `zork`
+//0 while using

@@ -150,6 +150,7 @@ export class Checker {
     this.varId = 0;
     this.fieldId = 0;
     this.notes = [];
+    this.endless = new Set(); // functions that were refused by `mustEnd`
   }
   err(msg, pos, hint) {
     throw new RelvaError(msg, pos, hint);
@@ -187,7 +188,7 @@ export class Checker {
       f();
     } catch (e) {
       const d = fx.inst.decl;
-      if (e instanceof RelvaError && !e.silent && d.params?.some(p => !p.type))
+      if (e instanceof RelvaError && !e.silent && !e.whole && d.params?.some(p => !p.type))
         e.message += ` (while using \`${d.name}\` with ${fx.inst.params.map(p => '`' + tstr(p.t) + '`').join(', ')})`;
       this.keep(e);
       this.fx = fx;
@@ -627,6 +628,7 @@ export class Checker {
         );
       return inst;
     }
+    this.mustEnd(d, pos);
     inst = {
       name: d.name,
       key,
@@ -681,6 +683,22 @@ export class Checker {
     }
     this.leave();
     return inst;
+  }
+  // An untyped function is checked anew for each type that it is called with. If it calls itself with another one each
+  // time, as in `f([x])`, there is no end to them
+  mustEnd(d, pos) {
+    if (this.endless.has(d)) this.echo();
+    let n = 0;
+    for (let fx = this.fx; fx; fx = fx.old) if (fx.inst.decl === d) n++;
+    if (n < 12) return;
+    this.endless.add(d);
+    const p = d.params.find(p => !p.type).name,
+      e = new RelvaError(
+        `\`${d.name}\` calls itself with another type each time, so there is no end to it`,
+        pos,
+        `write which type \`${p}\` has, for example \`${p}: int\``,
+      );
+    throw Object.assign(e, { whole: true });
   }
   givesValue(x) {
     return Array.isArray(x)
@@ -2285,7 +2303,7 @@ export class Checker {
     try {
       inst = this.instance(d, ts, e.pos);
     } catch (er) {
-      if (d.params.every(p => p.type) || !(er instanceof RelvaError)) throw er;
+      if (d.params.every(p => p.type) || !(er instanceof RelvaError) || er.whole) throw er;
       er.message += ` (while using \`${d.name}\` with ${ts.map(t => '`' + tstr(t) + '`').join(', ')})`;
       throw er;
     }
