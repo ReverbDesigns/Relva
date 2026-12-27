@@ -2400,6 +2400,7 @@ function near(name, options, most = 2) {
     bd = Math.min(name.length < 5 ? 2 : 3, most + 1); // two slips in a short word make it another word
   if (name.length < 3) return null;
   for (const o of options) {
+    if (Math.abs(o.length - name.length) >= bd) continue;
     const d = slips(name.toLowerCase(), o.toLowerCase());
     if (d < bd) {
       bd = d;
@@ -2477,8 +2478,12 @@ class Checker {
   }
   // the one name that nothing uses, if a name is missing: somebody has renamed it here, and not everywhere
   unused(names) {
-    const once = n => this.mod.text.match(new RegExp(`\\b${n}\\b`, 'g'))?.length === 1,
-      all = [...names].filter(n => !/^(main|frame)$/.test(n) && once(n));
+    let seen = this.mod.words; // how often each word stands in this file
+    if (!seen) {
+      seen = this.mod.words = new Map();
+      for (const w of this.mod.text.match(/\w+/g) ?? []) seen.set(w, (seen.get(w) ?? 0) + 1);
+    }
+    const all = [...names].filter(n => !/^(main|frame)$/.test(n) && seen.get(n) === 1);
     return all.length === 1 ? all[0] : null;
   }
   guard(f) {

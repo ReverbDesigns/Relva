@@ -163,6 +163,7 @@ const ODD = [
   ['a key that contains itself', 'struct At { x: int, y: At }\ntable Cell { at: At key }', 'contains itself'],
   ['two that contain each other, as a key', 'struct A { b: B }\nenum B { Is(a: A), Not }\ntable T { k: B? key }', 'contains itself'],
   ['a key with nothing in it', 'struct A { }\ntable T { k: A key }', 'holds nothing'],
+  ['1,500 functions that nobody has written, in a file with as many others', Array.from({ length: 1500 }, (_, i) => `fn some_name_${i}(a: int) -> int {\n  return other_${i}(a)\n}\nprint(some_name_${i}(1))\n`).join(''), 'no function called'],
   ['a function with ever new types', 'fn f(x) { f([x]) }\nf(1)', 'calls itself with another type'],
   ['two of them', 'fn f(x) { g([x]) }\nfn g(x) { f(x) }\nf(1)', 'calls itself with another type'],
   ['names that mean something in JavaScript', 'fn toString(constructor) = constructor + 1\nlet __proto__ = toString(1)\nlet hasOwnProperty = __proto__\nassert(hasOwnProperty == 2)'],
