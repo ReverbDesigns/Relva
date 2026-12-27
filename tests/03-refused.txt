@@ -675,3 +675,45 @@ fn f(c: __proto__) {}
 let a: string = "a"
 //! there is no type called `string`
 //! try: `text`
+=== a bracket that is never closed, and the next lines are fine
+let a = max(1, 2
+let b = 3
+//! this `(` is never closed
+//! line 1:12
+=== a list that is never closed
+let a = [1, 2
+fn f() -> int = 1
+print(f())
+//! this `[` is never closed
+//! line 1:9
+=== the block that isn't closed is the one named
+fn f(n: int) -> int {
+  if n > 1 {
+    print("more")
+  return n
+}
+print(f(2))
+fn g() {
+  print(1)
+}
+//! this `{` is never closed
+//! line 2:12
+=== a table that is never closed
+table T {
+  n: int
+table U { n: int }
+//! this `{` is never closed
+//! line 1:9
+=== a line that stops too early says so at its end
+let a = 1 +
+let b = 2
+print(a, b)
+//! expected a value after `+`
+//! line 1:12
+=== an else without an if
+let n = 1
+if n > 1 { print("a") }
+print("b")
+else { print("c") }
+//! there is no `if` in front of this `else`
+//! line 4:1

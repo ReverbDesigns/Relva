@@ -316,12 +316,21 @@ const PREC = {
 };
 const ASSIGN = new Set(['=', '+=', '-=', '*=', '/=', '%=', '|=', '&=', '^=', '<<=', '>>=']);
 const NAMES = { id: 'a name', int: 'a number', float: 'a number', str: 'text', eof: 'the end of the file' };
+// what can't go on with an expression in brackets. If one of these begins the next line, the bracket was never closed
+const BEGINS = new Set(
+  '} eof table struct enum fn let var for while break continue return delete commit reject par const'.split(' '),
+);
+// what a value or a line can end with
+const WHOLE = new Set('id int float str true false none ) ] { } ? ! _ ; , break continue return commit reject'.split(' '));
 const show = t => (NAMES[t.k] ? (t.k === 'id' ? `\`${t.v}\`` : NAMES[t.k]) : `\`${t.k}\``);
 const upper = s => /^[A-Z]/.test(s);
 
 class Parser {
-  constructor(toks) {
-    this.t = toks;
+  constructor(src, base) {
+    this.t = lex(src, base);
+    this.src = src;
+    this.base = base;
+    this.gap = null; // a `{` that seems to have no `}` of its own
     this.i = 0;
     this.depth = 0;
     this.says = false;
@@ -348,7 +357,54 @@ class Parser {
     return null;
   }
   need(k, what) {
-    return this.eat(k) || this.fail(`expected ${what || '`' + k + '`'} here, found ${show(this.p)}`);
+    return this.eat(k) || this.missing(what || '`' + k + '`');
+  }
+  // If the line ends too early, the mistake is at its end, and not where the next one begins. `begin`: this may be the
+  // beginning of something new. Then it only counts if the line before can't end like this
+  missing(what, h, begin) {
+    const t = this.p,
+      last = this.t[this.i - 1];
+    if (!t.nl || !last || (begin && WHOLE.has(last.k))) this.fail(`expected ${what} here, found ${show(t)}`, h);
+    const w = this.src.slice(last.pos - this.base, last.end - this.base);
+    throw new RelvaError(`expected ${what} after \`${w.length > 30 ? '…' + w.slice(-29) : w}\``, last.end, h);
+  }
+  // the end of what the bracket `open` began
+  close(k, open, what) {
+    if (this.eat(k)) return;
+    const t = this.p,
+      loop = this.loop?.pos > open.pos && this.loop.nl; // a `for` on a line of its own, and now a `{`: that was no list
+    if ((t.nl && (BEGINS.has(t.k) || this.top())) || (t.k === '{' && loop)) this.unclosed(open);
+    this.missing(what || '`' + k + '`');
+  }
+  // before the next value between the brackets that `open` began
+  going(open) {
+    if (this.p.nl && (BEGINS.has(this.p.k) || this.top())) this.unclosed(open);
+  }
+  unclosed(open) {
+    this.fail(`this \`${open.k}\` is never closed`, `put a \`${{ '(': ')', '[': ']', '{': '}' }[open.k]}\` where it ends`, open);
+  }
+  // how far the line is indented that this word is in, and whether the word is the first one there
+  column(t) {
+    const at = t.pos - this.base,
+      from = this.src.lastIndexOf('\n', at - 1) + 1,
+      n = this.src.slice(from).search(/\S/);
+    return { indent: n, first: from + n === at };
+  }
+  // does a declaration begin here?
+  top() {
+    const t = this.word('pub') ? this.t[this.i + 1] : this.p;
+    return /^(fn|table|struct|enum)$/.test(t.k);
+  }
+  // Whether the block of `open` ends here. A `}` that stands further to the left than the line of its `{` was meant for
+  // another one, and this one was forgotten
+  ends(open) {
+    const t = this.p;
+    if (t.k === 'eof' || (t.nl && this.top() && this.column(t).indent === 0)) this.unclosed(this.gap || open);
+    if (t.k !== '}') return false;
+    const c = this.column(t);
+    if (c.first && c.indent < this.column(open).indent) this.gap ??= open;
+    this.i++;
+    return true;
   }
   name(what = 'a name') {
     const t = this.p;
@@ -356,7 +412,7 @@ class Parser {
       this.i++;
       return t;
     }
-    return this.fail(`expected ${what}, found ${show(t)}`, KW.has(t.k) ? `\`${t.k}\` is a reserved word` : undefined);
+    return this.missing(what, KW.has(t.k) && !t.nl ? `\`${t.k}\` is a reserved word` : undefined, true);
   }
   lower(what) {
     const t = this.name(what);
@@ -431,8 +487,8 @@ class Parser {
     this.i++;
     const n = this.cap(`a ${kind.toLowerCase()} name`),
       fields = [];
-    this.need('{');
-    while (!this.eat('}')) {
+    const open = this.need('{');
+    while (!this.ends(open)) {
       const f = this.lower('a field name');
       this.need(':');
       const o = { name: f.v, pos: f.pos };
@@ -457,19 +513,19 @@ class Parser {
     this.i++;
     const n = this.cap('an enum name'),
       variants = [];
-    this.need('{');
-    while (!this.eat('}')) {
+    const open = this.need('{');
+    while (!this.ends(open)) {
       const v = this.cap('a variant name'),
         fields = [];
       if (this.at('(') && !this.p.nl) {
-        this.i++;
+        const round = this.eat('(');
         while (!this.eat(')')) {
           if (this.p.k === 'id' && this.t[this.i + 1].k === ':') {
             const f = this.lower('a field name');
             this.i++;
             fields.push({ name: f.v, pos: f.pos, type: this.type() });
           } else fields.push({ name: String(fields.length), pos: this.p.pos, type: this.type() });
-          if (!this.at(')')) this.need(',');
+          if (!this.at(')')) this.close(',', round, '`,` or `)`');
         }
       }
       variants.push({ name: v.v, pos: v.pos, fields });
@@ -482,12 +538,12 @@ class Parser {
     this.need('fn');
     const n = this.lower('a function name'),
       params = [];
-    this.need('(');
+    const open = this.need('(');
     while (!this.eat(')')) {
       const mut = !!this.eat('mut'),
         p = this.lower('a parameter name');
       params.push({ name: p.v, mut, type: this.eat(':') ? this.type() : null, pos: p.pos });
-      if (!this.at(')')) this.need(',');
+      if (!this.at(')')) this.close(',', open, '`,` or `)`');
     }
     const ret = this.eat('->') ? this.type() : null,
       f = { k: 'Fn', name: n.v, params, ret, pure, pos: n.pos };
@@ -520,13 +576,12 @@ class Parser {
     if (!this.eat(';') && !this.p.nl && !this.at('}')) this.fail(`expected a new line before ${show(this.p)}`);
   }
   block() {
-    this.need('{');
-    const d = this.depth;
+    const open = this.need('{'),
+      d = this.depth;
     this.depth = 0;
     const ss = [];
-    while (!this.eat('}')) {
+    while (!this.ends(open)) {
       if (this.eat(';')) continue;
-      if (this.at('eof')) this.fail('a `{` was never closed');
       ss.push(this.stmt());
     }
     this.depth = d;
@@ -543,11 +598,14 @@ class Parser {
         const type = this.eat(':') ? this.type() : null;
         if (!this.at('='))
           this.fail(`\`${n.v}\` needs a starting value`, 'there are no uninitialized variables: add `= ...`');
-        this.i++;
-        const init = this.expr(),
+        const eq = this.t[this.i++],
+          below = this.p.nl,
+          init = this.expr(),
           els = this.at('else') ? (this.i++, this.block()) : null;
+        if (below && !this.p.nl && !this.at(';') && !this.at('}'))
+          throw new RelvaError('expected a value after `=`', eq.end); // what stands on the next line is something else
         this.end();
-        return { k: 'Let', name: n.v, mut: t.k === 'var', type, init, els, pos: n.pos };
+        return { k: 'Let', name: n.v, mut: t.k === 'var', type, init, els, pos: n.pos, below: below ? eq.end : 0 };
       }
       case 'if':
       case 'match': {
@@ -601,6 +659,8 @@ class Parser {
       }
       case '{':
         return { k: 'Block', body: this.block(), pos };
+      case 'else':
+        this.fail('there is no `if` in front of this `else`', 'the block of the `if` has to end with a `}` right before it');
       case 'fn':
       case 'table':
       case 'struct':
@@ -671,6 +731,7 @@ class Parser {
   gens() {
     const gs = [];
     while (this.at('for') && (!this.p.nl || this.depth)) {
+      this.loop = this.p;
       this.i++;
       gs.push(this.gen());
     }
@@ -760,7 +821,7 @@ class Parser {
           e = { k: 'Index', e, i: a, more: ix.slice(1), pos: t.pos };
         }
         this.depth--;
-        this.need(']');
+        this.close(']', t);
       } else if (t.k === '!' && !t.nl) {
         this.i++;
         e = { k: 'Unwrap', e, pos: t.pos };
@@ -768,10 +829,11 @@ class Parser {
     }
   }
   args() {
-    this.need('(');
+    const open = this.need('(');
     this.depth++;
     const args = [];
     while (!this.at(')')) {
+      this.going(open);
       const a = { name: null, mut: !!this.eat('mut'), pos: this.p.pos };
       if (this.p.k === 'id' && this.t[this.i + 1].k === ':') {
         a.name = this.name().v;
@@ -780,7 +842,7 @@ class Parser {
       a.e = this.expr();
       if (this.at('for')) a.gens = this.gens();
       args.push(a);
-      if (!this.at(')')) this.need(',', '`,` or `)`');
+      if (!this.at(')')) this.close(',', open, '`,` or `)`');
     }
     this.i++;
     this.depth--;
@@ -818,7 +880,7 @@ class Parser {
           pos,
           parts: t.parts.map(p => {
             if (typeof p === 'string') return p;
-            const q = new Parser(lex(p.src, p.base));
+            const q = new Parser(p.src, p.base);
             q.depth = 1;
             const e = q.expr();
             if (!q.at('eof')) q.fail(`I didn't expect ${show(q.p)} here`);
@@ -830,7 +892,7 @@ class Parser {
         this.depth++;
         const e = this.expr();
         this.depth--;
-        this.need(')');
+        this.close(')', t);
         return e.k === 'Bin' ? { ...e, paren: true } : e;
       }
       case '[':
@@ -860,10 +922,10 @@ class Parser {
       case 'match': {
         const e = this.expr(),
           arms = [];
-        this.need('{');
-        const d = this.depth;
+        const open = this.need('{'),
+          d = this.depth;
         this.depth = 0;
-        while (!this.eat('}')) {
+        while (!this.ends(open)) {
           const apos = this.p.pos,
             pats = [this.pat()];
           while (this.eat('|')) pats.push(this.pat());
@@ -885,7 +947,7 @@ class Parser {
       }
     }
     this.i--;
-    return this.fail(`expected a value here, found ${show(t)}`);
+    return this.missing('a value', undefined, true);
   }
   stmtNoEnd() {
     const t = this.p;
@@ -922,6 +984,7 @@ class Parser {
     return { k: 'ExprS', e, pos: t.pos };
   }
   list(pos) {
+    const open = this.t[this.i - 1];
     this.depth++;
     if (this.eat(']')) {
       this.depth--;
@@ -935,12 +998,13 @@ class Parser {
       const items = [e];
       while (this.eat(',')) {
         if (this.at(']')) break;
+        this.going(open);
         items.push(this.expr());
       }
       r = { k: 'List', items, pos };
     }
     this.depth--;
-    this.need(']', '`,` or `]`');
+    this.close(']', open, '`,` or `]`');
     return r;
   }
   pat() {
@@ -980,7 +1044,7 @@ class Parser {
 }
 
 export function parse(src, base = 0) {
-  const p = new Parser(lex(src, base));
+  const p = new Parser(src, base);
   try {
     return p.program();
   } catch (e) {
@@ -1023,6 +1087,7 @@ export function lineCol(src, pos) {
 }
 export function formatError(src, e, file = '') {
   if (e.pos === undefined) return `error: ${e.message}${e.hint ? `\n   = try: ${e.hint}` : ''}`;
+  const more = [e.hint && `try: ${e.hint}`, e.also && `see: ${e.also}`].filter(Boolean);
   if (e.file) {
     src = e.file.text;
     file = e.file.name;
@@ -1032,6 +1097,6 @@ export function formatError(src, e, file = '') {
     g = String(line);
   return (
     `error: ${e.message}\n ${' '.repeat(g.length)}--> ${file ? file + ':' : 'line '}${line}:${col}\n ${g} | ${text}\n ${' '.repeat(g.length)} | ${' '.repeat(Math.max(0, col - 1))}^` +
-    (e.hint ? `\n ${' '.repeat(g.length)} = try: ${e.hint}` : '')
+    more.map(x => `\n ${' '.repeat(g.length)} = ${x}`).join('')
   );
 }
