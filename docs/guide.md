@@ -205,7 +205,7 @@ worth 65
 
 The preview can't disagree with the deletion, because both use the same code. A table that is added later shows up in the list by itself, whether its rows need an `Order` or only point at one.
 
-* **`doomed()` is a list of `Doomed`**, a struct that comes with the language. For a table, `name` is its name and `rows` says how many of its rows are marked, the ones you deleted yourself too. For a field, `name` looks like `Review.by`, and `emptied` says in how many of the rows that stay it would lose a link, also one in a list. What would lose nothing isn't in the list.
+* **`doomed()` is a list of `Doomed`**, a struct that comes with the language. For a table, `name` is its name and `rows` says how many of its rows are marked, the ones you deleted yourself too. For a field, `name` looks like `Review.by`, and `emptied` says in how many of the rows that stay it would lose a link, also one in a list. What would lose nothing isn't in the list. The tables come in the order in which they are declared, each one followed by its own fields.
 * **Without `cascade()`** it only counts what is marked so far.
 * **For more than numbers, ask the rows.** `doomed(o)` is true for a marked one, as in `worth`.
 * **`cascade()` is more than a question.** It says how many rows it marked. Outside an `attempt` those marks stay, and the rows go at the next `commit`, even if you change their links after it. Without it, only the `commit` decides who goes along.
