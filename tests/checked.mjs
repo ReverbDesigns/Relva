@@ -203,6 +203,6 @@ await each(loops, async ({ type, rows, tries, want }) => {
   for (const threads of [1, 2, 3, 4]) same(what, `${threads} threads`, await q.native([String(i)], threads), want);
 }, 2);
 
-fs.rmSync(dir, { recursive: true, force: true });
+fs.rmSync(dir, { recursive: true, force: true, maxRetries: 9 });
 console.log(`${bad} problems in ${asked} operations at the edge of their type, and in ${many} sums on 1 to 4 processors, ${stops} of which get too large on the way. ${loops.length} more sums go on from the other edge`);
 process.exit(bad ? 1 : 0);

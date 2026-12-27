@@ -83,5 +83,5 @@ for (let i = 0; i < batches.length && bad < 5; i++) {
   }
   fs.rmSync(f, { force: true }); fs.rmSync(f + '.c'); // on Windows, gcc calls it p0.exe
 }
-fs.rmSync(tmp, { recursive: true, force: true }); if (process.argv[4]) console.log([...why].sort((a, b) => b[1] - a[1]).map(([k, c]) => `${c} ${k}`).join('\n'));
+fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 9 }); if (process.argv[4]) console.log([...why].sort((a, b) => b[1] - a[1]).map(([k, c]) => `${c} ${k}`).join('\n'));
 console.log(`${good.length + trials.length} of ${n} random parallel loops were accepted, ${trials.length} of them with trials, ${bad ? `and at least ${bad} of them depend on the threads` : 'and all of them give the same answer on 1, 2, 3 and 4 threads and in WebAssembly'}${races ? `. No data races in ${races} of them` : ''}`); process.exit(bad ? 1 : 0);

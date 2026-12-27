@@ -62,8 +62,8 @@ const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)),
   a_ = s => `${/^[aeiou]/i.test(s) ? 'an' : 'a'} ${s}`;
 let modules, crew;
 // What a row knows about itself: its table, its place in the list of links in use, and its number as of the last look.
-// Only `tableOf` and `number` can see it, and no page can reach those
-let tableOf, number;
+// Only `tableOf`, `number` and `forget` can see it, and no page can reach those
+let tableOf, number, forget;
 class Held {
   #T;
   #place;
@@ -77,11 +77,15 @@ class Held {
     ((tableOf = v => (typeof v === 'object' && v !== null && #T in v ? v.#T : null)),
     (number = v => {
       const now = v.#T.now;
-      if (v.#seen !== now.moves) {
+      if (v.#seen !== now.moves && v.#place >= 0) {
         v.#n = now.where(v.#place);
         v.#seen = now.moves;
       }
       return v.#n;
+    }),
+    // The row is gone and never comes back, so another one can have its place
+    (forget = v => {
+      v.#place = v.#n = -1;
     }));
 }
 
@@ -308,6 +312,16 @@ export async function start({
       for (const [place, ref] of T.live) {
         const r = where(place);
         if (r >= 0) T.at.set(r, ref);
+        else {
+          // Without this, every commit would go through all rows that were ever here, until the garbage is collected
+          T.live.delete(place);
+          const x = ref.deref();
+          if (x) {
+            forget(x);
+            T.lost.unregister(x);
+            T.free.push(place);
+          }
+        }
       }
       T.old = false;
     } // a commit moved rows. Of two objects for one row, the newer one comes later, and the older one is garbage
@@ -322,7 +336,7 @@ export async function start({
       ref = new WeakRef(x);
     T.live.set(place, ref);
     T.at.set(n, ref);
-    T.lost.register(x, place);
+    T.lost.register(x, place, x);
     return Object.preventExtensions(x); // what a page hangs on a row would vanish with the object, so it isn't allowed
   };
   const text = p => (p ? chars(p + 8, mem().getInt32(p + 4, true)) : ''),
@@ -460,6 +474,7 @@ export async function start({
   let taking = false;
   for (const d of doors) {
     const slow = (...given) => {
+      alive();
       if (given.length > d.count)
         throw new TypeError(`\`${d.name}\` takes ${d.count} value${d.count === 1 ? '' : 's'}, but got ${given.length}`);
       if (taking) throw new TypeError(`${d.name}: a value called the program while it was being handed over`);

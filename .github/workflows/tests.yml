@@ -1,4 +1,4 @@
-# Every job has a machine of its own, and all of them start at once. A new version goes to npm only after every one of them has passed, see publish.yml.
+# Every job has a machine of its own, and all of them start at once. A new version goes to npm only after every one of them has passed for the same commit, see publish.yml.
 # The two longest things on each system are far apart. When you add a test, put it on the machine that is done first.
 name: tests
 on:

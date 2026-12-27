@@ -22,7 +22,7 @@ function happens(src, refused) {
 function called(src, js, inC) { // as a reader would do it: save both, build one, run the other
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'relva-doc-')), name = js.match(inC ? /#include "(\w+)\.h"/ : /from '\.\/(\w+)\.js'/)[1], sh = (c, a) => { const r = spawnSync(c, a, { cwd: dir, encoding: 'utf8' }); return r.stdout + r.stderr; }, run = (...a) => sh('node', a);
   try { fs.writeFileSync(path.join(dir, name + '.rv'), src); if (inC) { fs.writeFileSync(path.join(dir, 'main.c'), js); const said = run(path.join(root, 'bin/relva.js'), 'build', name + '.rv', '--lib') + sh('gcc', ['-Wall', '-Wextra', '-o', 'main.exe', 'main.c', `lib${name}.a`, '-lm']); return fs.existsSync(path.join(dir, 'main.exe')) ? sh(path.join(dir, 'main.exe'), []).replaceAll('\r\n', '\n') : said; }
-    fs.writeFileSync(path.join(dir, 'page.mjs'), js); const built = run(path.join(root, 'bin/relva.js'), 'build', name + '.rv', '--js'); return fs.existsSync(path.join(dir, name + '.js')) ? run('page.mjs') : built; } finally { fs.rmSync(dir, { recursive: true }); }
+    fs.writeFileSync(path.join(dir, 'page.mjs'), js); const built = run(path.join(root, 'bin/relva.js'), 'build', name + '.rv', '--js'); return fs.existsSync(path.join(dir, name + '.js')) ? run('page.mjs') : built; } finally { fs.rmSync(dir, { recursive: true, maxRetries: 9 }); }
 }
 for (const f of ['README.md', 'docs/guide.md', 'docs/compiler.md']) {
   const blocks = [...fs.readFileSync(path.join(root, f), 'utf8').matchAll(/^```([^\n]*)\n([\s\S]*?)^```$/gm)].map(m => [m[1], m[2]]);

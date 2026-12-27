@@ -36,7 +36,7 @@ const env = more => ({ ...process.env, RELVA_CACHE: store, ...more }),
     return r.stdout.trim();
   },
   held = () => (fs.existsSync(store) ? fs.readdirSync(store).sort() : []),
-  fresh = () => fs.rmSync(store, { recursive: true, force: true }),
+  fresh = () => fs.rmSync(store, { recursive: true, force: true, maxRetries: 9 }),
   // how many programs `f` added to the store
   added = f => {
     const before = held();
