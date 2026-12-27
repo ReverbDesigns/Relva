@@ -2,14 +2,14 @@
 
 Versions count in hundredths now, because 0.6 sounded closer to finished than it is. What was called 0.1 to 0.6 is 0.01 to 0.06 here. Older commits and branches keep the old names. npm allows no zero in front of a number, so there 0.06 is written 0.0.6.
 
-## After 0.16
+## 0.17
 
 * **The playground can put your program into a link.** **Copy link** copies it, and whoever opens it sees the same program. There is no account, and nothing is uploaded: the program is packed into the link itself. A shared program has a place of its own, so it never replaces what you have written, and it only runs when you press Run. If you change it, your changes are still there after a reload. A link has room for about 400 lines.
 * **Two tabs with the playground keep the work of both.** The one where you typed last used to write over what you had changed in the other.
 * **JavaScript can add and delete rows for as long as it likes.** After a commit, the next row that a call returned went through every row that JavaScript had ever held, until the garbage was collected. With 30,000 rows that had come and gone, adding and deleting one took about a millisecond. Now it stays at one or two microseconds. Rows that JavaScript still holds cost what they did, about a tenth of a microsecond each.
 * **A world that has stopped says so first,** also if the next call gets a wrong value.
 * **The guide says more about the borders to JavaScript and C:** when a number is too large to be returned, what the function changed stays changed. In C, a deleted row counts as `none` where a function takes a `Player?`, and nobody checks that a text is UTF-8.
-* **Hints that sent people the wrong way.** An outside tester brought twenty programs from Python, JavaScript, Rust, Go and C, and noted every hint that didn't help. `is not None` led to `== not None`, `printf("%d items", n)` to a `print` that shows `%d`, and `int score;` in a struct to a field called `int`. These and about twenty others, such as `Some(x)`, `vec![1, 2]`, `.unwrap()`, `{1, 2}` for a list and `Math.floor(x)`, now say what to write. Two errors that only followed from an earlier one are gone.
+* **Hints that sent people the wrong way.** An outside tester brought twenty programs from Python, JavaScript, Rust, Go and C, and noted every hint that didn't help. `is not None` led to `== not None`, `printf("%d items", n)` to a `print` that shows `%d`, and `int score;` in a struct to a field called `int`. These and about twenty others, such as `Some(x)`, `vec![1, 2]`, `.unwrap()`, `{1, 2}` for a list and `Math.floor(x)`, now say what to write. Two errors that only followed from an earlier one are gone. Before these changes, the ten programs that had taken 11.2 tries on average until they worked in 0.14 took 6.3 in 0.16, and ten new ones took 6.1. The tester was an AI, so these numbers compare versions and say little about people.
 
 ## 0.16
 
