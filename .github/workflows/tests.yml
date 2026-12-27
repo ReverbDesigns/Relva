@@ -24,6 +24,8 @@ jobs:
         run: node tests/run.mjs
       - name: Whatever somebody types, 1,500 broken programs get a clear error, or run
         run: node tests/broken.mjs $((GITHUB_RUN_NUMBER * 10000)) 1500 40
+      - name: The errors are in the right place, and help with the habits from other languages
+        run: node tests/errors.mjs
   linux-trials:
     runs-on: ubuntu-latest
     steps:

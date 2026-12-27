@@ -110,7 +110,7 @@ const NAME = "relva"
 //! a constant name should start with a lowercase letter
 === a name in capitals gets a name worth taking as advice
 const MAX_SPEED = 3
-//! try `max_speed`
+//! types: `max_speed`
 === constants work
 const g = 9.81
 const twice = g * 2

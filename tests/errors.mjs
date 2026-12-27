@@ -1,0 +1,226 @@
+// How good are the errors? What people write who know another language gets an error that says how it is done here, and what
+// it says has to work. And after a change of one word, the first error has to be in the line of the change, or name it.
+// node tests/errors.mjs [first seed] [how many changes] [show the worst n]
+import fs from 'node:fs';
+import { check, compile, formatError, lineCol } from '../src/relva.js';
+import { instantiate, Stop } from '../src/host.js';
+import { change } from './random/changes.mjs';
+import { dice } from './random/common.mjs';
+import { originals } from './broken.mjs';
+
+const LIST = 'let xs = [3, 1, 2]\n',
+  DOG = 'table Dog { name: text, age: int = 0 }\nlet d = new Dog("Rex")\n',
+  POINT = 'struct Point { x: int, y: int }\n';
+// what somebody writes, words from the error or its hint, and how it is done
+const HABITS = [
+  // functions
+  ['function add(a: int) -> int { return a }', 'begins with `fn`', 'fn add(a: int) -> int { return a }'],
+  ['def add(a): return a', 'begins with `fn`', 'fn add(a) { return a }'],
+  ['func add(a: int) -> int { return a }', 'begins with `fn`', 'fn add(a: int, b: int) -> int { return a + b }'],
+  ['fn f(a: int): int { return a }', '`-> int`', 'fn f(a: int) -> int { return a }'],
+  ['fn f(a: int) int { return a }', '`-> int`', 'fn f(a: int) -> int { return a }'],
+  ['fn f(int a) { }', '`a: int`', 'fn f(a: int) { }'],
+  ['fn f(a: int = 5) { }', 'say it in every call', 'fn f(a: int) { }\nf(5)'],
+  ['fn main { print(1) }', '`fn main()`', 'fn main() { print(1) }'],
+  ['fn f(a: int) -> int { if a > 1 { a }; return 1 }', '`return` in front', 'fn f(a: int) -> int { if a > 1 { return a }; return 1 }'],
+  ['fn f() { }\nlet x = f()', '`fn f(...) -> int`', 'fn f() -> int { return 1 }\nlet x = f()'],
+  ['let f = lambda x: x + 1', 'functions without a name', 'fn f(x) = x + 1\nprint(f(1))'],
+  ['let f = (x) => x + 1', 'functions without a name', 'fn twice(n) = n * 2\nprint(twice(1))'],
+  ['let f = fn(x) { x }', 'needs a name', 'fn f(x) = x\nprint(f(1))'],
+  [LIST + 'xs.forEach(x => print(x))', '`for x in xs { ... }`', LIST + 'for x in xs { print(x) }'],
+  // values with parts, and rows
+  ['class Dog { name: text }', 'use `table`', 'table Dog { name: text }'],
+  ['impl Dog { fn bark() { } }', '`fn bark(d: Dog)`', DOG + 'fn bark(d: Dog) { print(d.name) }\nd.bark()'],
+  ['struct P { int x }', 'a name and a type', 'struct P { x: int }'],
+  [POINT + 'let p = Point { x: 1, y: 2 }', '`Point(...)`', POINT + 'let p = Point(x: 1, y: 2)'],
+  [POINT + 'let p = Point(x = 1, y = 2)', '`x: ...`', POINT + 'let p = Point(x: 1, y: 2)'],
+  [POINT + 'let p = new Point(1, 2)', 'made without `new`', POINT + 'let p = Point(1, 2)'],
+  [DOG + 'let e = Dog("Ada")', '`new Dog(...)`', DOG + 'let e = new Dog("Ada")'],
+  [DOG + 'let e = Dog.new("Ada")', '`new Dog(...)`', DOG + 'let e = new Dog("Ada")'],
+  [DOG + 'let e = new Dog{name: "Ada"}', '`new Dog(...)`', DOG + 'let e = new Dog(name: "Ada")'],
+  [DOG + 'Dog.push("Ada")', '`new Dog(...)`', DOG + 'new Dog("Ada")'],
+  [DOG + 'Dog.add("Ada")', '`new` for a table', DOG + 'new Dog("Ada")'],
+  [DOG + 'remove d', 'use `delete`', DOG + 'delete d'],
+  [DOG + 'd.delete()', '`delete d`', DOG + 'delete d'],
+  [DOG + 'for x in Dog.all { print(x) }', '`for x in Dog { print(x) }`', DOG + 'for x in Dog { print(x) }'],
+  [DOG + 'fn grow(p: Dog) { self.age += 1 }', '`p.grow()`', DOG + 'fn grow(p: Dog) { p.age += 1 }\nd.grow()'],
+  ['let m = {"a": 1}', 'a `table` with a `key`', 'table M { k: text key, n: int }\nnew M("a", 1)\nprint(M["a"]?.n ?? 0)'],
+  ['let t = (1, 2)', 'a list `[1, 2]`', 'let t = [1, 2]'],
+  // variables and types
+  ['int x = 5', 'begins with `let`', 'let x = 5'],
+  ['let mut x = 5', 'begins with `var`', 'var x = 5'],
+  ['let x int = 5', '`x: int = ...`', 'let x: int = 5'],
+  ['let a, b = 1, 2', 'a line of its own', 'let a = 1\nlet b = 2'],
+  ['let x := 5', '`let n = 1`', 'let x = 5'],
+  ['let x: Int = 5', '`int`', 'let x: int = 5'],
+  ['let x: String = "a"', '`text`', 'let x: text = "a"'],
+  ['let x: int[] = [1]', '`[int]`', 'let x: [int] = [1]'],
+  ['let x: List<int> = [1]', '`[int]`', 'let x: [int] = [1]'],
+  ['let x: [int; 2] = [1, 2]', '`[int]`', 'let x: [int] = [1, 2]'],
+  ['let x: int? = null', 'use `none`', 'let x: int? = none'],
+  ['let x: int? = None', 'use `none`', 'let x: int? = none'],
+  ['let x = True', 'use `true`', 'let x = true'],
+  ['print(2.0 * pi)', '`const pi = 3.141592653589793`', 'const pi = 3.141592653589793\nprint(2.0 * pi)'],
+  ['import math', '`use name from "file.rv"`'],
+  // numbers and signs
+  ['let x = .5', '`0.5`', 'let x = 0.5'],
+  ['let x = 1.\nprint(x)', '`1.0`', 'let x = 1.0\nprint(x)'],
+  ['let x = 1,000', '`1_000`', 'let x = 1_000'],
+  ['let 2nd = 1', 'begins with a letter', 'let second = 1'],
+  ['print(1 === 1)', '`==`', 'print(1 == 1)'],
+  ['print(1 <> 2)', '`!=`', 'print(1 != 2)'],
+  ['print(1 !== 2)', '`!=`', 'print(1 != 2)'],
+  ['print(2 ** 3)', '`pow(2.0, 3.0)`', 'print(pow(2.0, 3.0))'],
+  ['print(1 = 1)', 'compare with `==`', 'print(1 == 1)'],
+  ['var n = 1\nn++', '`n += 1`', 'var n = 1\nn += 1'],
+  ['var n = 1\nn--', '`n -= 1`', 'var n = 1\nn -= 1'],
+  ['print("a" ++ "b")', 'one `+`', 'print("a" + "b", [1] + [2])'],
+  // conditions and loops
+  ['if 1 = 1 { print(1) }', 'compare with `==`', 'if 1 == 1 { print(1) }'],
+  ['if 1 is 1 { print(1) }', 'compare with `==`', 'if 1 == 1 { print(1) }'],
+  [LIST + 'if 5 not in xs { print(1) }', '`not (x in xs)`', LIST + 'if not (5 in xs) { print(1) }'],
+  ['if true: print(1)', 'between `{` and `}`', 'if true { print(1) }'],
+  ['if (true) print(1)', 'between `{` and `}`', 'if (true) { print(1) }'],
+  ['let n = 1\nif n { print(1) }', '`!= 0`', 'let n = 1\nif n != 0 { print(1) }'],
+  ['let n: int? = 1\nif n { print(1) }', '`!= none`', 'let n: int? = 1\nif n != none { print(1) }'],
+  ['let x = true ? 1 : 2', '`if ready { 1 } else { 2 }`', 'let ready = true\nlet x = if ready { 1 } else { 2 }'],
+  ['let x = 1 if true else 2', '`if ready { 1 } else { 2 }`', 'let x = if true { 1 } else { 2 }'],
+  ['if false { } elif true { }', '`else if`', 'if false { } else if true { }'],
+  ['for (var i = 0; i < 10; i++) { }', '`for i in 0..10 { ... }`', 'for i in 0..10 { print(i) }'],
+  ['for (var i = 9; i >= 0; i--) { }', '`for i in 0..10 order by i desc { ... }`', 'for i in 0..10 order by i desc { print(i) }'],
+  ['for i = 0 to 10 { }', '`for i in 0..10 { ... }`', 'for i in 0..10 { }'],
+  ['for i in range(10) { }', '`0..n`', 'let n = 10\nfor i in 0..n { }'],
+  ['for i in 10 { }', '`0..n`', 'for i in 0..10 { }'],
+  [LIST + 'for x of xs { }', '`for x in xs { ... }`', LIST + 'for x in xs { }'],
+  [LIST + 'foreach x in xs { }', '`for x in xs { ... }`', LIST + 'for x in xs { }'],
+  ['do { print(1) } while true', '`while true { ... }`', 'while true { print(1); break }'],
+  ['switch 1 { case 1: print(1) }', 'use `match`', 'let n = 1\nmatch n { 1 => print("one"), _ => print("more") }'],
+  ['match 1 { case 1 => print(1), _ => print(2) }', 'leave out the `case`', 'match 1 { 1 => print(1), _ => print(2) }'],
+  ['match 1 { 1: print(1) }', '`1 => print("one")`', 'match 1 { 1 => print("one"), _ => print(2) }'],
+  ['try { print(1) } catch { print(2) }', '`attempt { ... }`', 'attempt { print(1); reject } else { print(2) }'],
+  ['attempt { reject } catch { print(2) }', '`attempt { ... } else { ... }`', 'attempt { reject } else { print(2) }'],
+  ['throw "bad"', '`fail("...")`', 'fail("bad")'],
+  ['exit(1)', '`fail("...")`', 'fail("bad")'],
+  // text and printing
+  ['println("a")', '`print(...)`', 'print("a")'],
+  ['println!("a")', '`print(...)`', 'print("a")'],
+  ['console.log("a")', '`print(...)`', 'print("a")'],
+  ['print "a"', '`print(...)`', 'print("a")'],
+  ['echo "a"', '`print(...)`', 'print("a")'],
+  ['Print("a")', '`print`', 'print("a")'],
+  ["print('hello')", 'between two `"`', 'print("hello")'],
+  ['let x = 1\nprint(f"{x}")', 'nothing in front of it', 'let x = 1\nprint("{x}")'],
+  ['let x = 1\nprint("a" + x)', '`"{value}"`', 'let value = 1\nprint("a" + "{value}")'],
+  ['let x = 1\nprint(str(x), x.toString())', '`"{x}"`', 'let x = 1\nprint("{x}")'],
+  ['print(parseInt("5"))', '`.to_int()`', 'print("5".to_int() ?? 0)'],
+  ['print(int("5"))', '`.to_int()`', 'print("5".to_int() ?? 0)'],
+  ['print(parseFloat("5"))', '`.to_float()`', 'print("5".to_float() ?? 0.0)'],
+  ['print("a".toUpperCase())', '`.upper()`', 'print("a".upper())'],
+  ['print("A".toLowerCase())', '`.lower()`', 'print("A".lower())'],
+  ['print(" a".strip())', '`.trim()`', 'print(" a".trim())'],
+  ['print("ab".startsWith("a"))', '`.starts_with(...)`', 'print("ab".starts_with("a"))'],
+  ['print("ab".endsWith("a"))', '`.ends_with(...)`', 'print("ab".ends_with("b"))'],
+  ['print("abcd".substring(0, 3))', '`x[0..3]`', 'let x = "abcd"\nprint(x[0..3])'],
+  ['let name = input("name? ")', 'print the question first', 'print("name?")\nfn ask() -> text { return input() }'],
+  // lists
+  [LIST + 'print(xs.length)', 'use `.len`', LIST + 'print(xs.len)'],
+  [LIST + 'print(xs.size())', 'use `.len`', LIST + 'print(xs.len)'],
+  ['var xs = [1]\nxs.append(2)', '`.push(...)`', 'var xs = [1]\nxs.push(2)'],
+  ['var xs = [1]\nxs.unshift(2)', '`.insert(0, ...)`', 'var xs = [1]\nxs.insert(0, 2)'],
+  ['var xs = [1]\nxs.shift()', '`.remove(0)`', 'var xs = [1]\nxs.remove(0)'],
+  ['let xs = [1]\nxs.push(2)', '`var xs = ...`', 'var xs = [1]\nxs.push(2)'],
+  [LIST + 'print(xs.includes(1))', '`.contains(...)`', LIST + 'print(xs.contains(1))'],
+  [LIST + 'print(xs.indexOf(1))', '`first(i for i in 0..xs.len where xs[i] == x)`', LIST + 'let x = 1\nprint(first(i for i in 0..xs.len where xs[i] == x) ?? -1, "abc".find("b") ?? -1)'],
+  [LIST + 'print(xs.map(f))', '`[f(x) for x in xs]`', LIST + 'fn f(n) = n + 1\nprint([f(x) for x in xs])'],
+  [LIST + 'print(xs.filter(f))', '`[x for x in xs where ...]`', LIST + 'print([x for x in xs where x > 1])'],
+  [LIST + 'print(xs.reduce(f))', 'use `sum`', LIST + 'print(sum(x for x in xs), min(x for x in xs), max(x for x in xs))'],
+  [LIST + 'print(sorted(xs))', '`[x for x in xs order by x]`', 'var xs = [2, 1]\nprint([x for x in xs order by x])\nxs.sort()'],
+  [LIST + 'print(xs.isEmpty())', '`x.len == 0`', 'let x = [1]\nprint(x.len == 0)'],
+  [LIST + 'print(xs[0:2])', '`x[0..3]`', LIST + 'print(xs[0..2])'],
+  [LIST + 'print(xs(0))', '`xs[0]`', LIST + 'print(xs[0])'],
+  [LIST + 'print(mean(xs))', '`sum(...)`', LIST + 'print(sum(x for x in xs) / count(x for x in xs))'],
+  // numbers by chance, and the clock
+  ['print(random())', '`rand_int(6)`', 'print(rand(), rand_int(6))'],
+  ['print(randint(6))', '`rand_int(6)`', 'print(rand(), rand_int(6))'],
+  ['print(now())', '`clock()`', 'print(clock())'],
+  ['print(log(2.0))', '`ln(...)`', 'print(ln(2.0))'],
+  // brackets
+  ['print("a"))', 'closes nothing', 'print("a")'],
+  ['if true { print(1) }}', 'closes nothing', 'if true { print(1) }'],
+];
+// a name of their own comes before a word from another language
+const OWN = [
+  ['fn sizes(xs) = xs.len\nprint(size([1]))', 'did you mean `sizes`?'],
+  ['table Maps { n: int }\nlet m: Map? = none', 'did you mean `Maps`?'],
+  ['let nul = 1\nprint(nil)', 'use `none`'],
+];
+
+const runtime = new WebAssembly.Module(fs.readFileSync(new URL('../runtime/rt.wasm', import.meta.url)));
+let bad = 0;
+const say = (what, src, more) => {
+  bad++;
+  console.log(`FAIL ${what}\n${src.replace(/^/gm, '    ')}\n${more}\n`);
+};
+for (const [wrong, words, right] of [...HABITS, ...OWN]) {
+  const c = check(wrong),
+    e = c.errors[0];
+  if (c.ok) say('this has to be refused', wrong, '');
+  else if (![e.message, e.hint ?? ''].some(s => s.includes(words))) say(`the error should say ${words}`, wrong, formatError(wrong, e));
+  else if (lineCol(wrong, e.pos).line !== wrong.split('\n').length && !/^fn f\(\) \{ \}|^let x = 1\./.test(wrong)) say('the error is in another line', wrong, formatError(wrong, e));
+  if (!right) continue;
+  const r = compile(right);
+  if (!r.ok) {
+    say('the right way is refused', right, formatError(right, r.errors[0]));
+    continue;
+  }
+  try {
+    instantiate(runtime, r.bytes, r.data, { write() {} }).main();
+  } catch (x) {
+    if (!(x instanceof Stop) || !right.startsWith('fail(')) say('the right way stops', right, x.message);
+  }
+}
+console.log(
+  `${HABITS.length + OWN.length} habits from other languages: ${bad ? `${bad} problems` : 'every error says how it is done here, and that works'}`,
+);
+
+// ---- one word changed: is the first error in that line, or does it at least name it?
+const [first = 1, many = 4000, show = 0] = process.argv.slice(2).map(Number),
+  all = originals().filter(p => p.good && p.src.length < 20000),
+  share = (a, b) => (100 * a) / b;
+function places(what, rough, floor) {
+  let refused = 0,
+    on = 0,
+    named = 0;
+  const worst = new Map();
+  for (let seed = first; seed < first + many; seed++) {
+    const { R, pick } = dice(seed, 2654435761),
+      p = pick(all),
+      c = change(p.src, R, 1, { rough, lines: 0 });
+    if (c?.changes.length !== 1) continue;
+    const r = check(c.src, { load: p.load });
+    if (r.ok) continue;
+    refused++;
+    const e = r.errors[0],
+      line = lineCol(c.src, c.changes[0].pos).line;
+    if (!e.file && lineCol(c.src, e.pos).line === line) on++;
+    else if (!e.file && new RegExp(`\\bline ${line}\\b(?! of)`).test(e.also ?? '')) named++;
+    else {
+      const k = e.message.replace(/`[^`]*`/g, '`…`');
+      worst.set(k, [...(worst.get(k) ?? []), `seed ${seed}, line ${line}: ${c.src.split('\n')[line - 1].trim()}\n${formatError(c.src, e)}`]);
+    }
+  }
+  const a = share(on, refused),
+    b = share(on + named, refused);
+  console.log(
+    `${refused} programs with ${what}: the first error is in the line of the change in ${a.toFixed(1)}%, and in it or names it in ${b.toFixed(1)}%`,
+  );
+  for (const [k, xs] of [...worst].sort((x, y) => y[1].length - x[1].length).slice(0, show))
+    console.log(`\n${xs.length} times: ${k}\n${xs[0]}`);
+  if (a < floor[0] || b < floor[1]) {
+    bad++;
+    console.log(`FAIL it was at least ${floor[0]}% and ${floor[1]}% before`);
+  }
+}
+places('one word changed for another of its kind', 0, [88.5, 96.5]);
+places('one word left out, doubled or changed for anything', 100, [96, 98]);
+process.exit(bad ? 1 : 0);

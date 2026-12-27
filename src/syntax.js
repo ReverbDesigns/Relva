@@ -1,4 +1,6 @@
 // Relva: lexer and parser.  Source text -> plain-object syntax tree.
+import { goesOn, inside, noBlock, noValue } from './habits.js';
+
 export class RelvaError extends Error {
   constructor(msg, pos, hint) {
     super(msg);
@@ -76,11 +78,17 @@ const OPS = [
 const HABITS = [
   [/&&/y, 'use `and`'],
   [/\|\|/y, 'use `or`'],
-  [/\+\+/y, 'write `n += 1`'],
-  [/--(?=[ \t\r]*([\n;)}]|\/\/|$))/y, 'write `n -= 1`'],
+  [/\+\+(?=[ \t]*["\w([])/y, 'texts and lists are joined with one `+`'],
+  [/\+\+/y, (line, x) => (/\bfor\b/.test(line) ? 'a loop over numbers is `for i in 0..10 { ... }`' : `write \`${x} += 1\``)],
+  [/--(?=[ \t\r]*([\n;)}]|\/\/|$))/y, (line, x) => (/\bfor\b/.test(line) ? 'a loop that counts down is `for i in 0..10 order by i desc { ... }`' : `write \`${x} -= 1\``)],
+  [/:=/y, 'write `let n = 1` for something new, and `n = 1` to change it'],
+  [/===/y, 'write `==`'],
+  [/!==|<>/y, 'write `!=`'],
+  [/\*\*/y, 'write `pow(2.0, 3.0)`'],
   [/\/\*/y, 'a comment starts with `//` and ends with the line'],
   [/#/y, 'a comment starts with `//`'],
 ];
+const GLUED = /[A-Za-z_]\w*/y; // what stands right behind a number
 // characters that a keyboard, a word processor or a web page puts in place of plain ones
 const PLAIN = new Map([
   ...[...'“”„‟«»″'].map(c => [c, '`"`']),
@@ -168,6 +176,11 @@ export function lex(src, base = 0) {
       const s = src.slice(p, i).replace(/_/g, '');
       if (!fl && BigInt(s) > 9223372036854775807n) fail('this number does not fit in an `int`', p);
       if (fl && Number(s) === Infinity) fail('this number does not fit in a `float`', p);
+      if (src[i] === '.' && /[^.\w]/.test(src[i + 1] || ' ')) fail('this number stops after the `.`', p, `write \`${s}.0\``);
+      GLUED.lastIndex = i;
+      const w = GLUED.exec(src)?.[0];
+      if (w && !KW.has(w) && !/^(where|order|desc|from)$/.test(w))
+        fail(`\`${src.slice(p, i) + w}\` is neither a number nor a name`, p, 'a name begins with a letter');
       push(fl ? { k: 'float', v: Number(s) } : { k: 'int', v: BigInt(s) }, p);
       continue;
     }
@@ -180,7 +193,7 @@ export function lex(src, base = 0) {
       i++;
       let ch = src[i++];
       if (ch === '\\') ch = esc();
-      if (src[i] !== "'" || ch === undefined) fail("a character looks like 'a'", p);
+      if (src[i] !== "'" || ch === undefined) fail("a character looks like 'a'", p, 'a text stands between two `"`');
       i++;
       const code = ch.codePointAt(0);
       if (code > 127) fail('character literals are single bytes; use text for this one', p);
@@ -190,7 +203,9 @@ export function lex(src, base = 0) {
     for (const [re, h] of HABITS) {
       re.lastIndex = i;
       const m = re.exec(src);
-      if (m) fail(`there is no \`${m[0]}\` in Relva`, p, h);
+      if (!m) continue;
+      const line = src.slice(src.lastIndexOf('\n', p) + 1, p);
+      fail(`there is no \`${m[0]}\` in Relva`, p, typeof h === 'string' ? h : h(line, /(\w+)\s*$/.exec(line)?.[1] ?? 'n'));
     }
     const op = OPS.find(o => src.startsWith(o, i));
     if (!op) strange(p);
@@ -356,8 +371,8 @@ class Parser {
     if (this.word(w)) return this.t[this.i++];
     return null;
   }
-  need(k, what) {
-    return this.eat(k) || this.missing(what || '`' + k + '`');
+  need(k, what, h) {
+    return this.eat(k) || this.missing(what || '`' + k + '`', h);
   }
   // If the line ends too early, the mistake is at its end, and not where the next one begins. `begin`: this may be the
   // beginning of something new. Then it only counts if the line before can't end like this
@@ -369,12 +384,12 @@ class Parser {
     throw new RelvaError(`expected ${what} after \`${w.length > 30 ? '…' + w.slice(-29) : w}\``, last.end, h);
   }
   // the end of what the bracket `open` began
-  close(k, open, what) {
+  close(k, open, what, h) {
     if (this.eat(k)) return;
     const t = this.p,
       loop = this.loop?.pos > open.pos && this.loop.nl; // a `for` on a line of its own, and now a `{`: that was no list
     if ((t.nl && (BEGINS.has(t.k) || this.top())) || (t.k === '{' && loop)) this.unclosed(open);
-    this.missing(what || '`' + k + '`');
+    this.missing(what || '`' + k + '`', h);
   }
   // before the next value between the brackets that `open` began
   going(open) {
@@ -419,7 +434,7 @@ class Parser {
     if (upper(t.v))
       this.fail(
         `${what} should start with a lowercase letter`,
-        `capitals are for tables and types: try \`${t.v === t.v.toUpperCase() ? t.v.toLowerCase() : t.v[0].toLowerCase() + t.v.slice(1)}\``,
+        `capitals are for tables and types: \`${t.v === t.v.toUpperCase() ? t.v.toLowerCase() : t.v[0].toLowerCase() + t.v.slice(1)}\``,
         t,
       );
     return t;
@@ -427,7 +442,7 @@ class Parser {
   cap(what) {
     const t = this.name(what);
     if (!upper(t.v))
-      this.fail(`${what} should start with a capital letter`, `try \`${t.v[0].toUpperCase() + t.v.slice(1)}\``, t);
+      this.fail(`${what} should start with a capital letter`, `\`${t.v[0].toUpperCase() + t.v.slice(1)}\``, t);
     return t;
   }
   // ---- items
@@ -490,7 +505,7 @@ class Parser {
     const open = this.need('{');
     while (!this.ends(open)) {
       const f = this.lower('a field name');
-      this.need(':');
+      this.need(':', undefined, `a field has a name and a type: \`${f.v}: int\``);
       const o = { name: f.v, pos: f.pos };
       if (this.word('back') && kind === 'Table') {
         this.i++;
@@ -538,19 +553,33 @@ class Parser {
     this.need('fn');
     const n = this.lower('a function name'),
       params = [];
-    const open = this.need('(');
+    const open = this.need('(', undefined, `a function has round brackets, even with nothing in them: \`fn ${n.v}()\``);
     while (!this.eat(')')) {
       const mut = !!this.eat('mut'),
         p = this.lower('a parameter name');
+      if (params.some(x => x.name === p.v)) this.fail(`\`${p.v}\` is listed twice`, 'give one of them another name', p);
       params.push({ name: p.v, mut, type: this.eat(':') ? this.type() : null, pos: p.pos });
-      if (!this.at(')')) this.close(',', open, '`,` or `)`');
+      if (!this.at(')'))
+        this.close(
+          ',',
+          open,
+          '`,` or `)`',
+          this.at('id')
+            ? `the name comes first, and then the type: \`${this.p.v}: ${p.v}\``
+            : this.at('=')
+              ? 'a parameter has no value of its own: say it in every call'
+              : undefined,
+        );
     }
     const ret = this.eat('->') ? this.type() : null,
       f = { k: 'Fn', name: n.v, params, ret, pure, pos: n.pos };
     if (this.eat('=')) {
       f.expr = this.expr();
       this.end();
-    } else f.body = this.block();
+    } else
+      f.body = this.block(
+        !ret && (this.at(':') || this.at('id')) ? 'the type of what it gives back stands after an arrow: `-> int`' : undefined,
+      );
     return f;
   }
   type() {
@@ -558,12 +587,17 @@ class Parser {
     const p = this.p;
     if (this.eat('[')) {
       const of = this.type();
-      this.need(']');
+      this.need(']', undefined, 'a list of `int` is `[int]`, however long it is');
       t = { k: 'TList', of, pos: p.pos };
     } else if (this.eat('(')) {
       t = this.type();
       this.need(')');
     } else t = { k: 'TName', n: this.name('a type').v, pos: p.pos };
+    if ((this.at('<') || (this.at('[') && this.t[this.i + 1].k === ']')) && !this.p.nl)
+      this.fail(
+        `expected the end of the type here, found \`${this.p.k}\``,
+        'a list of `int` is `[int]`, and an `int` that may be missing is `int?`',
+      );
     while (this.at('?') || this.at('??')) {
       if (this.at('??') || t.k === 'TOpt') this.fail('one `?` is enough');
       this.i++;
@@ -573,10 +607,20 @@ class Parser {
   }
   // ---- statements
   end() {
-    if (!this.eat(';') && !this.p.nl && !this.at('}')) this.fail(`expected a new line before ${show(this.p)}`);
+    if (!this.eat(';') && !this.p.nl && !this.at('}')) this.more();
   }
-  block() {
-    const open = this.need('{'),
+  // a closing bracket that nothing is open for
+  closes(t) {
+    if (t.k === '}' || t.k === ')' || t.k === ']')
+      this.fail(`this \`${t.k}\` closes nothing`, 'it is one too many, or the opening one in front of it is missing', t);
+  }
+  more() {
+    const [before, last, t, next] = [-2, -1, 0, 1].map(n => this.t[this.i + n]);
+    this.closes(t);
+    this.fail(`expected a new line before ${show(t)}`, goesOn(last, before, t, next));
+  }
+  block(h) {
+    const open = this.need('{', undefined, h || noBlock(this.p)),
       d = this.depth;
     this.depth = 0;
     const ss = [];
@@ -594,10 +638,18 @@ class Parser {
       case 'let':
       case 'var': {
         this.i++;
+        if (this.at('mut')) this.fail('there is no `let mut` in Relva', 'a variable that may change begins with `var`');
         const n = this.at('_') ? (this.i++, { v: '_', pos }) : this.lower('a variable name');
         const type = this.eat(':') ? this.type() : null;
         if (!this.at('='))
-          this.fail(`\`${n.v}\` needs a starting value`, 'there are no uninitialized variables: add `= ...`');
+          this.fail(
+            `\`${n.v}\` needs a starting value`,
+            this.at(',')
+              ? 'give every variable a line of its own'
+              : this.at('id') && !this.p.nl && !type
+                ? `a type stands after a \`:\`, as in \`${n.v}: ${this.p.v} = ...\``
+                : 'there are no uninitialized variables: add `= ...`',
+          );
         const eq = this.t[this.i++],
           below = this.p.nl,
           init = this.expr(),
@@ -610,8 +662,7 @@ class Parser {
       case 'if':
       case 'match': {
         const e = this.primary();
-        if (!this.p.nl && !this.at('}') && !this.at(';') && !this.at('eof'))
-          this.fail(`expected a new line before ${show(this.p)}`);
+        if (!this.p.nl && !this.at('}') && !this.at(';') && !this.at('eof')) this.more();
         return { k: 'ExprS', e, pos };
       }
       case 'while': {
@@ -659,6 +710,10 @@ class Parser {
       }
       case '{':
         return { k: 'Block', body: this.block(), pos };
+      case '}':
+      case ')':
+      case ']':
+        return this.closes(t);
       case 'else':
         this.fail('there is no `if` in front of this `else`', 'the block of the `if` has to end with a `}` right before it');
       case 'fn':
@@ -701,8 +756,12 @@ class Parser {
   gen() {
     const pos = this.p.pos,
       vars = [this.at('_') ? (this.i++, '_') : this.lower('a loop variable').v];
-    if (this.eat(',')) vars.push(this.lower('a loop variable').v);
-    this.need('in');
+    if (this.eat(',')) {
+      const v = this.lower('a loop variable');
+      if (v.v === vars[0]) this.fail(`\`${v.v}\` is listed twice`, 'the first name counts the rounds, the second one is the value', v);
+      vars.push(v.v);
+    }
+    this.need('in', undefined, `a loop is \`for ${vars[0]} in ${this.at('=') ? '0..10' : 'xs'} { ... }\``);
     let src = this.expr();
     if (this.at('..') || this.at('..=')) {
       const op = this.t[this.i++].k;
@@ -804,6 +863,10 @@ class Parser {
         same = !t.nl || this.depth;
       if (t.k === '.' || t.k === '?.') {
         this.i++;
+        const w = !this.p.nl && this.p.k,
+          whose = e.k === 'Name' ? e.n : '...';
+        if (w === 'new') this.fail(`expected a field name here, found \`new\``, `a row is made with \`new ${whose}(...)\``);
+        if (w === 'delete') this.fail(`expected a field name here, found \`delete\``, `a row is deleted with \`delete ${whose}\``);
         const n = this.name('a field name');
         e = { k: 'Field', e, n: n.v, opt: t.k === '?.', pos: n.pos };
         if (this.at('(') && !this.p.nl) e = this.call(e, n.pos);
@@ -821,7 +884,7 @@ class Parser {
           e = { k: 'Index', e, i: a, more: ix.slice(1), pos: t.pos };
         }
         this.depth--;
-        this.close(']', t);
+        this.close(']', t, undefined, this.at(':') ? 'write `x[0..3]` for the part from 0 up to 3, without 3' : undefined);
       } else if (t.k === '!' && !t.nl) {
         this.i++;
         e = { k: 'Unwrap', e, pos: t.pos };
@@ -842,7 +905,15 @@ class Parser {
       a.e = this.expr();
       if (this.at('for')) a.gens = this.gens();
       args.push(a);
-      if (!this.at(')')) this.close(',', open, '`,` or `)`');
+      if (!this.at(')'))
+        this.close(
+          ',',
+          open,
+          '`,` or `)`',
+          this.at('=') && a.e.k === 'Name'
+            ? `a value gets its name with a \`:\`, as in \`${a.e.n}: ...\``
+            : inside(this.t[this.i - 1], this.p),
+        );
     }
     this.i++;
     this.depth--;
@@ -892,7 +963,7 @@ class Parser {
         this.depth++;
         const e = this.expr();
         this.depth--;
-        this.close(')', t);
+        this.close(')', t, undefined, this.at(',') ? 'several values together are a list `[1, 2]`, or a `struct`' : undefined);
         return e.k === 'Bin' ? { ...e, paren: true } : e;
       }
       case '[':
@@ -930,7 +1001,12 @@ class Parser {
             pats = [this.pat()];
           while (this.eat('|')) pats.push(this.pat());
           const guard = this.eat('if') ? this.expr() : null;
-          this.need('=>');
+          const last = this.t[this.i - 1];
+          this.need(
+            '=>',
+            undefined,
+            last.v === 'case' ? 'leave out the `case`' : 'an arm looks like this: `1 => print("one")`',
+          );
           const a = { pats, guard, pos: apos };
           if (this.at('{')) a.body = this.block();
           else {
@@ -947,7 +1023,7 @@ class Parser {
       }
     }
     this.i--;
-    return this.missing('a value', undefined, true);
+    return this.missing('a value', noValue(t, this.t[this.i + 1]), true);
   }
   stmtNoEnd() {
     const t = this.p;

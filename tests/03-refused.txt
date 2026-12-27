@@ -759,8 +759,74 @@ let counter = 1
 print(coutner)
 //! did you mean `counter`?
 //! see: `counter` is in line 1
+=== what was renamed in one place, and nothing else uses
+let price = 5
+fn pay(n: int) { print(n) }
+table Town { n: int }
+print(cost)
+buy(1)
+new City(1)
+let c: City? = none
+//! there is nothing called `cost` here
+//! did you mean `price`?
+//! see: `price` is in line 1
+//! did you mean `pay`?
+//! see: `pay` is in line 2
+//! there is no table called `City`
+//! did you mean `Town`?
+//! see: `Town` is in line 3
+//! there is no type called `City`
+=== two names that nothing uses, so nobody can say which one was meant
+let price = 5
+let sum_of_all = 6
+print(cost)
+//! there is nothing called `cost` here
+//0 did you mean
+=== the type that a function, a field or a list wants is named, also deep inside a value
+struct S {
+  xs: [float]
+}
+fn f() -> [text] {
+  return [1]
+}
+let s = S(["a"])
+var ys: [int] = []
+
+ys.push("b")
+//! see: `f` is in line 4
+//! see: `xs` is in line 2
+//! see: `ys` is in line 8
+=== both sides of a sum or a comparison are named
+let a = 1
+let b = "b"
+print(a + b)
+print(a == b)
+print(a == none)
+//! see: `a` is in line 1, and `b` is in line 2
+//! I can't compare `int` with `text`
+//! a value of the type `int` is never missing
+=== a back list of something that isn't a table
+table A { bs: back B.a }
+struct B { a: A }
+//! there is no table called `B`
+//! `B` is a struct
+//! see: `B` is in line 2
+=== a name can't be given twice in one pattern
+enum E { P(a: int, b: int), Q }
+match P(1, 2) { P(x, x) => print(x), Q => print(0) }
+match P(1, 2) { P(_, _) => print(1), Q => print(0) }
+//! `x` is listed twice
+//0 `_` is listed twice
+=== nor for two parameters
+fn f(a: int, a: text) { print(a) }
+//! `a` is listed twice
+//! line 1:14
+=== nor in one loop
+for i, i in [1, 2] { print(i) }
+//! `i` is listed twice
 === a short name isn't taken for another short one
 struct Foot { n: int }
+let b = Foot(1)
 let a: Fxx = 1
 //! there is no type called `Fxx`
 //0 did you mean

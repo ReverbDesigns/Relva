@@ -1,6 +1,7 @@
 // Relva: names, types, and the safety rules.  Syntax tree -> typed tree ("HIR").
 //   HIR expressions have {h, t}; statements have {s}; patterns have {p}; loops sources have {gen}.
 import { RelvaError } from './syntax.js';
+import { TYPE_HINTS, CALL_HINTS, METHOD_HINTS, VALUE_HINTS } from './habits.js';
 import {
   Types,
   INT,
@@ -106,27 +107,10 @@ export const BUILTINS = new Set([
   ...Object.keys(BASE),
 ]);
 
-// types from other languages, and what they are called here
-const ELSEWHERE = new Map(
-  Object.entries({
-    f64: '`float`',
-    double: '`float`',
-    i64: '`int`',
-    integer: '`int`',
-    number: '`int` or `float`',
-    u8: '`byte`',
-    char: '`byte`, or `text` for more than one letter',
-    boolean: '`bool`',
-    string: '`text`',
-    String: '`text`',
-    str: '`text`',
-  }),
-);
-
 const like = g => (g ? `did you mean \`${g}\`?` : undefined);
-function near(name, options) {
+function near(name, options, most = 2) {
   let best = null,
-    bd = name.length < 5 ? 2 : 3; // two slips in a short word make it another word
+    bd = Math.min(name.length < 5 ? 2 : 3, most + 1); // two slips in a short word make it another word
   if (name.length < 3) return null;
   for (const o of options) {
     const d = slips(name.toLowerCase(), o.toLowerCase());
@@ -186,6 +170,27 @@ export class Checker {
     const x = h.h === 'Wrap' ? h.e : h,
       d = x.h === 'Var' ? x.v : x.h === 'Col' || x.h === 'Fld' || x.h === 'Back' ? x.f : x.h === 'Call' ? x.fn.decl : null;
     return d?.pos ? [d.name, d.pos] : null;
+  }
+  // `see` is what asks for the type `t`, while `f` looks at a value for it. `fit()` needs it for a part of the value, such
+  // as one item of a list
+  because(t, see, f) {
+    const why = this.why;
+    this.why = { t, see };
+    try {
+      return f();
+    } finally {
+      this.why = why;
+    }
+  }
+  whose(want) {
+    let t = this.why?.t;
+    while (t && t !== want) t = t.k === 'opt' || t.k === 'list' ? t.of : null;
+    return t ? this.why.see : null;
+  }
+  // the one name that nothing uses, if a name is missing: somebody has renamed it here, and not everywhere
+  unused(names) {
+    const all = [...names].filter(n => !/^(main|frame)$/.test(n) && this.mod.text.match(new RegExp(`\\b${n}\\b`, 'g'))?.length === 1);
+    return all.length === 1 ? all[0] : null;
   }
   guard(f) {
     const { fx, mod } = this;
@@ -520,11 +525,13 @@ export class Checker {
     if (BASE[a.n]) return BASE[a.n];
     const d = this.named(a.n);
     if (!d) {
-      const g = near(a.n, [...Object.keys(BASE), ...this.types.keys()]);
+      const own = near(a.n, this.types.keys(), 1),
+        g = near(a.n, [...Object.keys(BASE), ...this.types.keys()]) || this.unused(this.types.keys());
       this.err(
         `there is no type called \`${a.n}\``,
         a.pos,
-        ELSEWHERE.get(a.n) || (g && `did you mean \`${g}\`?`),
+        like(own) || TYPE_HINTS.get(a.n) || like(g),
+        this.placeOf(this.types.get(own || (!TYPE_HINTS.has(a.n) && g))),
       );
     }
     return d.k === 'table' ? this.ty.link(d) : d.k === 'struct' ? this.ty.struct(d) : this.ty.enum(d);
@@ -566,9 +573,15 @@ export class Checker {
   back(o, f) {
     const t = this.types.get(f.back.table),
       pos = f.back.pos;
-    if (!t || t.k !== 'table') this.err(`there is no table called \`${f.back.table}\``, pos);
+    if (!t || t.k !== 'table') this.noTable(f.back.table, pos);
     const l = t.fields.find(x => x.name === f.back.field);
-    if (!l || l.back) this.err(`table \`${t.name}\` has no field \`${f.back.field}\``, pos);
+    if (!l || l.back)
+      this.err(
+        `table \`${t.name}\` has no field \`${f.back.field}\``,
+        pos,
+        like(near(f.back.field, t.ast.fields.filter(x => !x.back).map(x => x.name))),
+        [t.name, t.pos],
+      );
     if (!l.t) return; // its own type was refused already
     const lt = l.t.k === 'opt' ? l.t.of : l.t;
     if (lt.k !== 'link' || lt.table !== o)
@@ -576,6 +589,7 @@ export class Checker {
         `\`${t.name}.${l.name}\` does not point at \`${o.name}\``,
         pos,
         `\`back\` lists the rows whose link points here, so \`${t.name}.${l.name}\` must have type \`${o.name}\` or \`${o.name}?\``,
+        [l.name, l.pos],
       );
     if (l.chain) this.err(`\`${t.name}.${l.name}\` already has a \`back\` field: \`${o.name}.${l.chain.name}\``, pos);
     f.link = l;
@@ -673,7 +687,9 @@ export class Checker {
       const say = !d.ret;
       if (d.expr) {
         this.fx.okCall = d.expr;
-        const h = inst.ret ? this.fit(this.ex(d.expr, inst.ret), inst.ret, d.expr.pos) : this.ex(d.expr);
+        const see = [d.name, d.pos],
+          v = this.because(inst.ret, see, () => this.ex(d.expr, inst.ret || undefined)),
+          h = inst.ret ? this.fit(v, inst.ret, d.expr.pos, see) : v;
         if (h.t === NONE)
           this.err('I cannot tell what kind of optional this is', d.expr.pos, 'write the return type with `->`');
         if (!inst.ret) {
@@ -685,13 +701,13 @@ export class Checker {
       } else {
         if (say) inst.infer = true;
         const want = inst.ret && inst.ret !== UNIT ? inst.ret : null;
-        const b = this.block(d.body, want, !!want);
+        const b = this.because(want, [d.name, d.pos], () => this.block(d.body, want, !!want));
         if (!inst.ret) {
           inst.ret = UNIT;
           inst.bad = this.fx.failed;
         }
         if (want && !b.dead && (!b.val || b.t === UNIT))
-          this.err(`\`${d.name}\` promises \`${tstr(want)}\` but can reach the end without returning one`, d.pos);
+          this.err(`\`${d.name}\` promises \`${tstr(want)}\` but can reach the end without returning one`, d.pos, 'every way through it needs a `return`, or a `fail(...)`');
         if (!b.dead) this.mutsStrong(d.pos);
         inst.body = b;
       }
@@ -929,7 +945,11 @@ export class Checker {
       this.err(
         e.t.k === 'back' ? `\`${s.name}\` can't hold a back-link list directly` : 'this has no value to store',
         s.init.pos,
-        e.t.k === 'back' || e.t.k === 'tableref' ? 'loop over it, or copy it with `[x for x in ...]`' : undefined,
+        e.t.k === 'back' || e.t.k === 'tableref'
+          ? 'loop over it, or copy it with `[x for x in ...]`'
+          : e.fn
+            ? `a function that gives something back has a type for it, and a \`return\`: \`fn ${e.fn.name}(...) -> int\``
+            : undefined,
       );
     return { s: 'Let', v: this.declare(s.name, e.t, s.pos, s.mut), e };
   }
@@ -941,7 +961,11 @@ export class Checker {
       this.err(
         'this value is computed and then thrown away',
         s.e.pos,
-        s.e.k === 'Bin' && s.e.op === '==' ? 'did you mean `=`?' : 'store it with `let`, or remove it',
+        s.e.k === 'Bin' && s.e.op === '=='
+          ? 'did you mean `=`?'
+          : this.fx.inst?.ret && this.fx.inst.ret === e.t
+            ? 'write `return` in front of it to give it back, or remove it'
+            : 'store it with `let`, or remove it',
       );
     if (e.h === 'B' && (e.f === 'write_file' || e.f === 'append_file'))
       this.err(`\`${e.f}\` can fail, and nothing here notices`, s.e.pos, `\`if not ${e.f}(...) { fail("...") }\``);
@@ -967,10 +991,11 @@ export class Checker {
         pt = this.guardless(() => this.place(s.place).t);
         this.load(st);
       }
-      v = this.ex(s.e, pt);
+      const p0 = pre ? { h: 'Var', v: pre } : null;
+      v = this.because(pt, pre && this.origin(p0), () => this.ex(s.e, pt));
       if (pre) {
         this.canChange(pre, s.place.pos);
-        v = this.fit(v, pre.t, s.e.pos);
+        v = this.fit(v, pre.t, s.e.pos, this.origin(p0));
         this.fx.weak.delete(pre);
         return { s: 'Assign', place: { h: 'Var', v: pre, t: pre.t }, e: v, op: '' };
       }
@@ -1007,6 +1032,7 @@ export class Checker {
           `\`${word} let\` needs something that can be \`none\`, but this is always \`${tstr(e.t)}\``,
           c.e.pos,
           e.t.k === 'none' ? undefined : `use a plain \`let ${c.name} = ...\``,
+          this.origin(e),
         );
       return { cond: 1, v: this.declare(c.name, e.t.of, c.pos), e };
     });
@@ -1216,7 +1242,8 @@ export class Checker {
       );
     if (s.e) {
       this.fx.okCall = s.e;
-      e = this.ex(s.e, inst.ret || undefined);
+      const see = [inst.name, inst.decl.pos];
+      e = this.because(inst.ret, see, () => this.ex(s.e, inst.ret || undefined));
       if (inst.decl.top) this.err('top-level code has nobody to return a value to', s.pos);
       if (!inst.ret) {
         if (e.t === NONE || e.t === UNIT) this.err('write the return type of this function with `->`', s.pos);
@@ -1225,7 +1252,7 @@ export class Checker {
       }
       if (inst.ret === UNIT)
         this.err(`\`${inst.name}\` does not return a value`, s.pos, `add \`-> ${tstr(e.t)}\` to its first line`);
-      e = this.fit(e, inst.ret, s.e.pos);
+      e = this.fit(e, inst.ret, s.e.pos, see);
     } else if (inst.ret && inst.ret !== UNIT) this.err(`\`return\` needs a value of type \`${tstr(inst.ret)}\``, s.pos);
     else inst.ret = UNIT;
     this.mutsStrong(s.pos);
@@ -1260,6 +1287,7 @@ export class Checker {
           e.t.k === 'opt' && e.t.of.k === 'link'
             ? 'check it first with `if let`'
             : 'other values clean up after themselves',
+          this.placeOf(e.t.d),
         );
       return { s: 'Delete', e };
     };
@@ -1274,7 +1302,7 @@ export class Checker {
   }
   sClear(s) {
     const t = this.types.get(s.table);
-    if (t?.k !== 'table') this.err(`there is no table called \`${s.table}\``, s.pos);
+    if (t?.k !== 'table') this.noTable(s.table, s.pos);
     return { s: 'Clear', table: t };
   }
   sCommit(s) {
@@ -1403,7 +1431,9 @@ export class Checker {
     } else if (isNum(h.t) && isNum(want)) hint = `convert it: \`${tstr(want)}(...)\``;
     else if (want === TEXT) hint = 'put it in text: `"{value}"`';
     else if (h.t.k === 'back') hint = 'copy it with `[x for x in ...]`';
-    this.err(`expected \`${tstr(want)}\`, found \`${tstr(h.t)}\``, pos, hint, to, this.origin(h));
+    else if (want === BOOL && isNum(h.t)) hint = 'compare it, for example with `!= 0`';
+    else if (want === BOOL && h.t.k === 'opt') hint = 'compare it with `!= none`';
+    this.err(`expected \`${tstr(want)}\`, found \`${tstr(h.t)}\``, pos, hint, to ?? this.whose(want), this.origin(h));
   }
 
   // ---- expressions
@@ -1474,7 +1504,7 @@ export class Checker {
       }
       if (this.fns.has(n) || BUILTINS.has(n)) this.err(`\`${n}\` is a function`, e.pos, `call it: \`${n}(...)\``);
       const names = [...this.fx.scopes.flatMap(s => [...s.keys()]), ...this.consts.keys()],
-        g = near(n, names);
+        g = near(n, names) || (VALUE_HINTS.has(n) ? null : this.unused(names));
       if (
         this.mod === this.files[0] &&
         this.ast.top.some(s => s.name === n && /^Let/.test(s.k)) &&
@@ -1488,7 +1518,7 @@ export class Checker {
       this.err(
         `there is nothing called \`${n}\` here`,
         e.pos,
-        n === 'null' || n === 'nil' ? 'use `none`' : g ? `did you mean \`${g}\`?` : `create it with \`let ${n} = ...\``,
+        VALUE_HINTS.get(n) || like(g) || `create it with \`let ${n} = ...\``,
         g && [g, (this.seek(g) ?? this.consts.get(g)).pos],
       );
     }
@@ -1500,11 +1530,12 @@ export class Checker {
     }
     const d = this.named(n);
     if (d?.k === 'table') return { h: 'TableRef', table: d, t: { k: 'tableref', key: d.sym, name: `the table ${n}` } };
-    const g = near(n, [...this.types.keys(), ...this.variants.keys()]);
+    const g = near(n, [...this.types.keys(), ...this.variants.keys()]) || (VALUE_HINTS.has(n) ? null : this.unused(this.types.keys()));
     this.err(
       d ? `\`${n}\` is a type, not a value` : `there is nothing called \`${n}\``,
       e.pos,
-      d?.k === 'struct' ? `make one: \`${n}(...)\`` : g ? `did you mean \`${g}\`?` : undefined,
+      d?.k === 'struct' ? `make one: \`${n}(...)\`` : like(g) || VALUE_HINTS.get(n),
+      this.placeOf(d ?? this.types.get(g)),
     );
   }
   pickVariant(n, want, pos, soft) {
@@ -1684,7 +1715,13 @@ export class Checker {
         this.err(
           `I can't compare \`${tstr(a.t)}\` with \`${tstr(b.t)}\``,
           e.pos,
-          isNum(a.t) && isNum(b.t) ? `convert one side: \`${tstr(isFloat(a.t) ? a.t : b.t)}(...)\`` : undefined,
+          isNum(a.t) && isNum(b.t)
+            ? `convert one side: \`${tstr(isFloat(a.t) ? a.t : b.t)}(...)\``
+            : a.t === NONE || b.t === NONE
+              ? `a value of the type \`${tstr(a.t === NONE ? b.t : a.t)}\` is never missing`
+              : undefined,
+          this.origin(a),
+          this.origin(b),
         );
     }
     if (eq ? a.t.k === 'back' || a.t.k === 'tableref' || a.t === UNIT || a.t === NONE : !(isNum(a.t) || a.t === TEXT))
@@ -1713,6 +1750,8 @@ export class Checker {
           `I can't use \`${op}\` between \`${tstr(a.t)}\` and \`${tstr(b.t)}\``,
           pos,
           isNum(va ? b.t : a.t) ? `numbers never convert silently: write \`${tstr(va || vb)}(...)\`` : undefined,
+          this.origin(a),
+          this.origin(b),
         );
       return { h: 'VArith', op, a, b, t: va ? a.t : b.t, et: va || vb };
     }
@@ -1733,6 +1772,8 @@ export class Checker {
             : a.t === TEXT || b.t === TEXT
               ? 'put values in text with `"{value}"`'
               : undefined,
+        this.origin(a),
+        this.origin(b),
       );
     }
     if (['&', '|', '^', '<<', '>>'].includes(op) && !isInt(a.t)) this.err(`\`${op}\` needs whole numbers`, pos);
@@ -1745,6 +1786,7 @@ export class Checker {
         `\`!\` is for things that can be \`none\`, but this is always \`${tstr(x.t)}\``,
         e.pos,
         'remove the `!`',
+        this.origin(x),
       );
     return { h: 'Unwrap', e: x, t: x.t.of, pos: e.pos };
   }
@@ -1760,7 +1802,7 @@ export class Checker {
     }
     const x = this.ex(e.e);
     if (e.opt) {
-      if (x.t.k !== 'opt') this.err('`?.` is for things that can be `none`', e.pos, 'use a plain `.`');
+      if (x.t.k !== 'opt') this.err('`?.` is for things that can be `none`', e.pos, 'use a plain `.`', this.origin(x));
       const v = this.scoped(() => this.declare('_opt', x.t.of, e.pos)),
         f = this.member({ h: 'Var', v, t: v.t }, e.n, e.pos);
       const isO = f.t.k === 'opt',
@@ -1801,6 +1843,7 @@ export class Checker {
           pos,
           g ? `did you mean \`${g}\`?` : `it has: ${d.fields.map(y => y.name).join(', ')}`,
           [d.name, d.pos],
+          this.origin(x),
         );
       }
       if (f.back) return { h: 'Back', row: x, f, t: f.t };
@@ -1809,7 +1852,11 @@ export class Checker {
     this.err(
       `\`${tstr(t)}\` has no field \`${n}\``,
       pos,
-      ['list', 'text'].includes(t.k) ? `to call a function on it write \`.${n}(...)\`` : undefined,
+      t.k === 'tableref'
+        ? `the fields belong to its rows: \`for x in ${t.name.slice(10)} { print(x) }\``
+        : ['list', 'text'].includes(t.k)
+          ? METHOD_HINTS.get(n) || `to call a function on it write \`.${n}(...)\``
+          : undefined,
     );
   }
   len(x) {
@@ -1896,7 +1943,8 @@ export class Checker {
         if (!f) this.err(`${what} has only ${fs.length} field${fs.length === 1 ? '' : 's'}`, a.pos, undefined, whence);
       }
       if (out.has(f)) this.err(`\`${f.name}\` is given twice`, a.pos);
-      out.set(f, this.fit(this.ex(a.e, f.t), f.t, a.e.pos, [f.name, f.pos]));
+      const see = [f.name, f.pos];
+      out.set(f, this.fit(this.because(f.t, see, () => this.ex(a.e, f.t)), f.t, a.e.pos, see));
     }
     const missing = [],
       order = [...out.keys()];
@@ -1917,17 +1965,22 @@ export class Checker {
       );
     return { vals, order: order.map(f => fs.indexOf(f)) };
   }
+  noTable(name, pos, more = '') {
+    const d = this.types.get(name),
+      g = d ? null : near(name, this.tables.map(t => t.name)) || this.unused(this.tables.map(t => t.name));
+    this.err(
+      `there is no table called \`${name}\``,
+      pos,
+      d ? `\`${name}\` is ${d.k === 'enum' ? 'an enum' : 'a struct'}${more}` : TYPE_HINTS.get(name) || like(g),
+      this.placeOf(d ?? this.types.get(g)),
+    );
+  }
+  placeOf(d) {
+    return d?.pos ? [d.name, d.pos] : null;
+  }
   eNew(e) {
     const d = this.types.get(e.table);
-    if (d?.k !== 'table')
-      this.err(
-        `there is no table called \`${e.table}\``,
-        e.pos,
-        d
-          ? `\`${e.table}\` is ${d.k === 'enum' ? 'an enum' : 'a struct'}, and its values are made without \`new\``
-          : like(near(e.table, this.tables.map(t => t.name))),
-        d && [d.name, d.pos],
-      );
+    if (d?.k !== 'table') this.noTable(e.table, e.pos, ', and its values are made without `new`');
     const { vals, order } = this.fill(d, e.args, e.pos, `\`${d.name}\``);
     return { h: 'New', table: d, vals, order, t: this.ty.link(d), pos: e.pos };
   }
@@ -2146,6 +2199,8 @@ export class Checker {
         return { p: 'wild' };
       case 'PBind':
         if (noBind) this.err("names can't be used together with `|`", p.pos);
+        if (p.n !== '_' && this.fx.scopes.at(-1).has(p.n))
+          this.err(`\`${p.n}\` is listed twice`, p.pos, 'write `_` for what you don\'t need');
         return { p: 'bind', v: this.declare(p.n, t, p.pos) };
       case 'PNone':
         if (t.k !== 'opt') this.err(`\`${tstr(t)}\` is never \`none\``, p.pos);
@@ -2257,12 +2312,12 @@ export class Checker {
       }
       if (d?.k === 'table')
         this.err(`rows are made with \`new\``, e.pos, `write \`new ${name}(...)\``, [d.name, d.pos]);
+      const small = name[0].toLowerCase() + name.slice(1),
+        known = this.fns.has(small) || BUILTINS.has(small);
       this.err(
         `there is nothing called \`${name}\``,
         e.pos,
-        near(name, [...this.types.keys(), ...this.variants.keys()])
-          ? `did you mean \`${near(name, [...this.types.keys(), ...this.variants.keys()])}\`?`
-          : undefined,
+        like(near(name, [...this.types.keys(), ...this.variants.keys()]) || (known && small)) || CALL_HINTS.get(name),
       );
     }
     const d = this.fnOf(f);
@@ -2275,9 +2330,22 @@ export class Checker {
           x.hint = `after a dot, \`${name}\` is the built-in one. Yours is called like this: \`${name}(...)\``;
         throw x;
       }
-    if (this.find(name)) this.err(`\`${name}\` is a value, not a function`, e.pos);
-    const g = near(name, [...this.fns.keys(), ...BUILTINS]);
-    this.err(`there is no function called \`${name}\``, e.pos, g ? `did you mean \`${g}\`?` : undefined);
+    const v = this.seek(name);
+    if (v)
+      this.err(
+        `\`${name}\` is a value, not a function`,
+        e.pos,
+        v.t.k === 'list' || v.t === TEXT ? `one of its values is \`${name}[0]\`` : undefined,
+        [name, v.pos],
+      );
+    const own =
+      near(name, this.fns.keys()) || ((f.k === 'Field' ? METHOD_HINTS : CALL_HINTS).has(name) ? null : this.unused(this.fns.keys()));
+    this.err(
+      `there is no function called \`${name}\``,
+      e.pos,
+      like(own) || (f.k === 'Field' ? METHOD_HINTS : CALL_HINTS).get(name) || like(near(name, BUILTINS)),
+      own && [own, this.fns.get(own).pos],
+    );
   }
   variant(v, args, pos) {
     const { vals, order } = this.fill({ fields: v.fields, name: v.name, pos: v.ast.pos }, args, pos, `\`${v.name}\``);
@@ -2321,8 +2389,9 @@ export class Checker {
         return;
       }
       if (a.mut) this.err(`\`${d.name}\` doesn't change this value`, a.pos, 'remove `mut`');
-      let h = this.ex(a.e, pt);
-      if (pt) h = this.fit(h, pt, a.e.pos, [d.name, d.pos]);
+      const see = [d.name, d.pos];
+      let h = this.because(pt, see, () => this.ex(a.e, pt));
+      if (pt) h = this.fit(h, pt, a.e.pos, see);
       else {
         if (h.t === NONE) this.err('I cannot tell what kind of optional this is', a.pos);
         if (h.t.k === 'back' || h.t.k === 'tableref' || h.t === UNIT)
@@ -2439,7 +2508,7 @@ export class Checker {
       return B('clock', [], FLOAT);
     }
     if (n === 'input') {
-      need(0);
+      need(0, 'print the question first: `input()` only reads a line');
       return B('input', [], TEXT);
     }
     if (n === 'args') {
@@ -2600,15 +2669,17 @@ export class Checker {
       if (LISTMUT.hasOwnProperty(n)) {
         need(LISTMUT[n] + 1);
         this.checkPlace(x0, A[0].pos, true);
-        const P = (as, r) => ({ h: 'B', f: n, place: x0, args: as, t: r, pos });
-        if (n === 'push') return P([arg(1, el)], UNIT);
+        const P = (as, r) => ({ h: 'B', f: n, place: x0, args: as, t: r, pos }),
+          of = this.origin(this.root(x0)),
+          item = (i, t) => this.fit(this.because(t, of, () => this.ex(A[i], t)), t, A[i].pos, of);
+        if (n === 'push') return P([item(1, el)], UNIT);
         if (n === 'pop') {
           if (el.k === 'opt') this.err('`pop` on a list of optionals is confusing', pos);
           return P([], this.ty.opt(el));
         }
-        if (n === 'insert') return P([arg(1, INT), arg(2, el)], UNIT);
+        if (n === 'insert') return P([arg(1, INT), item(2, el)], UNIT);
         if (n === 'remove') return P([arg(1, INT)], el);
-        if (n === 'extend') return P([arg(1, t)], UNIT);
+        if (n === 'extend') return P([item(1, t)], UNIT);
         if (n === 'swap') return P([arg(1, INT), arg(2, INT)], UNIT);
         if (n === 'sort' && !isNum(el) && el !== TEXT)
           this.err(`I don't know how to sort \`${tstr(el)}\``, pos, '`xs = [x for x in xs order by x.something]`');
@@ -2625,7 +2696,11 @@ export class Checker {
         { pos, a: A[0], b: A[0] },
       );
     }
-    this.err(`\`${n}\` doesn't work on \`${tstr(x0.t)}\``, pos);
+    this.err(
+      `\`${n}\` doesn't work on \`${tstr(x0.t)}\``,
+      pos,
+      n === 'push' && x0.t.k === 'tableref' ? `write \`new ${x0.t.name.slice(10)}(...)\`` : undefined,
+    );
   }
 
   // ---- effects: which columns does each function read and write, and through which rows?
