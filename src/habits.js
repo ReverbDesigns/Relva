@@ -97,6 +97,7 @@ const STARTS = words([
   ],
   ['impl trait extends', 'a function belongs to no type: `fn bark(d: Dog)` can be called as `d.bark()`'],
   ['throw raise', '`fail("...")` stops the program with a message, and `reject` takes back an `attempt`'],
+  ['elif elsif elseif', 'use `else if`'],
   ['remove free del destroy drop', 'use `delete`'],
   ['public export private static', 'write `pub fn` for a function that other files may use'],
 ]);
