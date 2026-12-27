@@ -4145,11 +4145,11 @@ export class Lower {
         const room = this.loc('i32'),
           most = this.long - 1;
         this.set(room, this.roomFor(this.size(P, x)));
-        // in an `attempt`, a short list stays short while that leaves a quarter of its room free: the place of each row
-        // in a long one would have to be saved
+        // in an `attempt`, a short list stays short for as long as it would outside: the place of each row in a long one
+        // would have to be saved
         if (this.trail)
           this.iff(this.not(this.isLong(x)), () =>
-            this.iff(B('and', 'i32', cmp('gt', room, I(most)), cmp('lt', n, I(most - (most >> 2)))), () =>
+            this.iff(B('and', 'i32', cmp('gt', room, I(most)), cmp('lt', n, I(most - (most >> 4)))), () =>
               this.set(room, I(most)),
             ),
           );

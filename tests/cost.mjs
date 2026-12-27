@@ -255,8 +255,8 @@ print(y / x * 100.0)`, '%'],
 ${linedUp(50)}
 fn out(js: [J]) -> int = attempt { for j in js { j.t = none }; reject 1 }
 ${ENDS_TO_MIDDLES}`, '%'],
-  ['a try that takes a row out of 100 back lists of 40 and puts it back: the first one, next to the 21st', 200, 0, `
-${linedUp(40)}
+  ['a try that takes a row out of 100 back lists of 56 and puts it back: the first one, next to the 29th', 200, 0, `
+${linedUp(56)}
 fn out(js: [J]) -> int = attempt { for j in js { if let t = j.t { j.t = none; j.t = t } }; reject 1 }
 ${ENDS_TO_MIDDLES}`, '%'],
 ];

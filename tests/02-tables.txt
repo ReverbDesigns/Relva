@@ -768,6 +768,65 @@ let ns = [j.n for j in one.js]
 print(ns.len, all(ns[i] == i + 5 for i in 0..ns.len))
 //> 299
 //> 8995 true
+=== random changes to lists of back-links, inside attempts and outside, next to a copy that is kept by hand
+seed(25)
+table T { id: int key, js: back J.t, want: [int] = [] }
+table J { t: T?, n: int }
+table Next { id: int key, n: int }
+new Next(0, 0)
+for i in 0..5 { new T(i) }
+fn dice(n: int) -> int = int(rand() * float(n))
+fn some() -> T = T[dice(5)]!
+fn right() -> bool = all([j.n for j in t.js] == t.want for t in T)
+fn add(t: T, m: int) { let next = Next[0]!; for k in 0..m { new J(t, next.n); t.want.push(next.n); next.n += 1 } }
+// the row at this place goes to another list, to the end of its own, or to none
+fn move(t: T, at: int, to: T?) {
+  let js = [j for j in t.js]
+  if at < 0 or at >= js.len { return }
+  let j = js[at]
+  t.want = [n for n in t.want where n != j.n]
+  if to == t { j.t = none }
+  j.t = to
+  if let to = to { to.want.push(j.n) }
+}
+fn change() {
+  let t = some(); let n = len(t.js); let what = dice(12)
+  if what < 4 { for k in 0..=dice(1 + dice(n + 2)) { move(t, 0, none) } }
+  else if what == 4 { move(t, dice(n + 1), none) }
+  else if what == 5 { move(t, n - 1, none) }
+  else if what < 8 { add(t, 1 + dice(1 + dice(60))) }
+  else if what == 8 { for k in 0..dice(5) { move(t, 0, some()) } }
+  else if what == 9 { for k in 0..dice(5) { move(t, dice(n + 1), some()) } }
+  else if what == 10 { for k in 0..dice(2 * n + 1) { move(t, 0, t) } }
+  else { for j in J where j.t == none and dice(2) == 0 { let to = some(); j.t = to; to.want.push(j.n) } }
+}
+fn changes(depth: int) {
+  for k in 0..=dice(6) {
+    if depth == 4 or dice(3) > 0 { change() }
+    else if dice(2) == 0 { attempt { changes(depth + 1); reject } }
+    else { attempt { changes(depth + 1); if dice(4) == 0 { reject } } }
+    assert(right())
+  }
+}
+for round in 0..100 {
+  let before = [t.want for t in T]
+  let how = dice(4)
+  if how == 0 { changes(0) }
+  else if how == 1 { attempt { changes(1) } }
+  else { attempt { changes(1); reject }; assert([t.want for t in T] == before) }
+  assert(right())
+  if dice(5) == 0 {
+    for t in T where dice(3) == 0 {
+      for j in t.js where j.n % 7 == round % 7 { delete j }
+      t.want = [n for n in t.want where n % 7 != round % 7]
+    }
+    for j in J where j.t == none { delete j }
+    commit
+    assert(right())
+  }
+}
+print("all right")
+//> all right
 === choosing a row first, and then its list of back-links
 table Team { n: int, jobs: back Job.team }
 table Job { team: Team, n: int }

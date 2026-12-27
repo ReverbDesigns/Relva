@@ -415,7 +415,7 @@ This is version 0.14, a prototype. Please don't build anything important on it y
 What has been checked:
 
 <!-- checks -->
-* 245 test programs run four ways each, one of them as native code under memory detectors, and 175 more must be refused.
+* 248 test programs run four ways each, one of them as native code under memory detectors, and 175 more must be refused.
 * 4,000 random programs printed 120,772 lines, and all of them matched a separate model of the rules.
 * 1,555 random parallel loops, 448 of them with trials in an `attempt`, gave the same answers on 1, 2, 3 and 4 processors, and row by row.
 * 1,500 random programs called from JavaScript gave 360,000 values back unchanged, and kept every row right.

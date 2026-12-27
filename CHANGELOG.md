@@ -4,7 +4,7 @@ Versions count in hundredths now, because 0.6 sounded closer to finished than it
 
 ## After 0.14
 
-* **Taking the first row out of a `back` list is faster inside an `attempt`.** The whole list was copied for it, if it was a short one. Now it begins one place later. That helps questions that empty a list from its start, such as "what if this flight is cancelled?". Rows from the middle take as long as before, and so do lists with room for 64 rows or more.
+* **Taking the first row out of a `back` list is faster inside an `attempt`.** The whole list was copied for it, if it was a short one. Now it begins one place later. That helps questions that empty a list from its start, such as "what if this flight is cancelled?". Rows from the middle take about as long as before, and so do lists with room for 64 rows or more.
 
 ## 0.14
 
