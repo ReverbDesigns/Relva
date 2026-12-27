@@ -774,7 +774,10 @@ const BOTH = [
   ['to_string toString to_text str string String', 'write `"{x}"`'],
   ['parse_int parseInt atoi toInt Int', 'use `.to_int()`, which can fail'],
   ['parse_float parseFloat atof toFloat Number', 'use `.to_float()`, which can fail'],
-  ['index_of indexOf index findIndex', 'use `.find(...)` in a text, and `first(i for i in 0..xs.len where xs[i] == x)` in a list'],
+  [
+    'index_of indexOf index findIndex',
+    'use `.find(...)` in a text, and `first(i for i in 0..xs.len where xs[i] == x)` in a list',
+  ],
   ['is_empty isEmpty empty', 'write `x.len == 0`'],
   ['concat', 'join them with `+`'],
   ['format', 'write the values into a text: `"{x:.2}"` has two decimals'],
@@ -786,7 +789,10 @@ const CALL_HINTS = words([
   ['println printf puts echo say write writeln', 'use `print(...)`'],
   ['log', 'use `ln(...)` for the natural logarithm, and `print(...)` to show something'],
   ['range', 'write `0..n`'],
-  ['random randint randrange rand_range random_int randInt', 'use `rand()` for a number from 0.0 to 1.0, or `rand_int(6)` for 0 to 5'],
+  [
+    'random randint randrange rand_range random_int randInt',
+    'use `rand()` for a number from 0.0 to 1.0, or `rand_int(6)` for 0 to 5',
+  ],
   ['exit quit die panic abort error raise throw', 'use `fail("...")`, which stops the program with a message'],
   ['avg average mean', 'divide the `sum(...)` by the `count(...)`'],
   ['mod', 'write `a % b`'],
@@ -818,14 +824,20 @@ const VALUE_HINTS = words([
 // the first word of a line that goes on in a way that can't be
 const STARTS = words([
   ['function def func fun proc sub', 'a function begins with `fn`: `fn add(a: int, b: int) -> int { ... }`'],
-  ['class record interface type typedef data', 'use `table` for rows that others can link to, and `struct` for a plain value'],
+  [
+    'class record interface type typedef data',
+    'use `table` for rows that others can link to, and `struct` for a plain value',
+  ],
   ['import include require using from', 'a name from another file comes with `use name from "file.rv"`'],
   ['switch case', 'use `match`: `match n { 1 => print("one"), _ => print("more") }`'],
   ['foreach', 'a loop is `for x in xs { ... }`'],
   ['do loop forever repeat', 'use `while true { ... }`, with a `break` in it'],
   ['until unless', 'use `while not ...` or `if not ...`'],
   ['try', 'there are no exceptions. `attempt { ... }` does all of a block, or none of it'],
-  ['catch except rescue finally', '`attempt { ... } else { ... }` goes on in the second block if the first one says `reject`'],
+  [
+    'catch except rescue finally',
+    '`attempt { ... } else { ... }` goes on in the second block if the first one says `reject`',
+  ],
   ['impl trait extends', 'a function belongs to no type: `fn bark(d: Dog)` can be called as `d.bark()`'],
   ['throw raise', '`fail("...")` stops the program with a message, and `reject` takes back an `attempt`'],
   ['remove free del destroy drop', 'use `delete`'],
@@ -836,14 +848,16 @@ function inside(last, t) {
   if (t.k === '=' || (t.k === 'id' && t.v === 'is')) return 'compare with `==`';
   if (last.k === 'id' && t.k === 'str' && t.pos === last.end)
     return 'a text needs nothing in front of it: `"{x}"` puts in the value of `x`';
-  if (t.k === '=>' || t.k === '->' || (last.k === 'id' && last.v === 'lambda')) return 'there are no functions without a name. A loop is `for x in xs { ... }`, and a new list `[x * 2 for x in xs]`';
+  if (t.k === '=>' || t.k === '->' || (last.k === 'id' && last.v === 'lambda'))
+    return 'there are no functions without a name. A loop is `for x in xs { ... }`, and a new list `[x * 2 for x in xs]`';
 }
 // what to say if a line goes on after it could have ended. The words are the last one that fit, the one in front of it,
 // and the next two
 function goesOn(last, before, t, next) {
   const begins = last.k === 'id' && (last.nl || !before || ['{', ';', '=>', '}'].includes(before.k));
   if (t.k === 'if' || t.k === '?') return 'an `if` has a value: `if ready { 1 } else { 2 }`';
-  if (last.k === '!' && before?.k === 'id') return CALL_HINTS.get(before.v) ?? `leave out the \`!\`: \`${before.v}(...)\``;
+  if (last.k === '!' && before?.k === 'id')
+    return CALL_HINTS.get(before.v) ?? `leave out the \`!\`: \`${before.v}(...)\``;
   if (t.k === '=') return 'store one value at a time, and compare with `==`';
   const h = inside(last, t);
   if (h) return h;
@@ -854,7 +868,8 @@ function goesOn(last, before, t, next) {
   if (last.k === 'id' && (['str', 'int', 'float'].includes(t.k) || (begins && t.k === 'id')))
     return CALL_HINTS.get(last.v) ?? `what a function gets stands in brackets: \`${last.v}(...)\``;
   if (t.k === '{' && /^[A-Z]/.test(last.v)) return `a value is made with round brackets: \`${last.v}(...)\``;
-  if (t.k === ',' && last.k === 'int' && next.k === 'int' && next.pos === t.end) return 'a large number is written like this: `1_000`';
+  if (t.k === ',' && last.k === 'int' && next.k === 'int' && next.pos === t.end)
+    return 'a large number is written like this: `1_000`';
 }
 // a block that doesn't begin
 const noBlock = t =>
@@ -870,7 +885,8 @@ function noValue(t, next) {
     return next.k === 'str' || next.k === '}'
       ? 'a `table` with a `key` finds its rows by a value'
       : 'a value with several parts is a `struct`: `Point(x: 1, y: 2)`';
-  if (t.k === 'fn' || t.k === '|') return 'a function needs a name, and stands outside of the others: `fn twice(n) = n * 2`';
+  if (t.k === 'fn' || t.k === '|')
+    return 'a function needs a name, and stands outside of the others: `fn twice(n) = n * 2`';
 }
 
 return { CALL_HINTS, METHOD_HINTS, TYPE_HINTS, VALUE_HINTS, goesOn, inside, noBlock, noValue };
@@ -888,7 +904,8 @@ class RelvaError extends Error {
   }
 }
 
-// The compiler goes down into a program with functions that call themselves. How deep that can go depends on the browser
+// The compiler goes down into a program with functions that call themselves. How deep that can go depends on the
+// browser
 const tooDeep = e => /call stack|too much recursion/i.test(e?.message);
 const nested = pos =>
   new RelvaError(
@@ -958,8 +975,17 @@ const HABITS = [
   [/&&/y, 'use `and`'],
   [/\|\|/y, 'use `or`'],
   [/\+\+(?=[ \t]*["\w([])/y, 'texts and lists are joined with one `+`'],
-  [/\+\+/y, (line, x) => (/\bfor\b/.test(line) ? 'a loop over numbers is `for i in 0..10 { ... }`' : `write \`${x} += 1\``)],
-  [/--(?=[ \t\r]*([\n;)}]|\/\/|$))/y, (line, x) => (/\bfor\b/.test(line) ? 'a loop that counts down is `for i in 0..10 order by i desc { ... }`' : `write \`${x} -= 1\``)],
+  [
+    /\+\+/y,
+    (line, x) => (/\bfor\b/.test(line) ? 'a loop over numbers is `for i in 0..10 { ... }`' : `write \`${x} += 1\``),
+  ],
+  [
+    /--(?=[ \t\r]*([\n;)}]|\/\/|$))/y,
+    (line, x) =>
+      /\bfor\b/.test(line)
+        ? 'a loop that counts down is `for i in 0..10 order by i desc { ... }`'
+        : `write \`${x} -= 1\``,
+  ],
   [/:=/y, 'write `let n = 1` for something new, and `n = 1` to change it'],
   [/===/y, 'write `==`'],
   [/!==|<>/y, 'write `!=`'],
@@ -1055,7 +1081,8 @@ function lex(src, base = 0) {
       const s = src.slice(p, i).replace(/_/g, '');
       if (!fl && BigInt(s) > 9223372036854775807n) fail('this number does not fit in an `int`', p);
       if (fl && Number(s) === Infinity) fail('this number does not fit in a `float`', p);
-      if (src[i] === '.' && /[^.\w]/.test(src[i + 1] || ' ')) fail('this number stops after the `.`', p, `write \`${s}.0\``);
+      if (src[i] === '.' && /[^.\w]/.test(src[i + 1] || ' '))
+        fail('this number stops after the `.`', p, `write \`${s}.0\``);
       GLUED.lastIndex = i;
       const w = GLUED.exec(src)?.[0];
       if (w && !KW.has(w) && !/^(where|order|desc|from)$/.test(w))
@@ -1083,8 +1110,9 @@ function lex(src, base = 0) {
       re.lastIndex = i;
       const m = re.exec(src);
       if (!m) continue;
-      const line = src.slice(src.lastIndexOf('\n', p) + 1, p);
-      fail(`there is no \`${m[0]}\` in Relva`, p, typeof h === 'string' ? h : h(line, /(\w+)\s*$/.exec(line)?.[1] ?? 'n'));
+      const line = src.slice(src.lastIndexOf('\n', p) + 1, p),
+        word = /(\w+)\s*$/.exec(line)?.[1] ?? 'n';
+      fail(`there is no \`${m[0]}\` in Relva`, p, typeof h === 'string' ? h : h(line, word));
     }
     const op = OPS.find(o => src.startsWith(o, i));
     if (!op) strange(p);
@@ -1098,9 +1126,17 @@ function lex(src, base = 0) {
     const c = String.fromCodePoint(src.codePointAt(p)),
       code = c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0');
     if (/[\p{C}\p{Z}]/u.test(c))
-      fail(`there is a character here that can't be seen (U+${code})`, p, 'delete it, and type a space if one belongs there');
+      fail(
+        `there is a character here that can't be seen (U+${code})`,
+        p,
+        'delete it, and type a space if one belongs there',
+      );
     if (/\p{L}|\p{M}|\p{Extended_Pictographic}/u.test(c))
-      fail(`a name can't have \`${c}\` in it`, p, 'names are made of the letters a to z, digits and `_`. In a text, everything goes');
+      fail(
+        `a name can't have \`${c}\` in it`,
+        p,
+        'names are made of the letters a to z, digits and `_`. In a text, everything goes',
+      );
     fail(`I don't know the character \`${c}\``, p, PLAIN.has(c) ? `use ${PLAIN.get(c)}` : undefined);
   }
   function esc() {
@@ -1215,7 +1251,9 @@ const BEGINS = new Set(
   '} eof table struct enum fn let var for while break continue return delete commit reject par const'.split(' '),
 );
 // what a value or a line can end with
-const WHOLE = new Set('id int float str true false none ) ] { } ? ! _ ; , break continue return commit reject'.split(' '));
+const WHOLE = new Set(
+  'id int float str true false none ) ] { } ? ! _ ; , break continue return commit reject'.split(' '),
+);
 const show = t => (NAMES[t.k] ? (t.k === 'id' ? `\`${t.v}\`` : NAMES[t.k]) : `\`${t.k}\``);
 const upper = s => /^[A-Z]/.test(s);
 
@@ -1275,7 +1313,8 @@ class Parser {
     if (this.p.nl && (BEGINS.has(this.p.k) || this.top())) this.unclosed(open);
   }
   unclosed(open) {
-    this.fail(`this \`${open.k}\` is never closed`, `put a \`${{ '(': ')', '[': ']', '{': '}' }[open.k]}\` where it ends`, open);
+    const end = { '(': ')', '[': ']', '{': '}' }[open.k];
+    this.fail(`this \`${open.k}\` is never closed`, `put a \`${end}\` where it ends`, open);
   }
   // how far the line is indented that this word is in, and whether the word is the first one there
   column(t) {
@@ -1457,7 +1496,9 @@ class Parser {
       this.end();
     } else
       f.body = this.block(
-        !ret && (this.at(':') || this.at('id')) ? 'the type of what it gives back stands after an arrow: `-> int`' : undefined,
+        !ret && (this.at(':') || this.at('id'))
+          ? 'the type of what it gives back stands after an arrow: `-> int`'
+          : undefined,
       );
     return f;
   }
@@ -1491,7 +1532,11 @@ class Parser {
   // a closing bracket that nothing is open for
   closes(t) {
     if (t.k === '}' || t.k === ')' || t.k === ']')
-      this.fail(`this \`${t.k}\` closes nothing`, 'it is one too many, or the opening one in front of it is missing', t);
+      this.fail(
+        `this \`${t.k}\` closes nothing`,
+        'it is one too many, or the opening one in front of it is missing',
+        t,
+      );
   }
   more() {
     const [before, last, t, next] = [-2, -1, 0, 1].map(n => this.t[this.i + n]);
@@ -1594,7 +1639,10 @@ class Parser {
       case ']':
         return this.closes(t);
       case 'else':
-        this.fail('there is no `if` in front of this `else`', 'the block of the `if` has to end with a `}` right before it');
+        this.fail(
+          'there is no `if` in front of this `else`',
+          'the block of the `if` has to end with a `}` right before it',
+        );
       case 'fn':
       case 'table':
       case 'struct':
@@ -1637,7 +1685,8 @@ class Parser {
       vars = [this.at('_') ? (this.i++, '_') : this.lower('a loop variable').v];
     if (this.eat(',')) {
       const v = this.lower('a loop variable');
-      if (v.v === vars[0]) this.fail(`\`${v.v}\` is listed twice`, 'the first name counts the rounds, the second one is the value', v);
+      if (v.v === vars[0])
+        this.fail(`\`${v.v}\` is listed twice`, 'the first name counts the rounds, the second one is the value', v);
       vars.push(v.v);
     }
     this.need('in', undefined, `a loop is \`for ${vars[0]} in ${this.at('=') ? '0..10' : 'xs'} { ... }\``);
@@ -1744,8 +1793,10 @@ class Parser {
         this.i++;
         const w = !this.p.nl && this.p.k,
           whose = e.k === 'Name' ? e.n : '...';
-        if (w === 'new') this.fail(`expected a field name here, found \`new\``, `a row is made with \`new ${whose}(...)\``);
-        if (w === 'delete') this.fail(`expected a field name here, found \`delete\``, `a row is deleted with \`delete ${whose}\``);
+        if (w === 'new')
+          this.fail('expected a field name here, found `new`', `a row is made with \`new ${whose}(...)\``);
+        if (w === 'delete')
+          this.fail('expected a field name here, found `delete`', `a row is deleted with \`delete ${whose}\``);
         const n = this.name('a field name');
         e = { k: 'Field', e, n: n.v, opt: t.k === '?.', pos: n.pos };
         if (this.at('(') && !this.p.nl) e = this.call(e, n.pos);
@@ -1763,7 +1814,12 @@ class Parser {
           e = { k: 'Index', e, i: a, more: ix.slice(1), pos: t.pos };
         }
         this.depth--;
-        this.close(']', t, undefined, this.at(':') ? 'write `x[0..3]` for the part from 0 up to 3, without 3' : undefined);
+        this.close(
+          ']',
+          t,
+          undefined,
+          this.at(':') ? 'write `x[0..3]` for the part from 0 up to 3, without 3' : undefined,
+        );
       } else if (t.k === '!' && !t.nl) {
         this.i++;
         e = { k: 'Unwrap', e, pos: t.pos };
@@ -1842,7 +1898,12 @@ class Parser {
         this.depth++;
         const e = this.expr();
         this.depth--;
-        this.close(')', t, undefined, this.at(',') ? 'several values together are a list `[1, 2]`, or a `struct`' : undefined);
+        this.close(
+          ')',
+          t,
+          undefined,
+          this.at(',') ? 'several values together are a list `[1, 2]`, or a `struct`' : undefined,
+        );
         return e.k === 'Bin' ? { ...e, paren: true } : e;
       }
       case '[':
@@ -2355,7 +2416,8 @@ function slips(a, b) {
     const row = [i];
     for (let j = 1; j <= b.length; j++) {
       row[j] = Math.min(last[j] + 1, row[j - 1] + 1, last[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) row[j] = Math.min(row[j], before[j - 2] + 1);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1])
+        row[j] = Math.min(row[j], before[j - 2] + 1);
     }
     [before, last] = [last, row];
   }
@@ -2394,11 +2456,11 @@ class Checker {
   // where a value comes from: a variable, a field or a function
   origin(h) {
     const x = h.h === 'Wrap' ? h.e : h,
-      d = x.h === 'Var' ? x.v : x.h === 'Col' || x.h === 'Fld' || x.h === 'Back' ? x.f : x.h === 'Call' ? x.fn.decl : null;
+      d = x.h === 'Var' ? x.v : ['Col', 'Fld', 'Back'].includes(x.h) ? x.f : x.h === 'Call' ? x.fn.decl : null;
     return d?.pos ? [d.name, d.pos] : null;
   }
-  // `see` is what asks for the type `t`, while `f` looks at a value for it. `fit()` needs it for a part of the value, such
-  // as one item of a list
+  // `see` is what asks for the type `t`, while `f` looks at a value for it. `fit()` needs it for a part of the value,
+  // such as one item of a list
   because(t, see, f) {
     const why = this.why;
     this.why = { t, see };
@@ -2415,7 +2477,8 @@ class Checker {
   }
   // the one name that nothing uses, if a name is missing: somebody has renamed it here, and not everywhere
   unused(names) {
-    const all = [...names].filter(n => !/^(main|frame)$/.test(n) && this.mod.text.match(new RegExp(`\\b${n}\\b`, 'g'))?.length === 1);
+    const once = n => this.mod.text.match(new RegExp(`\\b${n}\\b`, 'g'))?.length === 1,
+      all = [...names].filter(n => !/^(main|frame)$/.test(n) && once(n));
     return all.length === 1 ? all[0] : null;
   }
   guard(f) {
@@ -2933,7 +2996,11 @@ class Checker {
           inst.bad = this.fx.failed;
         }
         if (want && !b.dead && (!b.val || b.t === UNIT))
-          this.err(`\`${d.name}\` promises \`${tstr(want)}\` but can reach the end without returning one`, d.pos, 'every way through it needs a `return`, or a `fail(...)`');
+          this.err(
+            `\`${d.name}\` promises \`${tstr(want)}\` but can reach the end without returning one`,
+            d.pos,
+            'every way through it needs a `return`, or a `fail(...)`',
+          );
         if (!b.dead) this.mutsStrong(d.pos);
         inst.body = b;
       }
@@ -3102,7 +3169,12 @@ class Checker {
             const last = ss[i - 1],
               how = { Return: 'return', Break: 'break', Continue: 'continue', Reject: 'reject' }[last?.k];
             this.fx.warned = true;
-            this.err('this line can never run', s.pos, how && `the \`${how}\` in front of it ends the block`, how && [how, last.pos]);
+            this.err(
+              'this line can never run',
+              s.pos,
+              how && `the \`${how}\` in front of it ends the block`,
+              how && [how, last.pos],
+            );
           }
           const full = e =>
             !!e.els && (e.els.length !== 1 || e.els[0].k !== 'ExprS' || e.els[0].e.k !== 'If' || full(e.els[0].e));
@@ -3756,7 +3828,9 @@ class Checker {
     }
     const d = this.named(n);
     if (d?.k === 'table') return { h: 'TableRef', table: d, t: { k: 'tableref', key: d.sym, name: `the table ${n}` } };
-    const g = near(n, [...this.types.keys(), ...this.variants.keys()]) || (VALUE_HINTS.has(n) ? null : this.unused(this.types.keys()));
+    const g =
+      near(n, [...this.types.keys(), ...this.variants.keys()]) ||
+      (VALUE_HINTS.has(n) ? null : this.unused(this.types.keys()));
     this.err(
       d ? `\`${n}\` is a type, not a value` : `there is nothing called \`${n}\``,
       e.pos,
@@ -4564,12 +4638,12 @@ class Checker {
         v.t.k === 'list' || v.t === TEXT ? `one of its values is \`${name}[0]\`` : undefined,
         [name, v.pos],
       );
-    const own =
-      near(name, this.fns.keys()) || ((f.k === 'Field' ? METHOD_HINTS : CALL_HINTS).has(name) ? null : this.unused(this.fns.keys()));
+    const hint = (f.k === 'Field' ? METHOD_HINTS : CALL_HINTS).get(name),
+      own = near(name, this.fns.keys()) || (hint ? null : this.unused(this.fns.keys()));
     this.err(
       `there is no function called \`${name}\``,
       e.pos,
-      like(own) || (f.k === 'Field' ? METHOD_HINTS : CALL_HINTS).get(name) || like(near(name, BUILTINS)),
+      like(own) || hint || like(near(name, BUILTINS)),
       own && [own, this.fns.get(own).pos],
     );
   }
@@ -13605,9 +13679,9 @@ function alsoIn(files, e) {
   const here = place(files, e.pos ?? 0),
     said = new Map();
   for (const [name, pos] of e.see ?? []) {
-    const [i, line] = pos ? place(files, pos) : here;
-    if (i !== here[0] || line !== here[1])
-      said.set(name, `${/`/.test(name) ? name : `\`${name}\``} is in line ${line}${i === here[0] ? '' : ` of ${files[i].name.split(/[\\/]/).pop()}`}`);
+    const [i, line] = pos ? place(files, pos) : here,
+      file = i === here[0] ? '' : ` of ${files[i].name.split(/[\\/]/).pop()}`;
+    if (file || line !== here[1]) said.set(name, `${/`/.test(name) ? name : `\`${name}\``} is in line ${line}${file}`);
   }
   return [...said.values()].join(', and ');
 }

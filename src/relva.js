@@ -29,9 +29,9 @@ function alsoIn(files, e) {
   const here = place(files, e.pos ?? 0),
     said = new Map();
   for (const [name, pos] of e.see ?? []) {
-    const [i, line] = pos ? place(files, pos) : here;
-    if (i !== here[0] || line !== here[1])
-      said.set(name, `${/`/.test(name) ? name : `\`${name}\``} is in line ${line}${i === here[0] ? '' : ` of ${files[i].name.split(/[\\/]/).pop()}`}`);
+    const [i, line] = pos ? place(files, pos) : here,
+      file = i === here[0] ? '' : ` of ${files[i].name.split(/[\\/]/).pop()}`;
+    if (file || line !== here[1]) said.set(name, `${/`/.test(name) ? name : `\`${name}\``} is in line ${line}${file}`);
   }
   return [...said.values()].join(', and ');
 }

@@ -9,7 +9,8 @@ export class RelvaError extends Error {
   }
 }
 
-// The compiler goes down into a program with functions that call themselves. How deep that can go depends on the browser
+// The compiler goes down into a program with functions that call themselves. How deep that can go depends on the
+// browser
 export const tooDeep = e => /call stack|too much recursion/i.test(e?.message);
 export const nested = pos =>
   new RelvaError(
@@ -79,8 +80,17 @@ const HABITS = [
   [/&&/y, 'use `and`'],
   [/\|\|/y, 'use `or`'],
   [/\+\+(?=[ \t]*["\w([])/y, 'texts and lists are joined with one `+`'],
-  [/\+\+/y, (line, x) => (/\bfor\b/.test(line) ? 'a loop over numbers is `for i in 0..10 { ... }`' : `write \`${x} += 1\``)],
-  [/--(?=[ \t\r]*([\n;)}]|\/\/|$))/y, (line, x) => (/\bfor\b/.test(line) ? 'a loop that counts down is `for i in 0..10 order by i desc { ... }`' : `write \`${x} -= 1\``)],
+  [
+    /\+\+/y,
+    (line, x) => (/\bfor\b/.test(line) ? 'a loop over numbers is `for i in 0..10 { ... }`' : `write \`${x} += 1\``),
+  ],
+  [
+    /--(?=[ \t\r]*([\n;)}]|\/\/|$))/y,
+    (line, x) =>
+      /\bfor\b/.test(line)
+        ? 'a loop that counts down is `for i in 0..10 order by i desc { ... }`'
+        : `write \`${x} -= 1\``,
+  ],
   [/:=/y, 'write `let n = 1` for something new, and `n = 1` to change it'],
   [/===/y, 'write `==`'],
   [/!==|<>/y, 'write `!=`'],
@@ -176,7 +186,8 @@ export function lex(src, base = 0) {
       const s = src.slice(p, i).replace(/_/g, '');
       if (!fl && BigInt(s) > 9223372036854775807n) fail('this number does not fit in an `int`', p);
       if (fl && Number(s) === Infinity) fail('this number does not fit in a `float`', p);
-      if (src[i] === '.' && /[^.\w]/.test(src[i + 1] || ' ')) fail('this number stops after the `.`', p, `write \`${s}.0\``);
+      if (src[i] === '.' && /[^.\w]/.test(src[i + 1] || ' '))
+        fail('this number stops after the `.`', p, `write \`${s}.0\``);
       GLUED.lastIndex = i;
       const w = GLUED.exec(src)?.[0];
       if (w && !KW.has(w) && !/^(where|order|desc|from)$/.test(w))
@@ -204,8 +215,9 @@ export function lex(src, base = 0) {
       re.lastIndex = i;
       const m = re.exec(src);
       if (!m) continue;
-      const line = src.slice(src.lastIndexOf('\n', p) + 1, p);
-      fail(`there is no \`${m[0]}\` in Relva`, p, typeof h === 'string' ? h : h(line, /(\w+)\s*$/.exec(line)?.[1] ?? 'n'));
+      const line = src.slice(src.lastIndexOf('\n', p) + 1, p),
+        word = /(\w+)\s*$/.exec(line)?.[1] ?? 'n';
+      fail(`there is no \`${m[0]}\` in Relva`, p, typeof h === 'string' ? h : h(line, word));
     }
     const op = OPS.find(o => src.startsWith(o, i));
     if (!op) strange(p);
@@ -219,9 +231,17 @@ export function lex(src, base = 0) {
     const c = String.fromCodePoint(src.codePointAt(p)),
       code = c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0');
     if (/[\p{C}\p{Z}]/u.test(c))
-      fail(`there is a character here that can't be seen (U+${code})`, p, 'delete it, and type a space if one belongs there');
+      fail(
+        `there is a character here that can't be seen (U+${code})`,
+        p,
+        'delete it, and type a space if one belongs there',
+      );
     if (/\p{L}|\p{M}|\p{Extended_Pictographic}/u.test(c))
-      fail(`a name can't have \`${c}\` in it`, p, 'names are made of the letters a to z, digits and `_`. In a text, everything goes');
+      fail(
+        `a name can't have \`${c}\` in it`,
+        p,
+        'names are made of the letters a to z, digits and `_`. In a text, everything goes',
+      );
     fail(`I don't know the character \`${c}\``, p, PLAIN.has(c) ? `use ${PLAIN.get(c)}` : undefined);
   }
   function esc() {
@@ -336,7 +356,9 @@ const BEGINS = new Set(
   '} eof table struct enum fn let var for while break continue return delete commit reject par const'.split(' '),
 );
 // what a value or a line can end with
-const WHOLE = new Set('id int float str true false none ) ] { } ? ! _ ; , break continue return commit reject'.split(' '));
+const WHOLE = new Set(
+  'id int float str true false none ) ] { } ? ! _ ; , break continue return commit reject'.split(' '),
+);
 const show = t => (NAMES[t.k] ? (t.k === 'id' ? `\`${t.v}\`` : NAMES[t.k]) : `\`${t.k}\``);
 const upper = s => /^[A-Z]/.test(s);
 
@@ -396,7 +418,8 @@ class Parser {
     if (this.p.nl && (BEGINS.has(this.p.k) || this.top())) this.unclosed(open);
   }
   unclosed(open) {
-    this.fail(`this \`${open.k}\` is never closed`, `put a \`${{ '(': ')', '[': ']', '{': '}' }[open.k]}\` where it ends`, open);
+    const end = { '(': ')', '[': ']', '{': '}' }[open.k];
+    this.fail(`this \`${open.k}\` is never closed`, `put a \`${end}\` where it ends`, open);
   }
   // how far the line is indented that this word is in, and whether the word is the first one there
   column(t) {
@@ -578,7 +601,9 @@ class Parser {
       this.end();
     } else
       f.body = this.block(
-        !ret && (this.at(':') || this.at('id')) ? 'the type of what it gives back stands after an arrow: `-> int`' : undefined,
+        !ret && (this.at(':') || this.at('id'))
+          ? 'the type of what it gives back stands after an arrow: `-> int`'
+          : undefined,
       );
     return f;
   }
@@ -612,7 +637,11 @@ class Parser {
   // a closing bracket that nothing is open for
   closes(t) {
     if (t.k === '}' || t.k === ')' || t.k === ']')
-      this.fail(`this \`${t.k}\` closes nothing`, 'it is one too many, or the opening one in front of it is missing', t);
+      this.fail(
+        `this \`${t.k}\` closes nothing`,
+        'it is one too many, or the opening one in front of it is missing',
+        t,
+      );
   }
   more() {
     const [before, last, t, next] = [-2, -1, 0, 1].map(n => this.t[this.i + n]);
@@ -715,7 +744,10 @@ class Parser {
       case ']':
         return this.closes(t);
       case 'else':
-        this.fail('there is no `if` in front of this `else`', 'the block of the `if` has to end with a `}` right before it');
+        this.fail(
+          'there is no `if` in front of this `else`',
+          'the block of the `if` has to end with a `}` right before it',
+        );
       case 'fn':
       case 'table':
       case 'struct':
@@ -758,7 +790,8 @@ class Parser {
       vars = [this.at('_') ? (this.i++, '_') : this.lower('a loop variable').v];
     if (this.eat(',')) {
       const v = this.lower('a loop variable');
-      if (v.v === vars[0]) this.fail(`\`${v.v}\` is listed twice`, 'the first name counts the rounds, the second one is the value', v);
+      if (v.v === vars[0])
+        this.fail(`\`${v.v}\` is listed twice`, 'the first name counts the rounds, the second one is the value', v);
       vars.push(v.v);
     }
     this.need('in', undefined, `a loop is \`for ${vars[0]} in ${this.at('=') ? '0..10' : 'xs'} { ... }\``);
@@ -865,8 +898,10 @@ class Parser {
         this.i++;
         const w = !this.p.nl && this.p.k,
           whose = e.k === 'Name' ? e.n : '...';
-        if (w === 'new') this.fail(`expected a field name here, found \`new\``, `a row is made with \`new ${whose}(...)\``);
-        if (w === 'delete') this.fail(`expected a field name here, found \`delete\``, `a row is deleted with \`delete ${whose}\``);
+        if (w === 'new')
+          this.fail('expected a field name here, found `new`', `a row is made with \`new ${whose}(...)\``);
+        if (w === 'delete')
+          this.fail('expected a field name here, found `delete`', `a row is deleted with \`delete ${whose}\``);
         const n = this.name('a field name');
         e = { k: 'Field', e, n: n.v, opt: t.k === '?.', pos: n.pos };
         if (this.at('(') && !this.p.nl) e = this.call(e, n.pos);
@@ -884,7 +919,12 @@ class Parser {
           e = { k: 'Index', e, i: a, more: ix.slice(1), pos: t.pos };
         }
         this.depth--;
-        this.close(']', t, undefined, this.at(':') ? 'write `x[0..3]` for the part from 0 up to 3, without 3' : undefined);
+        this.close(
+          ']',
+          t,
+          undefined,
+          this.at(':') ? 'write `x[0..3]` for the part from 0 up to 3, without 3' : undefined,
+        );
       } else if (t.k === '!' && !t.nl) {
         this.i++;
         e = { k: 'Unwrap', e, pos: t.pos };
@@ -963,7 +1003,12 @@ class Parser {
         this.depth++;
         const e = this.expr();
         this.depth--;
-        this.close(')', t, undefined, this.at(',') ? 'several values together are a list `[1, 2]`, or a `struct`' : undefined);
+        this.close(
+          ')',
+          t,
+          undefined,
+          this.at(',') ? 'several values together are a list `[1, 2]`, or a `struct`' : undefined,
+        );
         return e.k === 'Bin' ? { ...e, paren: true } : e;
       }
       case '[':

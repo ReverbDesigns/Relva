@@ -129,7 +129,8 @@ export function slips(a, b) {
     const row = [i];
     for (let j = 1; j <= b.length; j++) {
       row[j] = Math.min(last[j] + 1, row[j - 1] + 1, last[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) row[j] = Math.min(row[j], before[j - 2] + 1);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1])
+        row[j] = Math.min(row[j], before[j - 2] + 1);
     }
     [before, last] = [last, row];
   }
@@ -168,11 +169,11 @@ export class Checker {
   // where a value comes from: a variable, a field or a function
   origin(h) {
     const x = h.h === 'Wrap' ? h.e : h,
-      d = x.h === 'Var' ? x.v : x.h === 'Col' || x.h === 'Fld' || x.h === 'Back' ? x.f : x.h === 'Call' ? x.fn.decl : null;
+      d = x.h === 'Var' ? x.v : ['Col', 'Fld', 'Back'].includes(x.h) ? x.f : x.h === 'Call' ? x.fn.decl : null;
     return d?.pos ? [d.name, d.pos] : null;
   }
-  // `see` is what asks for the type `t`, while `f` looks at a value for it. `fit()` needs it for a part of the value, such
-  // as one item of a list
+  // `see` is what asks for the type `t`, while `f` looks at a value for it. `fit()` needs it for a part of the value,
+  // such as one item of a list
   because(t, see, f) {
     const why = this.why;
     this.why = { t, see };
@@ -189,7 +190,8 @@ export class Checker {
   }
   // the one name that nothing uses, if a name is missing: somebody has renamed it here, and not everywhere
   unused(names) {
-    const all = [...names].filter(n => !/^(main|frame)$/.test(n) && this.mod.text.match(new RegExp(`\\b${n}\\b`, 'g'))?.length === 1);
+    const once = n => this.mod.text.match(new RegExp(`\\b${n}\\b`, 'g'))?.length === 1,
+      all = [...names].filter(n => !/^(main|frame)$/.test(n) && once(n));
     return all.length === 1 ? all[0] : null;
   }
   guard(f) {
@@ -707,7 +709,11 @@ export class Checker {
           inst.bad = this.fx.failed;
         }
         if (want && !b.dead && (!b.val || b.t === UNIT))
-          this.err(`\`${d.name}\` promises \`${tstr(want)}\` but can reach the end without returning one`, d.pos, 'every way through it needs a `return`, or a `fail(...)`');
+          this.err(
+            `\`${d.name}\` promises \`${tstr(want)}\` but can reach the end without returning one`,
+            d.pos,
+            'every way through it needs a `return`, or a `fail(...)`',
+          );
         if (!b.dead) this.mutsStrong(d.pos);
         inst.body = b;
       }
@@ -876,7 +882,12 @@ export class Checker {
             const last = ss[i - 1],
               how = { Return: 'return', Break: 'break', Continue: 'continue', Reject: 'reject' }[last?.k];
             this.fx.warned = true;
-            this.err('this line can never run', s.pos, how && `the \`${how}\` in front of it ends the block`, how && [how, last.pos]);
+            this.err(
+              'this line can never run',
+              s.pos,
+              how && `the \`${how}\` in front of it ends the block`,
+              how && [how, last.pos],
+            );
           }
           const full = e =>
             !!e.els && (e.els.length !== 1 || e.els[0].k !== 'ExprS' || e.els[0].e.k !== 'If' || full(e.els[0].e));
@@ -1530,7 +1541,9 @@ export class Checker {
     }
     const d = this.named(n);
     if (d?.k === 'table') return { h: 'TableRef', table: d, t: { k: 'tableref', key: d.sym, name: `the table ${n}` } };
-    const g = near(n, [...this.types.keys(), ...this.variants.keys()]) || (VALUE_HINTS.has(n) ? null : this.unused(this.types.keys()));
+    const g =
+      near(n, [...this.types.keys(), ...this.variants.keys()]) ||
+      (VALUE_HINTS.has(n) ? null : this.unused(this.types.keys()));
     this.err(
       d ? `\`${n}\` is a type, not a value` : `there is nothing called \`${n}\``,
       e.pos,
@@ -2338,12 +2351,12 @@ export class Checker {
         v.t.k === 'list' || v.t === TEXT ? `one of its values is \`${name}[0]\`` : undefined,
         [name, v.pos],
       );
-    const own =
-      near(name, this.fns.keys()) || ((f.k === 'Field' ? METHOD_HINTS : CALL_HINTS).has(name) ? null : this.unused(this.fns.keys()));
+    const hint = (f.k === 'Field' ? METHOD_HINTS : CALL_HINTS).get(name),
+      own = near(name, this.fns.keys()) || (hint ? null : this.unused(this.fns.keys()));
     this.err(
       `there is no function called \`${name}\``,
       e.pos,
-      like(own) || (f.k === 'Field' ? METHOD_HINTS : CALL_HINTS).get(name) || like(near(name, BUILTINS)),
+      like(own) || hint || like(near(name, BUILTINS)),
       own && [own, this.fns.get(own).pos],
     );
   }

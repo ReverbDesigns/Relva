@@ -29,7 +29,10 @@ const BOTH = [
   ['to_string toString to_text str string String', 'write `"{x}"`'],
   ['parse_int parseInt atoi toInt Int', 'use `.to_int()`, which can fail'],
   ['parse_float parseFloat atof toFloat Number', 'use `.to_float()`, which can fail'],
-  ['index_of indexOf index findIndex', 'use `.find(...)` in a text, and `first(i for i in 0..xs.len where xs[i] == x)` in a list'],
+  [
+    'index_of indexOf index findIndex',
+    'use `.find(...)` in a text, and `first(i for i in 0..xs.len where xs[i] == x)` in a list',
+  ],
   ['is_empty isEmpty empty', 'write `x.len == 0`'],
   ['concat', 'join them with `+`'],
   ['format', 'write the values into a text: `"{x:.2}"` has two decimals'],
@@ -41,7 +44,10 @@ export const CALL_HINTS = words([
   ['println printf puts echo say write writeln', 'use `print(...)`'],
   ['log', 'use `ln(...)` for the natural logarithm, and `print(...)` to show something'],
   ['range', 'write `0..n`'],
-  ['random randint randrange rand_range random_int randInt', 'use `rand()` for a number from 0.0 to 1.0, or `rand_int(6)` for 0 to 5'],
+  [
+    'random randint randrange rand_range random_int randInt',
+    'use `rand()` for a number from 0.0 to 1.0, or `rand_int(6)` for 0 to 5',
+  ],
   ['exit quit die panic abort error raise throw', 'use `fail("...")`, which stops the program with a message'],
   ['avg average mean', 'divide the `sum(...)` by the `count(...)`'],
   ['mod', 'write `a % b`'],
@@ -73,14 +79,20 @@ export const VALUE_HINTS = words([
 // the first word of a line that goes on in a way that can't be
 const STARTS = words([
   ['function def func fun proc sub', 'a function begins with `fn`: `fn add(a: int, b: int) -> int { ... }`'],
-  ['class record interface type typedef data', 'use `table` for rows that others can link to, and `struct` for a plain value'],
+  [
+    'class record interface type typedef data',
+    'use `table` for rows that others can link to, and `struct` for a plain value',
+  ],
   ['import include require using from', 'a name from another file comes with `use name from "file.rv"`'],
   ['switch case', 'use `match`: `match n { 1 => print("one"), _ => print("more") }`'],
   ['foreach', 'a loop is `for x in xs { ... }`'],
   ['do loop forever repeat', 'use `while true { ... }`, with a `break` in it'],
   ['until unless', 'use `while not ...` or `if not ...`'],
   ['try', 'there are no exceptions. `attempt { ... }` does all of a block, or none of it'],
-  ['catch except rescue finally', '`attempt { ... } else { ... }` goes on in the second block if the first one says `reject`'],
+  [
+    'catch except rescue finally',
+    '`attempt { ... } else { ... }` goes on in the second block if the first one says `reject`',
+  ],
   ['impl trait extends', 'a function belongs to no type: `fn bark(d: Dog)` can be called as `d.bark()`'],
   ['throw raise', '`fail("...")` stops the program with a message, and `reject` takes back an `attempt`'],
   ['remove free del destroy drop', 'use `delete`'],
@@ -91,14 +103,16 @@ export function inside(last, t) {
   if (t.k === '=' || (t.k === 'id' && t.v === 'is')) return 'compare with `==`';
   if (last.k === 'id' && t.k === 'str' && t.pos === last.end)
     return 'a text needs nothing in front of it: `"{x}"` puts in the value of `x`';
-  if (t.k === '=>' || t.k === '->' || (last.k === 'id' && last.v === 'lambda')) return 'there are no functions without a name. A loop is `for x in xs { ... }`, and a new list `[x * 2 for x in xs]`';
+  if (t.k === '=>' || t.k === '->' || (last.k === 'id' && last.v === 'lambda'))
+    return 'there are no functions without a name. A loop is `for x in xs { ... }`, and a new list `[x * 2 for x in xs]`';
 }
 // what to say if a line goes on after it could have ended. The words are the last one that fit, the one in front of it,
 // and the next two
 export function goesOn(last, before, t, next) {
   const begins = last.k === 'id' && (last.nl || !before || ['{', ';', '=>', '}'].includes(before.k));
   if (t.k === 'if' || t.k === '?') return 'an `if` has a value: `if ready { 1 } else { 2 }`';
-  if (last.k === '!' && before?.k === 'id') return CALL_HINTS.get(before.v) ?? `leave out the \`!\`: \`${before.v}(...)\``;
+  if (last.k === '!' && before?.k === 'id')
+    return CALL_HINTS.get(before.v) ?? `leave out the \`!\`: \`${before.v}(...)\``;
   if (t.k === '=') return 'store one value at a time, and compare with `==`';
   const h = inside(last, t);
   if (h) return h;
@@ -109,7 +123,8 @@ export function goesOn(last, before, t, next) {
   if (last.k === 'id' && (['str', 'int', 'float'].includes(t.k) || (begins && t.k === 'id')))
     return CALL_HINTS.get(last.v) ?? `what a function gets stands in brackets: \`${last.v}(...)\``;
   if (t.k === '{' && /^[A-Z]/.test(last.v)) return `a value is made with round brackets: \`${last.v}(...)\``;
-  if (t.k === ',' && last.k === 'int' && next.k === 'int' && next.pos === t.end) return 'a large number is written like this: `1_000`';
+  if (t.k === ',' && last.k === 'int' && next.k === 'int' && next.pos === t.end)
+    return 'a large number is written like this: `1_000`';
 }
 // a block that doesn't begin
 export const noBlock = t =>
@@ -125,5 +140,6 @@ export function noValue(t, next) {
     return next.k === 'str' || next.k === '}'
       ? 'a `table` with a `key` finds its rows by a value'
       : 'a value with several parts is a `struct`: `Point(x: 1, y: 2)`';
-  if (t.k === 'fn' || t.k === '|') return 'a function needs a name, and stands outside of the others: `fn twice(n) = n * 2`';
+  if (t.k === 'fn' || t.k === '|')
+    return 'a function needs a name, and stands outside of the others: `fn twice(n) = n * 2`';
 }
