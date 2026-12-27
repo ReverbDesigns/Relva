@@ -131,6 +131,16 @@ Deleting the flock takes the bird along, because `flock: Flock` has no `?`. Noth
 
 The files that end in `.txt` hold small programs with their expected output or message, and `tests/run.mjs` runs them all.
 
+## After a mistake
+
+The checker goes on with the next statement after a mistake, in `recover()` in `check.js`. `lex()` and the parser do that too, so that a program from another language gets most of its errors at once:
+
+* `lex()` notes the mistake and goes on as if the right thing had been written, such as `and` for `&&`. If nobody can tell what was meant, it marks the mistake as `vague`, and the parser says nothing about that line.
+* In the parser, `carry()` does one statement, field or arm of a `match`. After a mistake, `skip()` looks for the place where the next one begins. A block on the way is read as well. `note()` keeps the mistake, unless it may only follow from another one: it says one thing about each line, and nothing about a bracket without its other half if a mistake may have hidden that.
+* What the parser returns then has holes. So `check()` in `relva.js` asks the checker only if the sign that was meant is certain for every mistake.
+
+The first error is always the one where the parser would have had to stop. The others are in the order of the lines. `tests/errors.mjs` measures how many mistakes show up at once, and how many errors are about lines that are right.
+
 ## The two large files
 
 Both are one class each, and `// ----` starts a new part.

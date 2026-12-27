@@ -721,6 +721,21 @@ print(f())
 //! expected a value after `+`
 //! line 2:12
 //0 a function needs a name
+=== a list over several lines, with values in braces
+let ps = [
+  { x: 1 },
+  { x: 2 },
+]
+//! expected a value after `[`
+//! a value with several parts is a `struct`
+//! line 1:11
+=== what a function gets, over several lines
+fn f(a: int, b: int) -> int = a + b
+print(f(1,
+  { x: 2 }))
+//! expected a value here, found `{`
+//! line 3:3
+//! a value with several parts is a `struct`
 === a variable without its value
 let a =
 print(1)
@@ -847,3 +862,166 @@ pub pure 5
 === a struct that ends with the word for a function
 struct T { fn
 //! expected a field name here, found `fn`
+=== several mistakes that can't be read, all at once
+function add(a, b) {
+  return a + b
+}
+let xs = [1, 2, 3
+for (let i = 0; i < 3; i++) {
+  int n = xs[i]
+}
+let p = Point { x: 1, y: 2 }
+table Dog { name text, age: int }
+//! there is no `++` in Relva
+//! expected a new line before `add`
+//! this `[` is never closed
+//! expected a new line before `n`
+//! expected a new line before `{`
+//! expected `:` here, found `text`
+//0 a loop variable
+=== the first mistake is still the one that was found first
+let a = b c
+let d = e && f
+//! line 1:11
+//! line 2:11
+=== after mistakes where it is certain what was meant, the types are checked too
+let n = 1 # one
+if n === 1 && n != 2 { prnt("a") }
+let t: int = 'abc'
+var i = 0
+i++
+let m = 1
+m++
+//! there is no `#` in Relva
+//! there is no `===` in Relva
+//! there is no `&&` in Relva
+//! there is no function called `prnt`
+//! a character looks like 'a'
+//! expected `int`, found `text`
+//! there is no `++` in Relva
+//! `m` can't be changed
+//0 `i` can't be changed
+=== after other mistakes they aren't, because something may be missing
+let n = = 1
+print(n, prnt("a"))
+//! expected a value here, found `=`
+//0 there is nothing called
+//0 there is no function
+=== what follows from a mistake isn't said
+fn f(n: int) -> int
+  if n > 1 {
+    return 2
+  } else {
+    return 3
+  }
+}
+let show = [match 1
+  1 => "a"
+  _ => "b"
+}]
+if a = 1 {
+  print("a")
+}
+else {
+  print("b")
+}
+//! expected `{` after `int`
+//! expected `{` after `1`
+//! expected `{` here, found `=`
+//0 closes nothing
+//0 before `=>`
+//0 there is no `if`
+//0 expected a pattern
+=== a table that isn't closed ends where the program goes on
+table T {
+  a: int
+  b: { }
+let x = 1
+print(x)
+let y = = 2
+//! expected a type here, found `{`
+//! expected a value here, found `=`
+//0 expected a field name
+=== one thing is said about each line
+let a = b c d e f g; let h = i j
+let k = l m
+//! expected a new line before `c`
+//! expected a new line before `m`
+//0 before `j`
+//0 before `d`
+=== nothing is said about a line where nobody knows what was meant
+let a = "b c d
+let e = f g
+//! this text is missing its closing quote
+//! expected a new line before `g`
+//0 before `c`
+=== the functions in a class are read, and its other lines are not
+class Dog {
+  name: string;
+  constructor(name) {
+    this.name = name;
+  }
+  bark() {
+    let s = this.name ? "a" : "b";
+  }
+}
+def cat():
+  x = 1 if y else 2
+//! expected a new line before `Dog`
+//! line 7:23
+//! expected a new line before `cat`
+//! line 11:9
+//0 before `:`
+//0 line 3
+//0 line 6
+=== mistakes in several files
+use a, b from "x.rv"
+print(a() b())
+//@ x.rv
+pub fn a() -> int = 1 2
+pub fn b() -> int = 3
+use c from "y.rv"
+//! expected `,` or `)` here, found `b`
+//! before a number
+//! x.rv
+//! I can't find `y.rv`
+=== a quote that is missing inside of a text with a value
+print("{f("a)}")
+print("{b c}")
+let d = e f
+//! this `{` in the text is never closed
+//! I didn't expect `c` here
+//! expected a new line before `f`
+=== where a sign has to become something else, the types aren't checked
+n := 1
+let x: float = 2 ** 3 + n
+//! there is no `:=` in Relva
+//! there is no `**` in Relva
+//0 there is nothing called
+//0 expected `float`
+=== the other lines of a call with a mistake belong to it
+draw(1 2,
+  a + b * (c),
+  [1, 2],
+  -x)
+plot(
+  "a" 1,
+  f(2) + 3,
+  g(4)
+)
+let d = e f
+//! line 1:8
+//! line 6:7
+//! line 10:11
+//0 line 2
+//0 line 3
+//0 line 7
+=== the arms of a match are read, also if there is a mistake in front of it
+let n = 1
+let t = = match n {
+  1 => max(2 3)
+  _ => 4
+}
+//! line 2:9
+//! line 3:14
+//0 before `=>`

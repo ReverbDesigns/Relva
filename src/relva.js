@@ -26,9 +26,10 @@ const place = (files, pos) => {
 };
 // The other lines that an error may be about, in words: "`total` is in line 3"
 function alsoIn(files, e) {
+  if (!e.see?.length) return '';
   const here = place(files, e.pos ?? 0),
     said = new Map();
-  for (const [name, pos] of e.see ?? []) {
+  for (const [name, pos] of e.see) {
     const [i, line] = pos ? place(files, pos) : here,
       file = i === here[0] ? '' : ` of ${files[i].name.split(/[\\/]/).pop()}`;
     if (file || line !== here[1]) said.set(name, `${/`/.test(name) ? name : `\`${name}\``} is in line ${line}${file}`);
@@ -42,30 +43,55 @@ const placed = (files, e) => {
   const i = fileAt(files, e.pos ?? 0);
   return i ? Object.assign(e, { pos: e.pos - files[i].base, file: { name: files[i].name, text: files[i].text } }) : e;
 };
+// What the parser found first comes first, because the rest may follow from it. The others are in the order of the
+// lines
+const inOrder = (notes, others = []) => [
+  ...notes.slice(0, 1),
+  ...[...notes.slice(1), ...others].sort((a, b) => a.pos - b.pos),
+];
 const tooDeepIn = files => placed(files, nested(deepest(files.map(f => f.ast).filter(Boolean))));
+// The first mistakes, and in words how many more there are
+export function few(errors, most) {
+  const more = errors.length - most;
+  return more > 1 ? [errors.slice(0, most), `and ${more} more mistakes`] : [errors, ''];
+}
 // `load` finds the text of a file that a program uses: it gets the path, seen from the main file, and returns null if
 // there is none
 export function check(src, { name = 'main.rv', load = null, js = false } = {}) {
   const files = [{ name, path: name.split(/[\\/]/).pop(), text: src, base: 0 }],
-    home = name.slice(0, name.length - files[0].path.length);
+    home = name.slice(0, name.length - files[0].path.length),
+    notes = [], // what can't be read
+    unreadable = () => ({ ok: false, errors: inOrder(notes).map(e => placed(files, e)), files });
   try {
     for (let i = 0; i < files.length; i++) {
-      const f = files[i];
-      f.ast = parse(f.text, f.base);
-      for (const u of f.ast.items) if (u.k === 'Use') u.from = open(f, u);
+      const f = files[i],
+        mine = [];
+      try {
+        f.ast = parse(f.text, f.base, mine);
+      } finally {
+        notes.push(...mine);
+      }
+      for (const u of f.ast.items)
+        if (u.k === 'Use')
+          try {
+            u.from = open(f, u);
+          } catch (e) {
+            if (!(e instanceof RelvaError)) throw e;
+            notes.push(e);
+          }
     }
+    // The checker would miss what stands in the lines that can't be read. It is only asked if there are none, because
+    // the parser knew what was meant
+    if (!notes.every(e => e.certain)) return unreadable();
     const ck = new Checker(files);
     ck.forJs = js;
     ck.run();
     return {
-      ok: !ck.errors.length,
-      errors: ck.errors
-        .filter(e => !e.silent)
-        .sort((a, b) => a.pos - b.pos)
-        .map(e => placed(files, e)),
+      ok: !ck.errors.length && !notes.length,
+      errors: inOrder(notes, ck.errors.filter(e => !e.silent)).map(e => placed(files, e)),
       // where a `back` field would make a question faster. Nobody has to do anything about it
       get hints() {
-        if (ck.errors.length) return [];
+        if (ck.errors.length || notes.length) return [];
         try {
           return wishes(ck).map(e => placed(files, e));
         } catch (e) {
@@ -77,8 +103,9 @@ export function check(src, { name = 'main.rv', load = null, js = false } = {}) {
       files,
     };
   } catch (e) {
+    if (!(e instanceof RelvaError) && !tooDeep(e)) throw e;
+    if (notes.length) return unreadable();
     if (tooDeep(e)) return { ok: false, errors: [tooDeepIn(files)], files };
-    if (!(e instanceof RelvaError)) throw e;
     return { ok: false, errors: [placed(files, e)], files };
   }
   function open(f, u) {

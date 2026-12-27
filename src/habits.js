@@ -152,6 +152,10 @@ export function method(type, table, a, b, c) {
   const p = type[0].toLowerCase();
   return `a function stands outside: \`fn ${name.v}(${p}: ${type}) { ... }\`, called as \`${p}.${name.v}()\``;
 }
+// The first word of what belongs to something in front of it. If that was refused, there is nothing new to say
+export const FOLLOWS = new Set('catch except finally rescue case default'.split(' '));
+// Such a thing has functions in it, and not statements
+export const HOLDERS = new Set('class interface impl trait object module namespace extends extension'.split(' '));
 // a block that doesn't begin
 export const noBlock = t =>
   t.k === '=' || (t.k === 'id' && t.v === 'is')

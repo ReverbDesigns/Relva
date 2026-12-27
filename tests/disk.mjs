@@ -27,6 +27,8 @@ for (const how of [[], ['--wasm']]) {
   is(name('200,000 calls inside each other'), run('deep.rv', '200000'), '200000'); is(name('without end'), run('deep.rv', '-1'), 'stopped: too much recursion: a function kept calling itself');
   is(name('a stop in another file'), run('lib/main.rv'), 'stopped at line 2 of lib/side.rv: index 5 is outside a list of length 2');
 }
+{ const check = n => { fs.writeFileSync(at('many.rv'), 'let a = b c\n'.repeat(n)); const r = spawnSync('node', [relva, 'check', 'many.rv'], { cwd: dir, encoding: 'utf8' }); return `${r.status} ${r.stderr.match(/^error: /gm).length} ${r.stderr.trim().split('\n').at(-1).trim()}`; }; // 20 mistakes at most
+  is('fifty mistakes', check(50), '1 20 and 30 more mistakes'); is('twenty-one mistakes', check(21), '1 21 |           ^'); fs.rmSync(at('many.rv')); }
 { const cli = (...a) => { const r = spawnSync('node', [relva, ...a], { cwd: dir, encoding: 'utf8' }); return [r.status, r.stdout + r.stderr]; }, { version } = JSON.parse(fs.readFileSync(path.join(path.dirname(relva), '../package.json'), 'utf8')); // asking for help is no mistake
   for (const w of ['--help', '-h', 'help']) { const [code, said] = cli(w); is(`relva ${w}`, code + ' ' + /^Relva [\d.]+\n\n  relva run file\.rv /.test(said), '0 true'); }
   const [, a, b] = version.split('.'); is('relva --version', cli('--version').join(), `0,Relva 0.${a}${b}\n`); is('an option that nobody knows', cli('--halp').join(), "2,I don't know the option --halp\n"); is('a word alone', cli('run')[0], 2);

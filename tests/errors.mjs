@@ -1,8 +1,10 @@
 // How good are the errors? What people write who know another language gets an error that says how it is done here, and what
-// it says has to work. And after a change of one word, the first error has to be in the line of the change, or name it.
+// it says has to work. After a change of one word, the first error has to be in the line of the change, or name it. After
+// several changes, as many as possible show up at once, and nothing is said about lines that nobody has changed.
 // node tests/errors.mjs [first seed] [how many changes] [show the worst n]
 import fs from 'node:fs';
-import { check, compile, formatError, lineCol } from '../src/relva.js';
+import { check, compile, few, formatError, lineCol } from '../src/relva.js';
+import { parse } from '../src/syntax.js';
 import { instantiate, Stop } from '../src/host.js';
 import { change } from './random/changes.mjs';
 import { dice } from './random/common.mjs';
@@ -226,7 +228,9 @@ const [first = 1, many = 4000, show = 0] = process.argv.slice(2).map(Number),
 function places(what, rough, floor) {
   let refused = 0,
     on = 0,
-    named = 0;
+    named = 0,
+    unread = 0,
+    twice = 0;
   const worst = new Map();
   for (let seed = first; seed < first + many; seed++) {
     const { R, pick } = dice(seed, 2654435761),
@@ -236,6 +240,9 @@ function places(what, rough, floor) {
     const r = check(c.src, { load: p.load });
     if (r.ok) continue;
     refused++;
+    // without a `ck`, the parser has refused it. There was one change, so there is one mistake
+    if (!r.ck) unread++;
+    if (!r.ck && r.errors.length > 1 && ++twice <= show) console.log(`\nseed ${seed}\n${r.errors.map(e => formatError(c.src, e)).join('\n')}`);
     const e = r.errors[0],
       line = lineCol(c.src, c.changes[0].pos).line;
     if (!e.file && lineCol(c.src, e.pos).line === line) on++;
@@ -248,8 +255,12 @@ function places(what, rough, floor) {
   const a = share(on, refused),
     b = share(on + named, refused);
   console.log(
-    `${refused} programs with ${what}: the first error is in the line of the change in ${a.toFixed(1)}%, and in it or names it in ${b.toFixed(1)}%`,
+    `${refused} programs with ${what}: the first error is in the line of the change in ${a.toFixed(1)}%, and in it or names it in ${b.toFixed(1)}%. ${unread} of them can't be read, and ${twice} of those get more than one error`,
   );
+  if (twice > unread / 100) {
+    bad++;
+    console.log('FAIL that has to be less than 1%');
+  }
   for (const [k, xs] of [...worst].sort((x, y) => y[1].length - x[1].length).slice(0, show))
     console.log(`\n${xs.length} times: ${k}\n${xs[0]}`);
   if (a < floor[0] || b < floor[1]) {
@@ -259,4 +270,109 @@ function places(what, rough, floor) {
 }
 places('one word changed for another of its kind', 0, [88.5, 96.5]);
 places('one word left out, doubled or changed for anything', 100, [96, 98]);
+
+// ---- several mistakes at once
+const lineOf = (src, e) => (e.file ? -1 : lineCol(src, e.pos).line),
+  names = (e, line) => new RegExp(`\\bline ${line}\\b(?! of)`).test(e.also ?? '');
+// The first error is the one where the parser would have to stop, if it couldn't go on
+const isFirst = (src, { message, hint, pos }) => {
+  try {
+    parse(src);
+    return true;
+  } catch (e) {
+    return e.message === message && e.hint === hint && e.pos === pos;
+  }
+};
+function several(what, rough, count, floor) {
+  let programs = 0,
+    shown = 0,
+    errors = 0,
+    wrong = 0;
+  const long = all.filter(p => p.src.split('\n').length > 5);
+  for (let seed = first; seed < first + many / 2; seed++) {
+    const { R, pick } = dice(seed + 777777 * count, 2654435761),
+      p = pick(long),
+      cs = [];
+    // each of them is refused by itself, and they are in different lines
+    for (let i = 0; i < 14 && cs.length < count; i++) {
+      const c = change(p.src, R, 1, { rough, lines: 0 }),
+        x = c?.changes.length === 1 && c.changes[0];
+      if (!x || /\n/.test(x.to + x.from)) continue;
+      const line = lineOf(p.src, x),
+        r = check(c.src, { load: p.load });
+      if (r.ok || cs.some(y => y.line === line)) continue;
+      cs.push({ ...x, line, lines: [line, ...r.errors.map(e => lineOf(c.src, e))] });
+    }
+    if (cs.length < count) continue;
+    let src = p.src;
+    for (const c of cs.sort((a, b) => b.pos - a.pos)) src = src.slice(0, c.pos) + c.to + src.slice(c.end);
+    const r = check(src, { load: p.load });
+    if (r.ok) continue;
+    if (!isFirst(src, r.errors[0])) say('something else comes first', src, r.errors.map(e => formatError(src, e)).join('\n'));
+    programs++;
+    errors += r.errors.length;
+    shown += cs.filter(c => r.errors.some(e => c.lines.includes(lineOf(src, e)) || names(e, c.line))).length;
+    for (const e of r.errors.slice(1))
+      if (!cs.some(c => c.lines.includes(lineOf(src, e)) || names(e, c.line))) {
+        if (++wrong <= show) console.log(`\nseed ${seed}, lines ${cs.map(c => c.line)}\n${r.errors.map(e => formatError(src, e)).join('\n')}`);
+      }
+  }
+  const a = share(shown, programs * count),
+    b = share(wrong, errors);
+  console.log(
+    `${programs} programs with ${count} mistakes, ${what}: ${a.toFixed(1)}% of the mistakes show up at once, and ${b.toFixed(2)}% of the errors are about a line that is right`,
+  );
+  if (a < floor[0] || b > floor[1]) {
+    bad++;
+    console.log(`FAIL it has to be at least ${floor[0]}%, and at most ${floor[1]}%`);
+  }
+}
+several('words changed for others of their kind', 0, 2, [73, 0.3]);
+several('words left out, doubled or changed for anything', 100, 2, [82.5, 0.4]);
+several('words left out, doubled or changed for anything', 100, 3, [78.5, 0.4]);
+
+// ---- programs in the style of other languages. A « marks the lines that can't be read
+let marked = 0,
+  told = 0,
+  programs = 0;
+for (const part of fs.readFileSync(new URL('foreign/programs.txt', import.meta.url), 'utf8').split(/^=== /m).slice(1)) {
+  const [name, ...ls] = part.trimEnd().split('\n'),
+    src = ls.map(l => l.replace(/ *«$/, '')).join('\n') + '\n',
+    want = new Set(ls.flatMap((l, i) => (l.endsWith('«') ? [i + 1] : []))),
+    es = check(src).errors,
+    got = new Set(es.map(e => lineOf(src, e)));
+  if (!isFirst(src, es[0])) say(`${name}: something else comes first`, src, formatError(src, es[0]));
+  programs++;
+  marked += want.size;
+  told += [...want].filter(l => got.has(l)).length;
+  for (const e of es) if (!want.has(lineOf(src, e))) say(`${name}: this line is right`, src, formatError(src, e));
+}
+console.log(`${programs} programs in the style of other languages: ${told} of the ${marked} lines that can't be read get an error at once`);
+if (told < marked) say('it was all of them before', '', '');
+
+// ---- thousands of mistakes, and nobody has to wait
+const LONG = {
+  'signs from elsewhere': i => `x${i}++`,
+  functions: i => `function f${i}(a) {\n  return a && b\n}`,
+  'brackets that are never closed': i => `print(max(1, ${i})`,
+  'blocks that are never closed': i => `fn f${i}() {\n  if a {\n  print(1)`,
+  'brackets that close nothing': i => `print(${i}) }`,
+  'values where no value can be': i => `let a = { b: 1, c: { d: ${i}`,
+  'texts without an end': i => `print("hello ${i})`,
+  'names that nobody knows': i => `print(name_${i})`,
+  'mistakes in texts': () => 'print("{a b} {c d}")',
+  'mistakes in one line': i => `a b;${i % 5000 ? '' : '\n'}`,
+};
+for (const [what, line] of Object.entries(LONG)) {
+  const src = Array.from({ length: 10_000 }, (_, i) => line(i)).join(what.endsWith('one line') ? '' : '\n'),
+    t = performance.now(),
+    { errors } = check(src),
+    [some, more] = few(errors, 20);
+  some.map(e => formatError(src, e));
+  const ms = performance.now() - t;
+  if (ms > 5000) say(`10,000 ${what} take ${ms.toFixed(0)} ms`, src.slice(0, 200), '');
+  if (errors.length > 21 ? some.length !== 20 || more !== `and ${errors.length - 20} more mistakes` : some !== errors || more)
+    say(`10,000 ${what}: wrong end`, '', `${some.length} of ${errors.length}, ${more}`);
+}
+console.log(`${Object.keys(LONG).length} files with 10,000 mistakes each are done in time`);
 process.exit(bad ? 1 : 0);

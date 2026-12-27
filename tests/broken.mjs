@@ -40,11 +40,25 @@ export function originals() {
 // Program number `seed`. One of six has odd types, which often hold each other in a circle (random/types.mjs), and half of those stay as they are. Three of four others were right before the change
 export function broken(all, seed) {
   const { R, pick } = dice(seed, 2654435761);
+  if (seed % 10 === 9) return { name: 'words in any order', src: soup(R, pick), load: () => null, changes: [], seed, opt: { leaks: true } };
   for (;;) {
     const odd = R(6) === 0, from = odd ? { name: 'odd types', src: makeTypes(R, pick), load: () => null } : pick(all.filter(p => p.good === (R(4) > 0)));
     const c = odd && R(2) ? { src: from.src, changes: [] } : change(from.src, R, [1, 1, 2, 3][R(4)]);
     if (c) return { ...from, ...c, seed, opt: { checked: !R(4), leaks: true, sweeps: R(3) ? undefined : 1, tidy: R(3) ? undefined : 0, long: R(3) ? undefined : 4 } };
   }
+}
+
+// Words and signs of this language and of others, in lines, with brackets that seldom fit. The parser has to get to the end of it
+const WORDS = 'let var fn table struct enum if else for while match in return new delete commit attempt reject par and or not none true mut const pub use pure where order by a b xs T Dog int text class def function impl interface switch case default try catch finally except elif do import package type static void this self 1 2.5 "a" "{a}" "{a b}" "{" \'x\' \'ab\' = == => -> := === != && || ++ -- ** + - * / % < > <= . , : ; ? ! & | @ $ # // /* */ :: .. ..= ` “ ” 12ab 1. "'.split(' '),
+  PAIRS = '( ) [ ] { }'.split(' ');
+export function soup(R, pick) {
+  let out = '', deep = 0;
+  for (let i = 0, n = 10 + R(150); i < n; i++) {
+    if (R(5) === 0) { const b = pick(PAIRS); deep = Math.max(0, deep + ('([{'.includes(b) ? 1 : -1)); out += b + (R(2) ? ' ' : ''); }
+    else if (R(6) === 0) out += '\n' + '  '.repeat(R(4) ? deep : R(5));
+    else out += pick(WORDS) + (R(8) ? ' ' : '');
+  }
+  return out;
 }
 
 // ---- one program. `say` tells what is going on, in case this never ends
@@ -159,7 +173,7 @@ const ODD = [
     ['brackets', n => `print(${deep(n, '(', '1', ')')})`], ['lists', n => `let a = ${deep(n, '[', '1', ']')}`], ['calls', n => `fn f(x: int) -> int = x\nprint(${deep(n, 'f(', '1', ')')})`], ['types', n => `fn f(a: ${deep(9 * n, '[', 'int', ']')}) {}`],
     ['`if`s', n => deep(n, 'if true {\n', 'print(1)\n', '}\n')], ['`else if`s', n => `let x = 5\nif x == 1 { print(1) }${deep(n, ' else if x == 2 { print(2) }', '')}`], ['a sum', n => `print(${deep(n, '1 + ', '1')})`], ['a long text', n => `print("a"${deep(n, ' + "b"', '')})`],
     ['`not`s', n => `print(${deep(3 * n, 'not ', 'true')})`], ['`and`s', n => `print(true${deep(n, ' and true', '')})`], ['texts in texts', n => `print("${deep(n, '{"', 'x', '"}')}")`],
-  ].flatMap(([what, f]) => [[`200 ${what}`, f(what === 'types' ? 20 : 200)], [`12,000 ${what}`, f(12_000), 'nested too deeply'], ...[500, 900, 1500, 2500].map(n => [`${n} ${what}`, f(n), null])]), // somewhere in between, only a later step has to give up
+  ].flatMap(([what, f]) => [[`200 ${what}`, f(what === 'types' ? 20 : 200)], [`too many ${what}`, f(what === 'brackets' ? 60_000 : 12_000), 'nested too deeply'], ...[500, 900, 1500, 2500].map(n => [`${n} ${what}`, f(n), null])]), // somewhere in between, only a later step has to give up
   ['a key that contains itself', 'struct At { x: int, y: At }\ntable Cell { at: At key }', 'contains itself'],
   ['two that contain each other, as a key', 'struct A { b: B }\nenum B { Is(a: A), Not }\ntable T { k: B? key }', 'contains itself'],
   ['a key with nothing in it', 'struct A { }\ntable T { k: A key }', 'holds nothing'],
@@ -168,6 +182,7 @@ const ODD = [
   ['two of them', 'fn f(x) { g([x]) }\nfn g(x) { f(x) }\nf(1)', 'calls itself with another type'],
   ['names that mean something in JavaScript', 'fn toString(constructor) = constructor + 1\nlet __proto__ = toString(1)\nlet hasOwnProperty = __proto__\nassert(hasOwnProperty == 2)'],
   ['a type that only JavaScript knows', 'let a: toString = 1', 'no type called'],
+  ['a class with a struct in it', 'class A {\n  struct B { x: int }\n  pub enum C { D }\n  pub fn f() { a b }\n}', '`'],
   ...[')', ']', '}', 'print(1))', 'if true { ) }', 'fn f() { ] }', 'match 1 { ) }', 'table T { ) }', 'enum E { ] }', 'let a = [)', 'f(]', '(}'].map(s => [`a closing bracket for nothing: ${s}`, s, '`']),
 ];
 

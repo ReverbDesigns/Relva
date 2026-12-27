@@ -4,8 +4,11 @@ Versions count in hundredths now, because 0.6 sounded closer to finished than it
 
 ## After 0.15
 
+* **You see several mistakes at once, also in a program that can't be read.** A missing bracket or a `&&` used to end everything, so you had to mend one mistake to see the next. Ten small programs in the style of Python, JavaScript, Rust, Go and C showed 10 errors on the first try, one each. Now they show 156, in 145 lines, and every one of these lines had to change. The first error is the same as before. An error that may only follow from another one isn't shown: with two or three mistakes in a program, fewer than 1 in 1,000 errors is about a line that is right. `relva check` stops after 20 and says how many more there are, the playground after 5 and marks the lines of the others, and an editor shows 100. If every mistake is a sign from another language, such as `&&` or `#`, the types are checked too.
 * **Better answers for people who come from Python, JavaScript, Rust, Go or C.** Ten small programs in the style of those languages were turned into Relva with nothing but the errors to go by, and some of the errors led the wrong way. Now a text between backticks gets the hint that a value needs no `$`, `int f(int a)` and `Student s;` are told how a function and a variable begin, a function inside of a `struct` is told to stand outside, and `package main` and `#include` are told that they can go.
 * **A variable that ends with its block is reported as such.** If you make `x` inside of an `if` and use it behind that, the error says where it was made, and to make it in front of the block.
+* **After a line that stops too early, the hint isn't about the next line.** `let b = a +` with a function below it was told that a function needs a name.
+* **Two more texts don't break the compiler:** `pub pure` without a function behind it, and a `struct` where the file ends after `fn`.
 * **With very large text on a narrow phone,** nothing sticks out of the playground or the bakery any more.
 
 ## 0.15

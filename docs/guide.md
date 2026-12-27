@@ -759,7 +759,7 @@ Whoever can put a program there decides what `relva run` starts. So the folder i
 | `tests/trials.mjs` | what you try is what you get: random changes with a `commit` in an `attempt` and then for real, and nothing is left behind after `reject` |
 | `tests/follow.mjs` | random questions over tables, with and without the step that follows `back` lists: the same output, and the same mistakes in the same lines |
 | `tests/broken.mjs` | programs with one to three changed words: a clear error, or a program that runs, stops with a message of its own and leaks nothing. The debugger, `relva effects`, `relva layout` and the language server get them too |
-| `tests/errors.mjs` | how good the errors are: what people write who know another language, and how often the first error is in the line that was changed |
+| `tests/errors.mjs` | how good the errors are: what people write who know another language, and how often the first error is in the line that was changed. After several mistakes, how many show up at once, and that nothing is said about lines that are right. Ten programs in the style of other languages, in `tests/foreign` |
 | `tests/fuzz.mjs` | random programs, compared with a separate model of the rules |
 
 The random programs of the last one come in four kinds, made in `tests/random`: tables with links, nested `attempt` blocks, values that are read and changed in the same statement, and loops over list positions, many of which have to stop at a bad index. Each one runs twice, the second time on a version of the runtime that overwrites freed memory and never uses it again. Every fiftieth of each kind also runs under the memory detectors.

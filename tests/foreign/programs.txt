@@ -1,0 +1,283 @@
+Programs as somebody writes them who knows another language, and hasn't read much about Relva. A « at the end of a line says
+that the line can't be read. Every error has to be in such a line. tests/errors.mjs counts how many of them get one at once.
+
+=== python: grades
+# reads grades and prints the average  «
+import math  «
+
+grades = {"Ann": [1, 2, 3], "Bob": [4, 5]}  «
+
+def average(xs):  «
+    """The mean of a list."""  «
+    if len(xs) == 0:  «
+        return None
+    total = 0
+    for x in xs:  «
+        total += x
+    return total / len(xs)
+
+for name, xs in grades.items():  «
+    avg = average(xs)
+    if avg is None:  «
+        print(f"{name}: no grades")  «
+    elif avg > 3 and not avg == 5:  «
+        print("%s is good: %.2f" % (name, avg))  «
+    else:  «
+        print(name, avg)
+=== python: a small shop
+from dataclasses import dataclass  «
+
+@dataclass  «
+class Item:  «
+    name: str
+    price: float
+    stock: int = 0
+
+class Shop:  «
+    def __init__(self):  «
+        self.items = []
+        self.money = 0.0
+
+    def buy(self, item, n):  «
+        if n > item.stock:  «
+            raise ValueError('not enough')  «
+        item.stock -= n
+        self.money += item.price * n
+        return self.money
+
+shop = Shop()
+shop.items.append(Item('tea', 2.5, 10))  «
+shop.items.append(Item('milk', 1.2, 4))  «
+print(shop.buy(shop.items[0], 3))
+print([i.name for i in shop.items if i.stock > 5])  «
+=== javascript: todo list
+const todos = [];
+
+function add(text, done = false) {  «
+  todos.push({ text: text, done: done, id: todos.length + 1 });  «
+}
+
+function toggle(id) {  «
+  const todo = todos.find(t => t.id === id);  «
+  if (todo && !todo.done) {  «
+    todo.done = true;
+  } else {
+    console.log('nothing to do for ' + id);  «
+  }
+}
+
+add('write');  «
+add('read', true);  «
+toggle(1);
+for (let i = 0; i < todos.length; i++) {  «
+  const t = todos[i];  «
+  console.log(`${t.id}. ${t.text} ${t.done ? 'x' : ' '}`);  «
+}
+const open = todos.filter(t => !t.done).length;  «
+console.log(open === 0 ? "all done" : open + " open");  «
+=== javascript: a bank with classes
+class Account {  «
+  constructor(owner, balance) {
+    this.owner = owner;
+    this.balance = balance || 0;  «
+  }
+
+  withdraw(amount) {
+    if (amount > this.balance) {
+      throw new Error("not enough");  «
+    }
+    this.balance -= amount;
+    return this.balance;
+  }
+}
+
+const a = new Account("Ann", 100);
+let b = new Account("Bob");
+try {  «
+  a.withdraw(30);
+  b.withdraw(5);
+} catch (e) {
+  console.log(e.message);
+}
+const total = [a, b].reduce((sum, x) => sum + x.balance, 0);  «
+let n = 3;
+while (n > 0) {
+  n--;  «
+}
+console.log(total, n !== 0);  «
+=== typescript: shapes
+type Shape = { kind: "circle", r: number } | { kind: "box", w: number, h: number };  «
+
+function area(s: Shape): number {  «
+  switch (s.kind) {  «
+    case "circle":
+      return Math.PI * s.r ** 2;  «
+    case "box":
+      return s.w * s.h;
+  }
+}
+
+const shapes: Shape[] = [  «
+  { kind: "circle", r: 1 },
+  { kind: "box", w: 2, h: 3 },
+];
+let sum = 0;
+for (const s of shapes) {  «
+  sum += area(s);
+}
+console.log(sum);
+=== rust: inventory
+use std::collections::HashMap;  «
+
+#[derive(Debug)]  «
+struct Part {
+    name: String,
+    count: u32,
+}
+
+impl Part {  «
+    fn new(name: &str, count: u32) -> Self {  «
+        Part { name: name.to_string(), count }  «
+    }
+    fn take(&mut self, n: u32) -> bool {  «
+        if n > self.count {
+            return false;
+        }
+        self.count -= n;
+        true
+    }
+}
+
+fn main() {
+    let mut parts: Vec<Part> = Vec::new();  «
+    parts.push(Part::new("bolt", 10));  «
+    parts.push(Part::new("nut", 3));  «
+    for p in parts.iter_mut() {
+        if !p.take(5) {  «
+            println!("not enough {}", p.name);  «
+        }
+    }
+    let left: u32 = parts.iter().map(|p| p.count).sum();  «
+    println!("{} left", left);  «
+}
+=== rust: words
+fn count(text: &str) -> usize {  «
+    let mut n = 0;  «
+    for w in text.split(' ') {
+        if w.len() > 3 && w != "that" {  «
+            n += 1;
+        }
+    }
+    n
+}
+
+fn longest<'a>(a: &'a str, b: &'a str) -> &'a str {  «
+    if a.len() > b.len() { a } else { b }
+}
+
+fn main() {
+    let text = "a line that has some words";
+    println!("{}", count(text));  «
+    let word = match count(text) {
+        0 => "none",
+        1 | 2 => "few",
+        _ => "many",
+    };
+    println!("{word} {}", longest("ab", "abc"));  «
+}
+=== go: queue
+package main  «
+
+import "fmt"  «
+
+type Job struct {  «
+	id   int
+	name string
+	done bool
+}
+
+func work(jobs []Job) int {  «
+	n := 0  «
+	for i := 0; i < len(jobs); i++ {  «
+		if !jobs[i].done && jobs[i].name != "" {  «
+			jobs[i].done = true
+			n++  «
+		}
+	}
+	return n
+}
+
+func main() {  «
+	jobs := []Job{  «
+		{1, "wash", false},
+		{2, "dry", true},
+	}
+	fmt.Println(work(jobs))
+	for _, j := range jobs {  «
+		fmt.Printf("%d %s\n", j.id, j.name)
+	}
+	var total int = 0  «
+	total += len(jobs)
+	if total == 2 || total > 5 {  «
+		fmt.Println("fine")
+	}
+}
+=== c: list of numbers
+#include <stdio.h>  «
+#define MAX 10  «
+
+struct Stat {
+    int min;  «
+    int max;  «
+};
+
+int sum(int *xs, int n) {  «
+    int s = 0;  «
+    for (int i = 0; i < n; i++) {  «
+        s += xs[i];
+    }
+    return s;
+}
+
+int main() {  «
+    int xs[MAX];  «
+    int i;  «
+    /* fill it */  «
+    for (i = 0; i < MAX; i++)  «
+        xs[i] = i * i;
+    if (sum(xs, MAX) > 100 && xs[0] == 0)  «
+        printf("big %d\n", sum(xs, MAX));
+    else  «
+        printf("small\n");
+    while (i > 0) {
+        i--;  «
+    }
+    return 0;
+}
+=== java: a counter
+import java.util.ArrayList;  «
+
+public class Counter {  «
+    private int count = 0;
+    private final String name;
+
+    public Counter(String name) {
+        this.name = name;
+    }
+
+    public void hit(int n) {
+        for (int i = 0; i < n; i++) {  «
+            count++;  «
+        }
+        if (count > 10 || n == 0) {  «
+            System.out.println(name + ": " + count);
+        }
+    }
+
+    public static void main(String[] args) {
+        Counter c = new Counter("door");  «
+        c.hit(4);
+        String s = c == null ? "none" : "one";  «
+        char x = 'a';  «
+    }
+}

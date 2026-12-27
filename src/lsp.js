@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { check } from './relva.js';
+import { check, few } from './relva.js';
 import { fileLoader } from './disk.js';
 
 // The part of the text that gets the squiggle. The compiler knows where a mistake begins; it ends with the word,
@@ -91,7 +91,9 @@ export function serve(input = process.stdin, output = process.stdout, exit = cod
         });
         continue;
       }
-      for (const e of [...r.errors, ...(r.hints ?? [])]) {
+      const [first, more] = few(r.errors, 100);
+      if (more) first.at(-1).message += ` (${more} after this)`;
+      for (const e of [...first, ...(r.hints ?? [])]) {
         let at = uri,
           text = d.text;
         if (e.file) {

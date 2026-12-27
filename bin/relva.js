@@ -5,7 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { check, compile, formatError, lineCol, describeEffects, effectText } from '../src/relva.js';
+import { check, compile, few, formatError, lineCol, describeEffects, effectText } from '../src/relva.js';
 import { gccOptions } from '../src/emit_c.js';
 import { emitJs } from '../src/emit_js.js';
 import { asLib, libName } from '../src/emit_lib.js';
@@ -95,7 +95,9 @@ if (cmd === 'build' && !file.endsWith('.rv')) {
 const src = fs.readFileSync(file, 'utf8'),
   from = { name: file, load: fileLoader(file) },
   bail = es => {
-    for (const e of es) console.error(formatError(src, e, file) + '\n');
+    const [first, more] = few(es, 20);
+    for (const e of first) console.error(formatError(src, e, file) + '\n');
+    if (more) console.error(`${more}\n`);
     process.exit(1);
   };
 const windows = process.platform === 'win32',
