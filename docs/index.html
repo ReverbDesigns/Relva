@@ -290,7 +290,7 @@ print(total)</pre><pre>175000.0</pre><button class="quiet" type="button" data-n=
     <tr><td>A whole number too large for its type</td><td class="stop">Wraps, or stops with <code>--checked</code>, like Rust’s two build modes</td></tr>
     <tr><td>Rows you no longer need but never delete</td><td class="free">Not caught, they stay</td></tr>
   </tbody></table>
-  <p>How this was checked: 249 test programs, each run four ways, one of them as native code under memory detectors, and 204 more that the compiler has to refuse. Then 4,000 random programs, whose 120,772 lines of output all matched a separate model of the rules, and 1,555 random parallel loops, 448 of them with questions that take everything back. They gave the same answers on one to four processors. That is good evidence and not a proof.</p>
+  <p>How this was checked: 250 test programs, each run four ways, one of them as native code under memory detectors, and 204 more that the compiler has to refuse. Then 4,000 random programs, whose 120,772 lines of output all matched a separate model of the rules, and 1,555 random parallel loops, 448 of them with questions that take everything back. They gave the same answers on one to four processors. That is good evidence and not a proof.</p>
 </section>
 
 <section class="band deep" id="limits">
@@ -2963,7 +2963,7 @@ class Checker {
         );
       return inst;
     }
-    this.mustEnd(d, pos);
+    this.mustEnd(d, ts, pos);
     inst = {
       name: d.name,
       key,
@@ -3025,15 +3025,19 @@ class Checker {
     this.leave();
     return inst;
   }
-  // An untyped function is checked anew for each type that it is called with. If it calls itself with another one each
-  // time, as in `f([x])`, there is no end to them
-  mustEnd(d, pos) {
+  // An untyped function is checked anew for each type that it is called with. If it calls itself with a deeper one each
+  // time, as in `f([x])`, there is no end to them. Without that there is: values that only change places, as in
+  // `f(b, a)`, have so many orders and no more
+  mustEnd(d, ts, pos) {
     if (this.endless.has(d)) this.echo();
-    let n = 0;
-    for (let fx = this.fx; fx; fx = fx.old) if (fx.inst.decl === d) n++;
-    if (n < 12) return;
+    let first = null;
+    for (let fx = this.fx; fx; fx = fx.old) if (fx.inst.decl === d) first = fx.inst;
+    if (!first) return;
+    const depth = t => (t.k === 'list' || t.k === 'opt' ? 1 + depth(t.of) : 0),
+      most = Math.max(...ts.map(depth));
+    if (most < 12 + Math.max(...first.params.map(p => depth(p.t)))) return;
     this.endless.add(d);
-    const p = d.params.find(p => !p.type).name,
+    const p = d.params[ts.findIndex(t => depth(t) === most)].name,
       e = new RelvaError(
         `\`${d.name}\` calls itself with another type each time, so there is no end to it`,
         pos,

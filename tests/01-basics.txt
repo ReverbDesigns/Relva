@@ -596,3 +596,13 @@ print(typed)
 //> ["z"] a
 //> S(xs: [1], n: 2)
 //> []
+=== a function without types whose values change places
+fn mix(a, b, c, d, n: int) -> text {
+  if n == 0 { return "{a} {b} {c} {d}" }
+  if n % 2 == 0 { return mix(b, a, c, d, n - 1) }
+  return mix(b, c, d, a, n - 1)
+}
+print(mix(1, 2.5, "x", true, 0))
+print(mix(1, 2.5, "x", true, 9))
+//> 1 2.5 x true
+//> 2.5 true 1 x

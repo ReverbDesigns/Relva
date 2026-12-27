@@ -655,12 +655,15 @@ table Fine { k: Nothing key, n: int key }
 fn wrap(x) { wrap([x]); wrap([[x]]); wrap("a") }
 fn ping(x) { pong(x) }
 fn pong(y) { ping([y]) }
+fn turn(a, b, n: int) -> int { if n == 0 { return 0 }; return turn(b, [a], n - 1) }
 wrap(1)
 wrap("b")
 ping(true)
+print(turn(1, true, 3))
 print(zork)
 //! `wrap` calls itself with another type each time, so there is no end to it
 //! `ping` calls itself with another type each time
+//! `turn` calls itself with another type each time
 //! nothing called `zork`
 //0 while using
 === types that only JavaScript knows

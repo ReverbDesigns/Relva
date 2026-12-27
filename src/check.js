@@ -676,7 +676,7 @@ export class Checker {
         );
       return inst;
     }
-    this.mustEnd(d, pos);
+    this.mustEnd(d, ts, pos);
     inst = {
       name: d.name,
       key,
@@ -738,15 +738,19 @@ export class Checker {
     this.leave();
     return inst;
   }
-  // An untyped function is checked anew for each type that it is called with. If it calls itself with another one each
-  // time, as in `f([x])`, there is no end to them
-  mustEnd(d, pos) {
+  // An untyped function is checked anew for each type that it is called with. If it calls itself with a deeper one each
+  // time, as in `f([x])`, there is no end to them. Without that there is: values that only change places, as in
+  // `f(b, a)`, have so many orders and no more
+  mustEnd(d, ts, pos) {
     if (this.endless.has(d)) this.echo();
-    let n = 0;
-    for (let fx = this.fx; fx; fx = fx.old) if (fx.inst.decl === d) n++;
-    if (n < 12) return;
+    let first = null;
+    for (let fx = this.fx; fx; fx = fx.old) if (fx.inst.decl === d) first = fx.inst;
+    if (!first) return;
+    const depth = t => (t.k === 'list' || t.k === 'opt' ? 1 + depth(t.of) : 0),
+      most = Math.max(...ts.map(depth));
+    if (most < 12 + Math.max(...first.params.map(p => depth(p.t)))) return;
     this.endless.add(d);
-    const p = d.params.find(p => !p.type).name,
+    const p = d.params[ts.findIndex(t => depth(t) === most)].name,
       e = new RelvaError(
         `\`${d.name}\` calls itself with another type each time, so there is no end to it`,
         pos,
