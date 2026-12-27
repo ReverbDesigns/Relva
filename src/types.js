@@ -12,7 +12,10 @@ export const INT = base('int', 'int'),
   NEVER = base('never', 'never'),
   NONE = base('none', 'none'),
   EMPTY = base('empty', 'an empty list'); // EMPTY never leaves the check of an `if` or a `match`
-export const BASE = { int: INT, i32: I32, byte: BYTE, float: FLOAT, f32: F32, bool: BOOL, text: TEXT };
+export const BASE = Object.assign(
+  Object.create(null), // so that a type called `constructor` isn't found in here
+  { int: INT, i32: I32, byte: BYTE, float: FLOAT, f32: F32, bool: BOOL, text: TEXT },
+);
 export const isInt = t => t === INT || t === I32 || t === BYTE;
 export const isFloat = t => t === FLOAT || t === F32;
 export const isNum = t => isInt(t) || isFloat(t);

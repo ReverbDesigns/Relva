@@ -106,6 +106,23 @@ export const BUILTINS = new Set([
   ...Object.keys(BASE),
 ]);
 
+// types from other languages, and what they are called here
+const ELSEWHERE = new Map(
+  Object.entries({
+    f64: '`float`',
+    double: '`float`',
+    i64: '`int`',
+    integer: '`int`',
+    number: '`int` or `float`',
+    u8: '`byte`',
+    char: '`byte`, or `text` for more than one letter',
+    boolean: '`bool`',
+    string: '`text`',
+    String: '`text`',
+    str: '`text`',
+  }),
+);
+
 function near(name, options) {
   let best = null,
     bd = 3;
@@ -492,17 +509,7 @@ export class Checker {
       this.err(
         `there is no type called \`${a.n}\``,
         a.pos,
-        {
-          f64: '`float`',
-          i64: '`int`',
-          String: '`text`',
-          str: '`text`',
-          string: '`text`',
-          u8: '`byte`',
-          double: '`float`',
-          number: '`int` or `float`',
-        }[a.n] ||
-          (g && `did you mean \`${g}\`?`),
+        ELSEWHERE.get(a.n) || (g && `did you mean \`${g}\`?`),
       );
     }
     return d.k === 'table' ? this.ty.link(d) : d.k === 'struct' ? this.ty.struct(d) : this.ty.enum(d);

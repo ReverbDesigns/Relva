@@ -663,3 +663,15 @@ print(zork)
 //! `ping` calls itself with another type each time
 //! nothing called `zork`
 //0 while using
+=== types that only JavaScript knows
+let a: toString = 1
+let b: constructor? = none
+fn f(c: __proto__) {}
+//! there is no type called `toString`
+//! there is no type called `constructor`
+//! there is no type called `__proto__`
+//0 [native code]
+=== types from other languages
+let a: string = "a"
+//! there is no type called `string`
+//! try: `text`
