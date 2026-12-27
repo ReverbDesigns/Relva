@@ -512,3 +512,11 @@ print(len(Folder), right(), Folder[Top, "a3"] == none, path(Folder[In(Folder[In(
 //> a2/b1/c1 420 true
 //> 419 true
 //> 398 true true a19/b4/c2
+=== rows that need each other, in tables that never get any
+table A { b: B, n: int }
+table B { a: A, k: Empty key, n: int key }
+struct Empty { }
+if let r = first(A) { delete r }
+commit
+print(len(A), len(B), B[Empty(), 3], attempt { for r in B { delete r }; reject cascade() })
+//> 0 0 none 0

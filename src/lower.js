@@ -191,7 +191,7 @@ export class Lower {
     if (d.keys.length) {
       T.h = this.global('h$' + d.sym, 'p');
       T.hc = this.global('hc$' + d.sym, 'i32');
-      const t = this.ty.leaves(d.keys[0].t)[0].mt;
+      const t = this.ty.leaves(d.keys[0].t)[0]?.mt; // a struct without fields has none
       if (d.keys.length === 1 && ['i32', 'i64'].includes(t) && isInt(d.keys[0].t))
         T.guess = this.global('gs$' + d.sym, t);
     } // `guess`: a key minus this is probably its row
@@ -4660,6 +4660,7 @@ export class Lower {
           if (!e) E.push((e = { S, f, i: n.i, T: n.T, whens: [] }));
           e.whens.push(n.when);
         }
+    if (!E.length) return; // all they need are rows of tables that never get any
     const X = [...new Set(E.map(e => e.T))],
       bytes = T => B('mul', 'i64', this.ext(T.n), J(4)),
       arr = T => this.call('rt_alloc', 'p', [bytes(T)]),

@@ -642,3 +642,12 @@ table T { o: Outer, l: Late key }
 //! `Inner` contains itself
 //0 `Outer` contains itself
 //0 `Late` contains itself
+=== a key without anything in it
+struct Nothing { }
+struct Less { a: Nothing, b: Nothing }
+table T { n: int, k: Nothing key }
+table U { a: Less key, b: Nothing key }
+table Fine { k: Nothing key, n: int key }
+//! `k` holds nothing, so it can't tell two rows apart
+//! `a` holds nothing, so it can't tell two rows apart
+//0 5 |

@@ -366,6 +366,16 @@ export class Checker {
         }
       });
     if (this.errors.length) return this;
+    for (const o of this.tables)
+      if (o.keys.length && o.keys.every(k => !this.ty.leaves(k.t).length))
+        this.guard(() =>
+          this.err(
+            `\`${o.keys[0].name}\` holds nothing, so it can't tell two rows apart`,
+            o.keys[0].pos,
+            `give \`${tstr(o.keys[0].t)}\` a field, or use something else as the key, such as a number`,
+          ),
+        );
+    if (this.errors.length) return this;
     this.mod = this.files[0];
     this.findCommits();
     for (const o of this.tables)
