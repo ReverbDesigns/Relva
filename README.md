@@ -444,6 +444,8 @@ The closest relative is [Lyric](https://github.com/waywardgeek/lyric) by Bill Co
 
 The [Flecs](https://github.com/SanderMertens/flecs) game library cleans up links on delete. [Hylo](https://github.com/hylo-lang/hylo) builds on plain values, [Vale](https://vale.dev) checks old references as a program runs, and [Dex](https://github.com/google-research/dex-lang) keeps parallel loops safe through its types.
 
+We only came across [Rel](https://arxiv.org/abs/2504.10323), by RelationalAI, when Relva was already out. It also does away with a second language for the data, but from the other side: a program is a set of rules that a database engine works out. There, a change that breaks a constraint is taken back as a whole, where Relva repairs the links.
+
 We haven't found another language that puts all of this together. If you know of one, please open an issue.
 
 ## Who made it
