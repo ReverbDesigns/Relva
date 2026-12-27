@@ -22,6 +22,8 @@ jobs:
           node-version: 22
       - name: Test programs, four ways each
         run: node tests/run.mjs
+      - name: Whatever somebody types, 1,500 broken programs get a clear error, or run
+        run: node tests/broken.mjs $((GITHUB_RUN_NUMBER * 10000)) 1500 40
   linux-trials:
     runs-on: ubuntu-latest
     steps:
@@ -136,6 +138,8 @@ jobs:
         run: node tests/docs.mjs
       - name: Mistakes in an editor, while somebody types
         run: node tests/lsp.mjs
+      - name: Whatever somebody types, 1,500 broken programs get a clear error, or run
+        run: node tests/broken.mjs $((GITHUB_RUN_NUMBER * 10000)) 1500 40
       - name: sin, cos, tan, exp, ln, pow and atan2, the same bits as WebAssembly
         run: node tests/maths.mjs $GITHUB_RUN_NUMBER 100000
   mac-random:
@@ -242,6 +246,8 @@ jobs:
         run: node tests/docs.mjs
       - name: Mistakes in an editor, while somebody types
         run: node tests/lsp.mjs
+      - name: Whatever somebody types, 1,500 broken programs get a clear error, or run
+        run: node tests/broken.mjs $((GITHUB_RUN_NUMBER * 10000)) 1500 40
       - name: Letters in a console, printed and typed
         run: node tests/console.mjs
       - name: sin, cos, tan, exp, ln, pow and atan2, the same bits everywhere
