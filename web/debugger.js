@@ -49,10 +49,11 @@ function debuggerPanel() {
     $('trace-phase').textContent = label(step) + (depth ? ' · depth ' + depth : '');
     $('trace-phase').dataset.kind = kind;
     $('trace-code').textContent = 'L' + line + '  ' + (src.value.split('\n')[line - 1] || '').trim();
-    const y = 16 + (line - 1) * 23, editor = $('ed');
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const row = 1.4375 * rem, y = rem + (line - 1) * row, editor = $('ed');
     $('trace-line').hidden = !line;
     $('trace-line').style.top = y + 'px';
-    if (y < editor.scrollTop || y + 23 > editor.scrollTop + editor.clientHeight)
+    if (y < editor.scrollTop || y + row > editor.scrollTop + editor.clientHeight)
       editor.scrollTop = Math.max(0, y - editor.clientHeight / 3);
 
     $('trace-answer').hidden = step.answer === undefined;

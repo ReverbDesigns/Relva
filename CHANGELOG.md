@@ -10,6 +10,9 @@ Versions count in hundredths now, because 0.6 sounded closer to finished than it
 * **Words from other languages get an answer in Relva.** `function`, `null`, `xs.length`, `x++`, `f"{x}"`, `cond ? a : b`, `for (i = 0; ...)`, `switch` and about a hundred more: the error says how it is done here, and a test makes sure that this works.
 * **Suggestions fit better.** Two letters that have changed places count as one slip, and a short word isn't taken for another short one. If a name is missing and there is exactly one that nothing uses, you have probably renamed it, and the error asks for that.
 * **A few things that made no sense are refused now:** `1e+` and `1e400`, hexadecimal numbers with more than 64 bits, `12abc`, half a character as `\u{D800}`, and a name that is given twice to parameters, in a pattern or in a loop, such as `fn f(a: int, a: int)`. The first of the two could never be reached.
+* **A `par for` that adds up a `byte` can't leave its type any more.** In a native program, `255 + 1` could come out of the loop as 256, and on more than one processor it depended on the number of them. It is 0, as everywhere else. WebAssembly had it right.
+* **`--checked` is exact in a `par for` with an `attempt` as well.** If such a loop added to the same total twice, each row was added up by itself first. So the program could stop although the total was fine, or miss that it got too large. Whole numbers go to the total one after the other now, on one processor. Without `--checked`, nothing changes.
+* **The playground and the bakery follow the text size that is set in the browser.** They ignored it. The links under the pond wrap on a small screen, and none is out of sight. The list of steps in the debugger can be read in Safari's light mode, where it was white on white. And the debugger says so when it stops recording and the program goes on.
 
 ## 0.14
 

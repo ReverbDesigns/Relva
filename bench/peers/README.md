@@ -35,17 +35,17 @@ The questions of [`bench/whatif`](../whatif/README.md), as native programs. Each
 | | | Relva | Flecs, tuned | Bevy, tuned | Flecs, first version | Bevy, first version |
 |---|---|---:|---:|---:|---:|---:|
 | A late flight | Intel, 2.1 GHz | 15.3 ns | 5.6 ns | 5.6 ns | 68 ns | 130 ns |
-| | AMD | 18.0 ns | 6.5 ns | 7.0 ns | 81 ns | 187 ns |
+| | AMD | 17.1 ns | 6.2 ns | 6.0 ns | 70 ns | 163 ns |
 | A cancelled flight | Intel, 2.1 GHz | 161 ns | 51 ns | 57 ns | 303 ns | 559 ns |
-| | AMD | 186 ns | 35 ns | 61 ns | 362 ns | 823 ns |
+| | AMD | 150 ns | 34 ns | 56 ns | 310 ns | 667 ns |
 | 240,000 questions about teams | Intel, 2.1 GHz | 214 ms | 34 ms | 44 ms | 887 ms | 1,320 ms |
-| | AMD | 272 ms | 43 ms | 56 ms | 1,115 ms | 1,383 ms |
+| | AMD | 205 ms | 38 ms | 53 ms | 993 ms | 1,203 ms |
 
 The times are for the whole question, not for the undo alone. All but Relva use undo code written for exactly these questions.
 
-Since these times were taken, `attempt` can take the first row out of a `back` list without copying the list. On an Intel Xeon at 2.6 GHz, that takes a cancelled flight from 181 to 167 ns and the teams from 252 to 227 ms. A late flight stays the same.
+The times on AMD are newer than those on Intel. In between, `attempt` learned to take the first row out of a `back` list without copying the list. Measured before and after on the same AMD processor, that saves 6% for a cancelled flight and 10% for the teams, and on an Intel Xeon at 2.6 GHz 8% and 10%. A late flight stays the same.
 
-**What the tuned versions do:** they go straight to the library's arrays and don't look up each entity again. Before the clock starts, they note which flights leave later and which jobs will move. They keep the hours of each team as a running total. And their undo knows what it has to put back: a delay always goes back to zero, for example. If they also keep one spare job, and don't add one for each question, the teams take 17 ms in Flecs and 23 in Bevy on Intel, and 21 and 30 on AMD.
+**What the tuned versions do:** they go straight to the library's arrays and don't look up each entity again. Before the clock starts, they note which flights leave later and which jobs will move. They keep the hours of each team as a running total. And their undo knows what it has to put back: a delay always goes back to zero, for example. If they also keep one spare job, and don't add one for each question, the teams take 17 ms in Flecs and 23 in Bevy on Intel, and 19 and 26 on AMD.
 
 **What Relva gains from the same ideas,** on Intel:
 
@@ -132,4 +132,4 @@ python3 bench/peers/fairness/block_probe.py  # other sizes of these notes, only 
 
 `--cpu 3` chooses the core. New results go to `local-results` and `.work`. The last two scripts look into the C code that Relva makes, and stop with an error if a newer compiler makes it differently.
 
-The measurements behind these tables are in [`results`](results) and [`fairness/results`](fairness/results) for AMD, and in [`results/intel`](results/intel). The game world on AMD was measured with commit 2df198a and its what-if questions with 4a8a4d9 and 4067929; on Intel it was 5b4e194. The compiler makes the same code for the game world and the flights in 4a8a4d9 and 4067929. The what-if questions are in [`results/intel-tuned`](results/intel-tuned), measured with bb76f36, and in [`results/amd-tuned`](results/amd-tuned), measured with b5e2288 and the same tuned versions. Those with Odin are in [`results/intel-arrays`](results/intel-arrays), measured with d0df16e. The new lists change nothing in the code for the game world. SQLite is in [`results/intel-sqlite`](results/intel-sqlite), measured with 5b1d497.
+The measurements behind these tables are in [`results`](results) and [`fairness/results`](fairness/results) for AMD, and in [`results/intel`](results/intel). The game world on AMD was measured with commit 2df198a and its what-if questions with 4a8a4d9 and 4067929; on Intel it was 5b4e194. The compiler makes the same code for the game world and the flights in 4a8a4d9 and 4067929. The what-if questions are in [`results/intel-tuned`](results/intel-tuned), measured with bb76f36, and in [`results/amd-tuned`](results/amd-tuned), measured with b5e2288 and the same tuned versions. The AMD times in the table are newer, from [`results/amd-c3759db`](results/amd-c3759db). Those with Odin are in [`results/intel-arrays`](results/intel-arrays), measured with d0df16e. The new lists change nothing in the code for the game world. SQLite is in [`results/intel-sqlite`](results/intel-sqlite), measured with 5b1d497.

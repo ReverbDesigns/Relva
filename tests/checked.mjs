@@ -1,5 +1,6 @@
 // With `--checked`, no whole number gets too large without a word: every operation with numbers at the edge of its type,
-// and sums in a `par for` on 1 to 4 processors. Both are compared with JavaScript's BigInt, which has no edge.
+// and sums in a `par for` on 1 to 4 processors. Without `--checked`, such sums have to go on from the other edge.
+// All are compared with JavaScript's BigInt, which has no edge.
 //   node tests/checked.mjs [first seed] [how many random sums]
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -31,11 +32,11 @@ const run = (exe, args, threads = 1) =>
   });
 const answer = (out, err) => (/too big for its type/.test(err) ? STOPPED : (out + err).trim());
 
-async function build(name, src) {
+async function build(name, src, checked = true) {
   const say = r => r.errors.map(e => formatError(src, e)).join('\n');
-  const w = compile(src, { checked: true });
+  const w = compile(src, { checked });
   assert.ok(w.ok, w.ok || say(w));
-  const c = compile(src, { checked: true, target: 'c', runtime: path.join(root, 'runtime/rt.c') });
+  const c = compile(src, { checked, target: 'c', runtime: path.join(root, 'runtime/rt.c') });
   const f = path.join(dir, name);
   fs.writeFileSync(`${f}.c`, c.c);
   const err = await new Promise(done => {
@@ -122,43 +123,86 @@ const sums = Array.from({ length: many }, () => {
   const type = pick(['int', 'int', 'i32']);
   const { least, most } = TYPES[type];
   const some = () => pick([most, least + 1n, most / 2n, -(most / 2n), most - 3n, 1n, -1n, 2n, -2n, BigInt(R(1000)) - 500n]);
-  const cells = new Map(Array.from({ length: 1 + R(6) }, () => [pick([0, R(ROWS), R(ROWS), ROWS - 1]), some()]));
-  return { type, start: some(), cells, float: R(3) === 0 };
+  const two = R(2) === 0; // each row adds a second number
+  const cells = new Map(Array.from({ length: 1 + R(6) }, () => [pick([0, R(ROWS), R(ROWS), ROWS - 1]), two ? [some(), some()] : [some()]]));
+  return { type, start: some(), cells, float: R(3) === 0, two, tries: R(2) === 0 };
 });
 const text = sums
-  .map(({ type, start, cells, float }, i) => {
+  .map(({ type, start, cells, float, two, tries }, i) => {
     const of = v => (type === 'int' ? `${v}` : `${type}(${v})`);
-    const field = type === 'int' ? 'n' : 'm';
+    const [field, second] = type === 'int' ? ['n', 'n2'] : ['m', 'm2'];
+    const one = tries ? `attempt { reject r.${field} }` : `r.${field}`;
     return `if which == ${i} {
-  ${[...cells].map(([r, v]) => `R[${r}]!.${field} = ${of(v)}`).join('; ')}
+  ${[...cells].map(([r, [v, w]]) => `R[${r}]!.${field} = ${of(v)}${two ? `; R[${r}]!.${second} = ${of(w)}` : ''}`).join('; ')}
   var s = ${of(start)}; var f = 0.0
-  par for r in R { s += r.${field}${float ? '; f += 0.1' : ''} }
+  par for r in R { s += ${one}${two ? `; s += r.${second}` : ''}${float ? '; f += 0.1' : ''} }
   print(s${float ? ', f' : ''})
 }
 `;
   })
   .join('');
-const p = await build('sums', `table R { id: int key, n: int = 0, m: i32 = i32(0) }
+const p = await build('sums', `table R { id: int key, n: int = 0, m: i32 = i32(0), n2: int = 0, m2: i32 = i32(0) }
 let which = args()[0].to_int() ?? -1
 for i in 0..${ROWS} { new R(i) }
 ${text}`);
 let stops = 0;
-await each(sums, async ({ type, start, cells, float }) => {
+await each(sums, async ({ type, start, cells, float, two, tries }) => {
   const i = sums.findIndex(s => s.cells === cells);
   const { least, most } = TYPES[type];
   let s = start;
-  for (const [, v] of [...cells].sort((a, b) => a[0] - b[0])) {
+  for (const v of [...cells].sort((a, b) => a[0] - b[0]).flatMap(c => c[1])) {
     s += v;
     if (s < least || s > most) { s = null; break; }
   }
   stops += s === null;
   const args = [String(i)];
   const first = p.wasm(args);
-  const what = `sum ${i} (${type}, from ${start}, ${[...cells].map(([r, v]) => `row ${r}: ${v}`).join(', ')})`;
+  const what = `sum ${i} (${type}, from ${start}, ${[...cells].map(([r, v]) => `row ${r}: ${v.join(' and ')}`).join(', ')}${tries ? ', in an `attempt`' : ''})`;
   same(what, 'WebAssembly', first.split(' ')[0], s === null ? STOPPED.split(' ')[0] : `${s}`);
   for (const threads of [1, 2, 3, 4]) same(what, `${threads} threads`, await p.native(args, threads), first); // with a sum of floats next to it, that one stays the same too
 }, 2);
 
+// ---- the same without `--checked`, where a sum that gets too large goes on from the other edge
+const wrapped = (type, v) => {
+  const { least, most } = TYPES[type];
+  const size = most - least + 1n;
+  return ((((v - least) % size) + size) % size) + least;
+};
+const loops = [];
+for (const type of Object.keys(TYPES))
+  for (const rows of [1, 8192, 8193, 20000])
+    for (const tries of [false, true]) {
+      const [a, b, start] = [R(200), R(200), R(200)].map(BigInt);
+      const far = type === 'int' ? 1n << 61n : type === 'i32' ? 1n << 29n : 1n;
+      let sum = start;
+      for (let i = 0n; i < BigInt(rows); i++) sum += (i % 3n) * a * far + b;
+      loops.push({ type, rows, tries, a: wrapped(type, a * far), b, start, want: `${wrapped(type, sum)}` });
+    }
+const q = await build(
+  'wrapped',
+  `table R { i: int }
+let which = args()[0].to_int() ?? -1
+${loops
+  .map(({ type, rows, tries, a, b, start }, i) => {
+    const of = v => (type === 'int' ? (v === TYPES.int.least ? '(-9223372036854775807 - 1)' : `${v}`) : `${type}(${v})`);
+    const one = `${type === 'int' ? 'r.i % 3' : `${type}(r.i % 3)`} * ${of(a)}`;
+    return `if which == ${i} {
+  for i in 0..${rows} { new R(i) }
+  var s = ${of(start)}
+  par for r in R { s += ${tries ? `attempt { reject ${one} }` : one}; s += ${of(b)} }
+  print(s)
+}`;
+  })
+  .join('\n')}`,
+  false,
+);
+await each(loops, async ({ type, rows, tries, want }) => {
+  const i = loops.findIndex(l => l.type === type && l.rows === rows && l.tries === tries);
+  const what = `sum of ${rows} rows without --checked (${type}${tries ? ', in an `attempt`' : ''})`;
+  same(what, 'WebAssembly', q.wasm([String(i)]), want);
+  for (const threads of [1, 2, 3, 4]) same(what, `${threads} threads`, await q.native([String(i)], threads), want);
+}, 2);
+
 fs.rmSync(dir, { recursive: true, force: true });
-console.log(`${bad} problems in ${asked} operations at the edge of their type, and in ${many} sums on 1 to 4 processors, ${stops} of which get too large on the way`);
+console.log(`${bad} problems in ${asked} operations at the edge of their type, and in ${many} sums on 1 to 4 processors, ${stops} of which get too large on the way. ${loops.length} more sums go on from the other edge`);
 process.exit(bad ? 1 : 0);
