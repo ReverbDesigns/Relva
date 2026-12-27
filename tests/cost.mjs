@@ -167,6 +167,30 @@ let t = clock()
 for x in teams { c += ask(x) }
 print((clock() - t) * 1000.0)
 assert(len(teams) == 2000 and c == 4000)`],
+  ['2,000 tries that take away one of two teams, with one of 300,000 members', 20, 0, `
+table Team { no: int, members: back P.team }
+table P { no: int, team: Team? }
+let red = new Team(0)
+let blue = new Team(1)
+let ada = new P(0, red)
+for i in 1..300_000 { new P(i, blue) }
+var s = 0
+s += attempt { delete red; commit; reject ada!.team?.no ?? 7 }
+let t = clock()
+for k in 0..2000 { s += attempt { delete red; let n = sum(d.emptied for d in doomed()); commit; reject n * 10 + (ada!.team?.no ?? 7) } }
+print((clock() - t) * 1000.0)
+assert(s == 34_007 and ada.team == red)`],
+  ['2,000 times the question what goes with the last of 300,000 teams', 20, 0, `
+table Team { no: int key, members: back P.team }
+table P { no: int, team: Team? }
+for i in 0..300_000 { new P(i, new Team(i)) }
+let last = Team[299_999]!
+var s = 0
+s += attempt { delete last; reject 0 }
+let t = clock()
+for k in 0..2000 { s += attempt { delete last; reject sum(d.emptied for d in doomed()) } }
+print((clock() - t) * 1000.0)
+assert(s == 2000)`],
   ['a commit of one row in a table of a million with a key', 100, 0, `
 table A { no: int key, x: int }
 for i in 0..1_000_000 { new A(i * 7 + i % 3, i) }

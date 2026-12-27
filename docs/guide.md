@@ -524,7 +524,7 @@ true false Bob
 shoot: `p`: this Player is gone
 ```
 
-* **A row that JavaScript holds is a link like any other.** A `commit` repairs it, or its `gone` becomes true. Using a row that is gone is an error. Only where a function takes a `Player?`, it counts as `none`.
+* **A row that JavaScript holds is a link like any other.** A `commit` repairs it, or its `gone` becomes true. With 100,000 rows held, that takes about 30 ms after each `commit`, so hold on to a few rows, and to keys for the rest. Using a row that is gone is an error. Only where a function takes a `Player?`, it counts as `none`.
 * **Everything else is copied.** Lists become arrays and structs become objects. `none` becomes `null`. An enum without values becomes text, as in `'Red'`, and one with values an object, as in `{ kind: 'Circle', r: 3 }`.
 * **Nothing is converted silently.** A value that doesn't fit is an error that says where: ``place: `spots`[3].x needs a number, but got "7"``. So is an `int` that is too large for a JavaScript number. If a function returns such a number, the error comes after the function has run, and what it changed stays changed.
 * **Only the program changes its rows.** JavaScript can read the fields if the table is `pub`. To remember something about a row, use a `Map` with the row as the key.
@@ -623,11 +623,11 @@ Not caught: rows you no longer need but never delete. They stay, as in a databas
 
 ## What it costs
 
-* **A `commit` looks at every link that could point at a deleted row**, in every table that can hold one. Deleting one row costs almost as much as deleting many, so delete many and commit once, such as once per frame, per request or per batch.
+* **A `commit` looks at every link that could point at a deleted row**, in every table that can hold one. It also goes through each table that loses rows, even if nothing links to them. Deleting one row costs almost as much as deleting many, so delete many and commit once, such as once per frame, per request or per batch.
 * **`cascade()` costs what it finds, if there are `back` lists to follow.** That is so when each link that takes a row along, such as `team: Team` in `Job`, has one, such as `jobs: back Job.team`. Without them it looks at every row that could go along, so asking it once for each row of a large table takes long. The same goes for `doomed()` and the links that would be emptied.
 * **A `commit` that is only tried** closes no gaps, so it costs less than a real one. It looks for links to the rows that go. If each link to them has a `back` list, those with a `?` as well, it finds them there, and then the size of the tables hardly matters: with a million rows such a trial takes less than 0.01 ms, natively. Without the lists it goes through whole columns, about 3 ms. Links in lists, structs and enums can't have a `back` list, so a table that holds such links is always gone through.
-* **Rows that go along are found in a few passes over the tables.** When that isn't enough, as with a long chain of rows that need each other, the program lists once who needs whom and follows the list. So the time depends on the number of rows, and hardly on how deep a chain is or in which order it is stored.
-* **Taking a change back costs what was changed.** Just before the first change to a cell, the program saves the 64 bytes around it, and `reject` puts them back. A list that changes is saved whole, except a list in a variable that the block only adds to. A loop that changes a whole table saves the whole column.
+* **Rows that go along are found in a few passes over the tables.** When that isn't enough, as with a long chain of rows that need each other, the program lists once who needs whom and follows the list. So the time depends on the number of rows, and not on how deep a chain is. If the chain is stored from its end to its beginning, it takes about three times as long.
+* **Taking a change back costs what was changed.** Just before the first change to a cell, the program saves the 64 bytes around it, and `reject` puts them back. A list that changes is saved whole, except a list in a variable that the block only adds to. A loop that changes a whole table saves the whole column. The first `attempt` after a table has grown also makes room for its notes, which takes a few milliseconds for a million rows, once.
 * **Tables stay dense and in order.** Closing the gaps moves the rows after the first deleted one.
 * **Links are 32 bits**, and a table holds at most two billion rows.
 * **`for p in Player where p.team == red` looks at every player.** With a field `players: back Player.team` in `Team`, it only visits those that link there. The compiler does that by itself, also in `any`, `count`, `sum` and lists, and the answer stays the same. So a rule can be written as a plain question, and one field makes it fast. In a test with 17,748 rows, asking whether somebody may read a file took 10 millionths of a second and takes 0.08 with four such fields. `relva effects` and your editor say where one would help.
@@ -704,7 +704,7 @@ If a field is used in both ways, the compiler weighs them, and counts the inside
 
 ## Programs that are kept
 
-Making a native program takes gcc a second or more. So `relva run` and `relva build` keep the last 50, and one that hasn't changed starts at once. If the program, a file it uses, an option, Relva, gcc or the processor is another one, it is made anew.
+Making a native program takes gcc up to a few seconds, and longer for a very long one. So `relva run` and `relva build` keep the last 50, and one that hasn't changed starts at once. If the program, a file it uses, an option, Relva, gcc or the processor is another one, it is made anew.
 
 They are in `~/.cache/relva` on Linux, in `~/Library/Caches/relva` on a Mac and in `%LOCALAPPDATA%\relva` on Windows. You can delete that folder at any time. The variable `RELVA_CACHE` names another one, and if it is empty, nothing is kept.
 

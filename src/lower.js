@@ -5020,6 +5020,22 @@ export class Lower {
       'i32',
     );
   }
+  // Do the `back` lists of the n marked rows in h hold less than an eighth of the rows of S, where the links are? Then
+  // following them is quicker than going through S. How many rows are marked doesn't say it: one of two teams can have
+  // a single member, or nearly all of them
+  fewIn(list, h, n, S) {
+    if (!this.tidy) return n;
+    const most = this.tmp(B('shr', 'i32', S.n, I(3))),
+      few = this.loc('i32');
+    this.set(few, cmp('lt', n, most));
+    this.iff(few, () => {
+      const seen = this.loc('i64');
+      this.set(seen, this.ext(n));
+      this.eachRow(h, n, t => this.set(seen, B('add', 'i64', seen, this.extu(this.used(this.tmp(CO(list, t)))))));
+      this.set(few, cmp('lt', seen, this.ext(most)));
+    });
+    return few;
+  }
   marked(T, f, trial) {
     // goes through the rows of T that are marked. At least one is
     const n = this.tmp(T.nd),
@@ -5062,16 +5078,21 @@ export class Lower {
                     const R = to[0],
                       { list, pool } = R.f.get(f.chain),
                       one = () => this.set(n, B('add', 'i32', n, I(1)));
-                    this.iff(
-                      this.tidy ? cmp('lt', R.nd, B('shr', 'i32', R.n, I(3))) : R.nd,
-                      () =>
-                        this.marked(R, t =>
-                          this.eachIn(pool, this.tmp(CO(list, t)), r =>
-                            T.mortal ? this.iff(this.not(this.tmp(CO(T.dead, r))), one) : one(),
+                    this.iff(R.nd, () => {
+                      const nd = this.tmp(R.nd),
+                        h = this.markedRows(R, !!R.dead.undo); // in an `attempt`, the undo log finds them quicker
+                      this.iff(
+                        this.fewIn(list, h, nd, T),
+                        () =>
+                          this.eachRow(h, nd, t =>
+                            this.eachIn(pool, this.tmp(CO(list, t)), r =>
+                              T.mortal ? this.iff(this.not(this.tmp(CO(T.dead, r))), one) : one(),
+                            ),
                           ),
-                        ),
-                      all,
-                    );
+                        all,
+                      );
+                      this.callv('rt_free', [h, B('mul', 'i64', this.ext(nd), J(4))]);
+                    });
                   } else all();
                   this.iff(n, () =>
                     this.pushTo(el, p, [this.text(`${T.d.name}.${f.name}${of(T.d)}`), J(0), this.ext(n)]),
@@ -5353,7 +5374,7 @@ export class Lower {
                   if (!f.chain) return look();
                   const { list, pool } = T.f.get(f.chain);
                   this.iff(
-                    this.tidy ? cmp('lt', T.nd, B('shr', 'i32', T.n, I(3))) : T.nd,
+                    this.fewIn(list, found.get(T), was.get(T), R),
                     () => marked(T, t => this.eachIn(pool, this.tmp(CO(list, t)), empty)),
                     look,
                   );
