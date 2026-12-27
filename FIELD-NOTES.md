@@ -879,3 +879,23 @@ With up to 20,000 rows and a `commit` in each frame that takes 1 or 2% of them, 
 **Now:** with `--checked`, one processor adds up whole numbers, from the first row to the last. That costs time, but only where somebody asked for the check. Sums of `float`s still use all of them.
 
 **Also found there:** the smallest whole number divided by -1 has no answer in its type, and `--checked` didn't say so. `clock()` in a `par for` let the timing into the answer. And a row could show another number in a trial than after the real change.
+
+### 57. A sum of `byte`s could leave its type
+
+**Status:** solved. The tests are in `tests/checked.mjs`.
+
+```
+table R {}
+new R()
+var s = byte(255)
+par for r in R { s += byte(1) }
+print(s)
+```
+
+**Happened:** 256 as a native program, and 0 in WebAssembly. With more than 8,192 rows, the answer depended on the number of processors. An audit of 0.14 found it.
+
+**Why:** the same step as in note 56. OpenMP adds the parts together itself, in 32 bits, and nothing cut the result down to 8. For `i32` and `int`, the edge of the type is the edge of the number in C too, so they were right.
+
+**Now:** the total is cut down to a `byte` after the loop. The tests add up all three types with 1 to 20,000 rows on 1 to 4 processors, and compare with JavaScript's BigInt.
+
+**Also found there:** note 56 left a gap. A `par for` with an `attempt` in it adds up each row by itself and then adds that to the total. If a row adds twice, `--checked` looked at the wrong number. With a total of -1, a row that added the largest `int` and then 1 made the program stop, though the total is exactly the largest `int`. The other way round, a total that got too large on the way was missed. With `--checked`, whole numbers go straight to the total now, on one processor.

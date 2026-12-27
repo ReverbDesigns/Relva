@@ -1944,12 +1944,17 @@ export class Lower {
   // A `par for` that tries things, or builds text and lists. Each worker gets a world of its own: see split.js. Two
   // things come back out of it, and
   // `split` names them: some cells of each worker's own rows, and what each row adds to a sum. The sums are added up
-  // row by row, so the answer is the same everywhere
+  // row by row, so the answer is the same everywhere.
+  // With `--checked`, whole numbers are added to the sum itself, one after the other as in a plain `for`. A row that
+  // adds two of them could otherwise get too large on its own when the sum doesn't, or the other way round. So there
+  // are no workers then
   apart(s, g, n, eff, run, body, T) {
     // `T`: some of its rows may be hidden
     const each = f => (T ? this.iff(this.shown(T, r), f) : f());
     const own = [...eff.last.writes.keys()].flatMap(f => this.tmap.get(f.owner).f.get(f)),
-      sums = s.red.map(v => [v, this.vmap.get(v), this.loc(this.vmap.get(v).l[0].t)]),
+      exact = v => this.checked && isInt(v.t),
+      alone = s.red.some(exact),
+      sums = s.red.filter(v => !exact(v)).map(v => [v, this.vmap.get(v), this.loc(this.vmap.get(v).l[0].t)]),
       r = this.loc('r');
     if (this.trail) for (const c of own) this.callv(this.saveAll(c), []); // these cells may come back from a worker without a word to the undo log
     const x = this.into(() => {
@@ -1969,7 +1974,7 @@ export class Lower {
         }
       }),
     );
-    this.splits = true;
+    if (!alone) this.splits = true;
     this.emit({
       s: 'for',
       id: r.id,
@@ -1977,7 +1982,7 @@ export class Lower {
       lo: C('r', 0),
       hi: n,
       body: [...x.r, { s: 'blk', lb: ++this.lb, body: y.r }],
-      split: { own, sums: sums.map(q => q[2]) },
+      split: alone ? null : { own, sums: sums.map(q => q[2]) },
     });
   }
   sFor(s) {
@@ -2214,6 +2219,10 @@ export class Lower {
       }
       this.parDel = save;
       this.trail = trail;
+      // each processor's part of the sum fits into a `byte`, but all of them together may not
+      if (many)
+        for (const v of s.red)
+          if (v.t === BYTE) this.set(this.vmap.get(v).l[0], this.narrow(BYTE, this.vmap.get(v).l[0]));
       for (const [T2, l] of pd) {
         const d = G('i32', 'relva_dead');
         this.gset(T2.nd, B('add', 'i32', T2.nd, l));

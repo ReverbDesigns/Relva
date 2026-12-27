@@ -13,6 +13,7 @@ defaults:
 jobs:
   linux-programs:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - &code
         uses: actions/checkout@v5
@@ -24,6 +25,7 @@ jobs:
         run: node tests/run.mjs
   linux-trials:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - *code
       - *node
@@ -33,6 +35,7 @@ jobs:
         run: node tests/follow.mjs $((GITHUB_RUN_NUMBER * 1000)) 1000 50
   linux-calls:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - *code
       - *node
@@ -62,6 +65,7 @@ jobs:
         run: node tests/install.mjs
   linux-parallel:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - *code
       - *node
@@ -83,6 +87,7 @@ jobs:
         run: node tests/fuzz.mjs $((GITHUB_RUN_NUMBER * 1000)) 1000 50
   editor:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: editors/vscode
@@ -96,6 +101,7 @@ jobs:
         run: npm run build
   mac-programs: # macos-latest has a processor from Apple. Its gcc is Apple's clang, as on every Mac
     runs-on: macos-latest
+    timeout-minutes: 30
     env: &mac
       MallocNanoZone: 0 # otherwise every program with memory detectors prints a warning first
     steps:
@@ -116,6 +122,7 @@ jobs:
         run: node tests/run.mjs
   mac-calls:
     runs-on: macos-latest
+    timeout-minutes: 30
     env: *mac
     steps:
       - *code
@@ -140,6 +147,7 @@ jobs:
         run: node tests/maths.mjs $GITHUB_RUN_NUMBER 100000
   mac-random:
     runs-on: macos-latest
+    timeout-minutes: 30
     env: *mac
     steps:
       - *code
@@ -162,6 +170,7 @@ jobs:
         run: node tests/fuzz.mjs $((GITHUB_RUN_NUMBER * 1000)) 1000 50
   mac-intel:
     runs-on: macos-15-intel
+    timeout-minutes: 30
     env: *mac
     steps:
       - *code
@@ -182,6 +191,7 @@ jobs:
         run: node tests/fuzz.mjs $((GITHUB_RUN_NUMBER * 1000)) 150 50
   windows-programs:
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - *code
       - *node
@@ -193,6 +203,7 @@ jobs:
         run: node tests/kept.mjs
   windows-calls:
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - *code
       - *node
@@ -202,6 +213,7 @@ jobs:
         run: node tests/visualc.mjs
   windows-parallel:
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - *code
       - *node
@@ -217,6 +229,7 @@ jobs:
         run: node tests/follow.mjs $((GITHUB_RUN_NUMBER * 1000)) 1000 50
   windows-random:
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - *code
       - *node
@@ -258,6 +271,7 @@ jobs:
         run: node tests/fuzz.mjs $((GITHUB_RUN_NUMBER * 1000)) 1000 50
   windows-gcc13: # it comes with the Perl of this machine
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - *code
       - *node

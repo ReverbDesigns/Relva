@@ -264,7 +264,7 @@ export function traceRecorder({ sites, types, tables }) {
     steps.push(step);
   }
   function limit() {
-    result.limit = 'Trace limit reached. Try fewer iterations or smaller tables.';
+    result.limit = 'The recording ends here, because there was too much to record. The program itself went on.';
   }
   return { capture, result };
 }

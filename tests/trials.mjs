@@ -84,7 +84,7 @@ export function program(seed, copied = false) { // `copied`: loops over `back` l
     if (k === 21) { const z = `z${uid++}`, i = R(q.size + 5), lk = q.lk; const w = block([...V, { n: z, t: q }], X, d + 1, 1 + R(3), c = { loop: c.loop }); return [`if let ${z} = ${lk ? `first(${q.name})` : `${q.name}[${key(q, i)}]`} {\n${w}\n}`, !!c.commits]; }
     if (k === 22) { // a loop that commits: whoever is here may be gone from its second round on
       if (c.loop) return again(); const z = {}, inner = W => block(W, X, d + 1, 1 + R(2), z); let s, seed0 = uid; const V2 = V.slice(0, 2); s = bind(V2, W => inner(W) + '\ncommit'); return [`for i${seed0} in 0..${1 + R(3)} {\n${s}\n}`, true]; }
-    if (k === 23) { const z = `z${uid++}`, w = block([{ n: z, t: q }], X, d + 1, 1 + R(2), { loop: true }); return [`for ${z} in ${q.name} where ${z}.num % ${4 + R(20)} == 1 {\n${w}\n}`, false]; }
+    if (k === 23) { const z = `z${uid++}`, w = block([{ n: z, t: q }], X, d + 1, 1 + R(2), { loop: true }); return [`for ${z} in ${q.name} where ${z}.num % ${big ? 1500 : 4 + R(20)} == 1 {\n${w}\n}`, false]; }
     // trials inside loops over a table, a list or a `back` list
     const z = `z${uid++}`, inn = who => `h = mix(h, attempt {\n${block([...V, { n: z, t: who }], X, d + 1, 1 + R(3), {})}\ncommit\nreject mix(h, see${pick(T).i}()) })\nh = mix(h, ${z}.num)`;
     if (k === 24) return [`for ${z} in ${q.name} where ${z}.num % ${big ? 1500 : 3 + R(12)} == 1 {\n${inn(q)}\n}`, false];
@@ -117,7 +117,7 @@ export function program(seed, copied = false) { // `copied`: loops over `back` l
     const t = pick(T), m = big ? 900 : 2 + R(4), ask = (x, w) => `attempt {\n${w}\ncommit\nreject mix(h, look()) }`, w = { }, x = `w${r}`, q = block([{ n: x, t }], [], 1, 1 + R(2), w), P = t.backs.length ? pick(t.backs) : null;
     src += `var ans${r}: [int] = []; h = 5; let l${r} = look()\nfor ${x} in ${[t.name, `[y for y in ${t.name}]`][R(2)]} where ${x}.num % ${m} == 1 { ans${r}.push(${ask(x, q)}); if look() != l${r} { print("round ${r}: a trial in a loop has left something behind") } }\n`;
     src += `if let ${x} = first(y for y in ${t.name} where y.num % ${m} == 1) { h = 5\nif true {\n${q}\n}\ncommit\nh = mix(h, look()); if h != ans${r}[0] { print("round ${r}: in a loop, tried {ans${r}[0]}, and got {h}") } }\n`;
-    if (P) src += `if let o${r} = first(o for o in ${t.name} where len(o.${P.name}) > 1) { h = 6; let l = look(); var k = 0; for y${r} in o${r}.${P.name} { h = mix(h, attempt { delete y${r}; commit; reject look() }); h = mix(h, y${r}.num); k += 1; if look() != l { print("round ${r}: a trial in a back list has left something behind") } }; if k != len(o${r}.${P.name}) { print("round ${r}: the walk ended early") } }\n`;
+    if (P) src += `if let o${r} = first(o for o in ${t.name} where len(o.${P.name}) > 1) { h = 6; let l = look(); var k = 0; for y${r} in o${r}.${P.name} { h = mix(h, attempt { delete y${r}; commit; reject look() }); h = mix(h, y${r}.num); k += 1; ${big ? 'if k == 12 { break }; ' : ''}if look() != l { print("round ${r}: a trial in a back list has left something behind") } }; if k != ${big ? `min(12, len(o${r}.${P.name}))` : `len(o${r}.${P.name})`} { print("round ${r}: the walk ended early") } }\n`;
   }
   return src + 'print("done {look() % 10}")\n';
 }

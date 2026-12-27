@@ -5,6 +5,9 @@ Versions count in hundredths now, because 0.6 sounded closer to finished than it
 ## After 0.14
 
 * **Taking the first row out of a `back` list is faster inside an `attempt`.** The whole list was copied for it, if it was a short one. Now it begins one place later. That helps questions that empty a list from its start, such as "what if this flight is cancelled?". Rows from the middle take about as long as before, and so do lists with room for 64 rows or more.
+* **A `par for` that adds up a `byte` can't leave its type any more.** In a native program, `255 + 1` could come out of the loop as 256, and on more than one processor it depended on the number of them. It is 0, as everywhere else. WebAssembly had it right.
+* **`--checked` is exact in a `par for` with an `attempt` as well.** If such a loop added to the same total twice, each row was added up by itself first. So the program could stop although the total was fine, or miss that it got too large. Whole numbers go to the total one after the other now, on one processor. Without `--checked`, nothing changes.
+* **The playground and the bakery follow the text size that is set in the browser.** They ignored it. The links under the pond wrap on a small screen, and none is out of sight. The list of steps in the debugger can be read in Safari's light mode, where it was white on white. And the debugger says so when it stops recording and the program goes on.
 
 ## 0.14
 
