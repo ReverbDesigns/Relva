@@ -508,7 +508,8 @@ class Parser {
       const pub =
           this.word('pub') &&
           !this.t[this.i + 1].nl &&
-          (['table', 'struct', 'enum', 'fn', 'const'].includes(this.t[this.i + 1].k) || this.t[this.i + 1].v === 'pure')
+          (['table', 'struct', 'enum', 'fn', 'const'].includes(this.t[this.i + 1].k) ||
+            (this.t[this.i + 1].v === 'pure' && this.t[this.i + 2].k === 'fn'))
             ? this.t[this.i++]
             : null,
         t = this.p,

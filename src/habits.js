@@ -146,7 +146,7 @@ const isType = v =>
 export function method(type, table, a, b, c) {
   const word = a.k === 'fn' || (a.k === 'id' && b.k !== ':' && STARTS.get(a.v) === STARTS.get('def')),
     name = word ? b : a;
-  if ((word ? c : b).k !== '(' || !/^\w+$/.test(name.v ?? name.k)) return;
+  if ((word ? c : b)?.k !== '(' || !/^\w+$/.test(name.v ?? name.k)) return;
   if (/^(__init__|constructor|init|new)$/.test(name.v ?? name.k) || name.v === type)
     return `write only the fields, such as \`name: text\`. Then \`${table ? 'new ' : ''}${type}(...)\` makes one`;
   const p = type[0].toLowerCase();

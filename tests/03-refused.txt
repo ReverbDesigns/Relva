@@ -841,3 +841,9 @@ let b = Foot(1)
 let a: Fxx = 1
 //! there is no type called `Fxx`
 //0 did you mean
+=== pub and pure without a function
+pub pure 5
+//! expected a new line before `pure`
+=== a struct that ends with the word for a function
+struct T { fn
+//! expected a field name here, found `fn`
