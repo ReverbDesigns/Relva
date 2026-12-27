@@ -24,7 +24,7 @@ function make(seed) {
   const body = (d, around) => Array.from({ length: 1 + R(d ? 4 : 7) }, () => stmt(d, around)).flat();
   const inside = f => { const was = pool.length; for (let k = R(4); k > 0; k--) pool.push(locals.push(pick(T)) - 1); const r = f(); pool.length = was; return r; }; // a loop often has values of its own, and may read them before it sets them: then they come from the round before
   const main = [...locals.slice(0, last).map((t, i) => chance(60) ? [set(i, con(t))] : []).flat(), set(fuel, C('i32', 3000)), ...body(0, []), state()];
-  return user => ({ funcs: [{ name: 'main', user, params: [], rets: [fuel, ...shown].map(i => locals[i]), locals: [...locals], body: structuredClone(main) }, { name: 'two', params: [0, 1], rets: ['i64', 'f64'], locals: ['i64', 'f64'], body: [{ s: 'ret', es: [B('i64', 'add', L('i64', 0), C('i64', 1n)), B('f64', 'mul', L('f64', 1), C('f64', 0.5))] }] }], globals: [], cols: [], stores: [], texts: [], tables: [], main: 'main', frame: null });
+  return user => ({ funcs: [{ name: 'main', user, params: [], rets: [fuel, ...shown].map(i => locals[i]), locals: [...locals], body: structuredClone(main) }, { name: 'two', params: [0, 1], rets: ['i64', 'f64'], locals: ['i64', 'f64'], body: [{ s: 'ret', es: [B('i64', 'add', L('i64', 0), C('i64', 1n)), B('f64', 'mul', L('f64', 1), C('f64', 0.5))] }] }], globals: [], cols: [], stores: [], texts: [], lists: [], tables: [], main: 'main', frame: null });
 }
 const memory = new WebAssembly.Memory({ initial: 1 }), run = prog => { const { bytes } = emitWasm(prog); return new WebAssembly.Instance(new WebAssembly.Module(bytes), { rt: { memory }, env: { db: 0 } }).exports.main(); };
 for (let seed = from; seed < from + n && bad < 5; seed++) {
