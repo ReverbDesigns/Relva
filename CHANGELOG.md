@@ -2,6 +2,12 @@
 
 Versions count in hundredths now, because 0.6 sounded closer to finished than it is. What was called 0.1 to 0.6 is 0.01 to 0.06 here. Older commits and branches keep the old names. npm allows no zero in front of a number, so there 0.06 is written 0.0.6.
 
+## After 0.16
+
+* **JavaScript can add and delete rows for as long as it likes.** After a commit, the next row that a call returned went through every row that JavaScript had ever held, until the garbage was collected. With 30,000 rows that had come and gone, adding and deleting one took about a millisecond. Now it stays at one or two microseconds. Rows that JavaScript still holds cost what they did, about a tenth of a microsecond each.
+* **A world that has stopped says so first,** also if the next call gets a wrong value.
+* **The guide says more about the borders to JavaScript and C:** when a number is too large to be returned, what the function changed stays changed. In C, a deleted row counts as `none` where a function takes a `Player?`, and nobody checks that a text is UTF-8.
+
 ## 0.16
 
 * **You see several mistakes at once, also in a program that can't be read.** A missing bracket or a `&&` used to end everything, so you had to mend one mistake to see the next. Ten small programs in the style of Python, JavaScript, Rust, Go and C showed 10 errors on the first try, one each. Now they show 156, in 145 lines, and every one of these lines had to change. The first error is the same as before. An error that may only follow from another one isn't shown: with two or three mistakes in a program, fewer than 1 in 1,000 errors is about a line that is right. `relva check` stops after 20 and says how many more there are, the playground after 5 and marks the lines of the others, and an editor shows 100. If every mistake is a sign from another language, such as `&&` or `#`, the types are checked too.

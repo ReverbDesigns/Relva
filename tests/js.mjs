@@ -67,6 +67,17 @@ pub fn f(i: Item?, id: int, s: Shape, t: text, l: [[int]], b: byte, c: i32, d: b
   no(2, { kind: 'Square' }, 'f: `s`.kind needs one of Dot, Circle, but got "Square"'); no(2, 'Dot', 'f: `s` needs an object whose `kind` is one of Dot, Circle, but got "Dot"'); no(2, { kind: 'Circle', at: { x: 1, y: 1 }, r: 1, R: 2 }, 'f: `s`: a Circle has no `R`'); no(2, { kind: 'Circle', at: { x: 1 }, r: 1 }, 'f: `s`.at.y needs a number, but got undefined'); no(2, { kind: 'Circle', at: { x: 1, y: 1, z: 1 }, r: 1 }, 'f: `s`.at: a Spot has no `z`'); no(3, 5, 'f: `t` needs text, but got 5'); no(3, 'a\ud800', 'broken characters');
   no(4, [[1], [2, 'x']], 'f: `l`[1][1] needs a whole number, but got "x"'); no(4, 'ab', 'needs a list, but got "ab"'); no(5, 256, 'from 0 to 255'); no(6, 2 ** 31, '32 bits'); no(7, 1, 'needs true or false, but got 1'); says(() => w.f(...ok, 1), 'TypeError', '`f` takes 8 values, but got 9'); assert.equal(w.$end(), 0);
 });
+await test('a row that is gone gives its place to the next one', async load => {
+  const { start } = await load(`pub table P { n: int }
+pub fn make(n: int) -> P = new P(n)
+pub fn drop(p: P) { delete p; commit }
+pub fn read(p: P?) -> int = p?.n ?? -1
+pub fn div(n: int) -> int = 1 / n`), w = await start(), kept = [0, 1, 2].map(n => w.make(n)), lost = [];
+  for (let i = 3; i < 3000; i++) { const p = w.make(i); if (i % 5) lost.push(p); if (i % 700 === 0) { kept.push(p); continue; } w.drop(p); if (i % 3 === 0) assert.equal(p.gone, true); } // all in one turn, so no garbage is collected in between
+  assert.ok(w.$places() < 12, `${w.$places()} places for ${kept.length} rows`); const right = () => { assert.deepEqual(kept.map(p => p.n), [0, 1, 2, 700, 1400, 2100, 2800]); assert.ok(lost.every(p => kept.includes(p) || (p.gone && w.read(p) === -1))); }; right();
+  const more = [5, 6, 7].map(n => w.make(n)); right(); lost.length = 0; await collect(); right(); w.drop(more[1]); const last = w.make(8); right(); assert.deepEqual([more[0].n, more[1].gone, more[2].n, last.n], [5, true, 7, 8]); says(() => more[1].n, 'Gone', 'this P is gone'); assert.ok(w.$places() < 16);
+  says(() => w.div(null), 'TypeError', 'needs a whole number'); assert.equal(w.div(1), 1); says(() => w.div(0), 'Stopped', 'division by zero'); says(() => w.div(null), 'Stopped', 'takes no more calls: division by zero'); says(() => w.div(1, 2), 'Stopped', 'takes no more calls');
+});
 await test('rows stay right, or say that they are gone', async load => {
   const { start, Gone } = await load(`pub table Team { name: text, captain: Player?, players: back Player.team, tags: [text] }
 pub table Player { id: int key, name: text, team: Team, friends: [Player], best: Player? }
