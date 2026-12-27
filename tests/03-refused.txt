@@ -1030,3 +1030,52 @@ let t = = match n {
 //! line 2:9
 //! line 3:14
 //0 before `=>`
+=== a constant doesn't depend on luck
+const r = rand()
+print(r, r)
+//! constant `r` uses `rand()`, so it could change
+//! write `fn r() = ...`
+=== nor on the time
+const start = clock()
+fn since() -> float = clock() - start
+print(since())
+//! constant `start` uses `clock()`, so it could change
+=== nor on what somebody types
+const name = input()
+print(name)
+//! constant `name` uses `input()`, so it could change
+//! write `let name = ...` where the program starts
+=== nor on a file
+const level = read_file("level.txt")
+print(level)
+//! constant `level` reads a file, and that could change
+=== nor on a table
+table T { a: int }
+const n = len(T)
+new T(1)
+print(n)
+//! constant `n` depends on the table `T`, so it could change
+=== not even on a guess about one
+table T { a: int }
+const n = attempt { new T(1); reject 3 }
+print(n)
+//! constant `n` adds to the table `T`
+=== a constant does nothing on the way
+fn two() -> int { print("x"); return 2 }
+const n = two()
+print(n + n)
+//! constant `n` calls `two`, which prints
+=== also when it goes through two functions
+fn a() -> int = b()
+fn b() -> int = rand_int(3)
+const n = a()
+print(n)
+//! constant `n` calls `a`, which uses `rand_int()`, so it could change
+=== of three constants only the one that changes is named
+const a = rand()
+const b = a + 1.0
+const c = [b, a]
+print(c)
+//! constant `a` uses `rand()`, so it could change
+//0 constant `b`
+//0 constant `c`

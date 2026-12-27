@@ -255,7 +255,7 @@ without 1 Oak Ave: 20
 
 | | |
 |---|---|
-| `let x = 1`, `var x = 1`, `const x = 1` | fixed, changeable, known when compiling |
+| `let x = 1`, `var x = 1`, `const x = 1` | fixed, changeable, and the same everywhere: a function sees a `const`, and it can't depend on luck, the time, input, files or tables |
 | `int float bool text byte i32 f32`, `T?`, `[T]` | types; numbers never convert by themselves, so write `float(n)` |
 | `struct V { x: float, y: float }` | a value; `+ - * /` work on structs of numbers |
 | `enum Shape { Circle(r: float), Dot }` | one of several shapes, taken apart with `match` |

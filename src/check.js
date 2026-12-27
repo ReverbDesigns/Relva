@@ -152,6 +152,8 @@ export class Checker {
     this.enums = [];
     this.insts = new Map();
     this.errors = [];
+    this.fixed = new Map(); // the constants that are used: what each is, and which others it is made of
+    this.fixing = null;
     this.taken = new Set(); // functions whose name somebody meant for a variable
     this.changed = new Set(); // where parameters stand that would have to be `mut`
     this.varId = 0;
@@ -495,9 +497,75 @@ export class Checker {
     if (!this.errors.length) {
       this.effects();
       this.contracts();
+      this.constants();
     }
     if (this.forJs && !this.errors.length) this.guard(() => this.doors());
     return this;
+  }
+
+  // A constant is worked out wherever it is used, so it has to come out the same every time. One that is made of another
+  // that doesn't is left out: that one has a message of its own
+  constants() {
+    const bad = new Set();
+    for (let more = true; more;) {
+      more = false;
+      for (const [c, { h, uses }] of this.fixed) {
+        if (bad.has(c) || !h) continue;
+        const why = uses.some(u => bad.has(u)) ? '' : this.unsteady(h);
+        if (why === null) continue;
+        bad.add(c);
+        more = true;
+        if (why) c.why = why;
+      }
+    }
+    for (const c of bad)
+      if (c.why && !this.fixed.get(c).uses.some(u => bad.has(u)))
+        this.guard(() =>
+          this.within(c.mod, () => this.err(`constant \`${c.name}\` ${c.why[0]}`, c.pos, c.why[1](c.name))),
+        );
+  }
+  // why a value may come out differently the next time, or do something on the way, and what to write instead
+  unsteady(h) {
+    const again = n =>
+        `write \`fn ${n}() = ...\`, and \`${n}()\` works it out anew each time. For a value that stays, write \`let\` where you need it`,
+      once = n => `write \`let ${n} = ...\` where the program starts, and hand it to the functions that need it`,
+      acts = n => `write \`fn ${n}() = ...\`, and it happens whenever you call \`${n}()\``,
+      table = t => [`depends on the table \`${t.name}\`, so it could change`, again],
+      calls = [],
+      met = new Set();
+    let found = null;
+    const go = (x, by) => {
+      if (found || !x || typeof x !== 'object') return;
+      if (Array.isArray(x)) return x.forEach(y => go(y, by));
+      if (!(x.h || x.s || x.p || x.gen || x.blk || x.cond || x.arg || x.arm || (x.e && x.fmt !== undefined))) return;
+      const say = ([what, hint]) => (found = [by ? `calls \`${by.name}\`, which ${what}` : what, hint]);
+      if (x.h === 'New') return say([`adds to the table \`${x.table.name}\``, again]);
+      if (x.h === 'Find' || x.s === 'Clear' || (x.gen && x.kind === 'table')) return say(table(x.table));
+      if (x.h === 'Rows' || x.h === 'TableRef') return say(table(x.table));
+      if (x.h === 'Col') return say(table(x.f.owner));
+      if (x.h === 'Back' || x.h === 'BackLen' || (x.gen && x.kind === 'back')) return say(table(x.f.owner));
+      if (['Doomed', 'Doomeds', 'Cascade'].includes(x.h) || x.s === 'Commit' || x.s === 'Delete')
+        return say(['depends on the tables, so it could change', again]);
+      if (x.h === 'Print') return say(['prints', acts]);
+      if (x.h === 'B') {
+        const f = x.f === 'seed_now' ? 'seed' : x.f;
+        if (['rand', 'rand_int', 'seed'].includes(f)) return say([`uses \`${f}()\`, so it could change`, again]);
+        if (f === 'clock') return say(['uses `clock()`, so it could change', again]);
+        if (f === 'input') return say(['uses `input()`, so it could change', once]);
+        if (f === 'read_file') return say(['reads a file, and that could change', once]);
+        if (/^(write|append)_file$/.test(f)) return say(['writes a file', acts]);
+        if (/^draw_/.test(f)) return say(['draws', acts]);
+      }
+      if (x.h === 'Call' && !met.has(x.fn)) {
+        met.add(x.fn);
+        calls.push([x.fn, by ?? x.fn]); // the message names the function that stands in the constant itself
+      }
+      for (const k in x) if (!LINKS.has(k)) go(x[k], by);
+      if (x.p === 'const') go(x.v, by);
+    };
+    go(h, null);
+    for (let i = 0; i < calls.length && !found; i++) go(calls[i][0].body, calls[i][1]);
+    return found;
   }
 
   // what JavaScript or C may call: the main file's functions marked `pub`, except those that need something the caller
@@ -1535,12 +1603,17 @@ export class Checker {
       if (c) {
         if (c.busy) this.err(`constant \`${n}\` depends on itself`, c.pos);
         c.busy = true;
-        const fx = this.fx;
+        const fx = this.fx,
+          around = this.fixing;
+        around?.uses.push(c);
+        if (!this.fixed.has(c)) this.fixed.set(c, { h: null, uses: [] });
+        this.fixing = this.fixed.get(c);
         this.enter(fx.inst, c.mod);
         try {
-          return this.ex(c.e, want);
+          return (this.fixing.h = this.ex(c.e, want));
         } finally {
           this.leave();
+          this.fixing = around;
           c.busy = false;
         }
       }

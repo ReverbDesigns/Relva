@@ -167,13 +167,13 @@ fn step() { for b in Ball { b.x += b.v; draw_dot(b.x, 0.0, 0xffffff) } }
 fn after(k: int) -> float = attempt { for i in 0..k { step() }; reject sum(b.x for b in Ball) }
 print(after(3), b.x)
 //> 3.0 0.0
-=== an answer as a default and as a constant
+=== an answer as a default
 table Log { n: int }
-const next = attempt { new Log(0); reject len(Log) }
+fn next() = attempt { new Log(0); reject len(Log) }
 table T { id: int = attempt { new Log(1); new Log(2); reject len(Log) * 10 }, n: int = 1 }
-print(new T().id, next, len(Log))
+print(new T().id, next(), len(Log))
 new Log(5)
-print(new T().id, next, len(Log))
+print(new T().id, next(), len(Log))
 //> 20 1 0
 //> 30 2 1
 === a stop inside a look ahead shows what was printed

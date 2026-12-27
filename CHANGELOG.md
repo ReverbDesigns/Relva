@@ -5,6 +5,7 @@ Versions count in hundredths now, because 0.6 sounded closer to finished than it
 ## After 0.17
 
 * **A constant list costs nothing to use.** A `const` with a list was built again at every use. With 10,000 numbers, looking one of them up took 5 microseconds, and now it takes a nanosecond. Such a list lies in the program the way a text does. The same goes for a list of fixed values anywhere else, such as `let days = ["Mo", "Tu"]` in a function. Whoever changes one still gets a copy.
+* **A constant really stays the same.** `const r = rand()` was worked out anew at every use, so `print(r, r)` showed two numbers. Now Relva refuses constants that depend on random numbers, the time, input, files or tables, or that print something, and says what to write instead. `"a b c".split(" ")` and functions that only calculate are still fine.
 * **Long lists in a program work in WebAssembly.** One with 60,000 numbers didn't start at all, and in the playground the browser complained about "local count too large". Now 200,000 are no problem.
 * **The compiler keeps up with very long programs.** For every line it wanted to name, it counted the lines from the beginning, and it compared each type with all the others. 8,000 functions took 12 seconds, and now they take less than one.
 * **An error in a very long line shows only what is around it.** With a list of a thousand numbers, the message used to print them all.
