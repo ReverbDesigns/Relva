@@ -81,11 +81,30 @@ const HABITS = [
   [/\/\*/y, 'a comment starts with `//` and ends with the line'],
   [/#/y, 'a comment starts with `//`'],
 ];
+// characters that a keyboard, a word processor or a web page puts in place of plain ones
+const PLAIN = new Map([
+  ...[...'“”„‟«»″'].map(c => [c, '`"`']),
+  ...[...'‘’‚‛′`´'].map(c => [c, "`'`, or `\"` for a text"]),
+  ...[...'–—−‐‑'].map(c => [c, '`-`']),
+  ...[...'×∗·'].map(c => [c, '`*`']),
+  ['÷', '`/`'],
+  ['≤', '`<=`'],
+  ['≥', '`>=`'],
+  ['≠', '`!=`'],
+  ['→', '`->`'],
+  ['⇒', '`=>`'],
+  ['…', '`..`'],
+  ['；', '`;`'],
+  ['，', '`,`'],
+  ['：', '`:`'],
+  ['（', '`(`'],
+  ['）', '`)`'],
+]);
 
 export function lex(src, base = 0) {
   const toks = [],
     n = src.length;
-  let i = 0,
+  let i = src[0] === '\ufeff' ? 1 : 0, // some editors put this in front of a file, and nobody sees it
     nl = false;
   const fail = (m, p, h) => {
     throw new RelvaError(m, base + p, h);
@@ -129,6 +148,7 @@ export function lex(src, base = 0) {
         } catch {
           fail('that number is not valid', p);
         }
+        if (v >> 64n) fail('this number does not fit in an `int`', p);
         push({ k: 'int', v: BigInt.asIntN(64, v) }, p);
         continue;
       }
@@ -143,9 +163,11 @@ export function lex(src, base = 0) {
         fl = true;
         i += 2;
         while (/[0-9]/.test(src[i] || '')) i++;
+        if (!/[0-9]/.test(src[i - 1])) fail('this number stops after the `e`', p, 'for example `1e6` for a million');
       }
       const s = src.slice(p, i).replace(/_/g, '');
       if (!fl && BigInt(s) > 9223372036854775807n) fail('this number does not fit in an `int`', p);
+      if (fl && Number(s) === Infinity) fail('this number does not fit in a `float`', p);
       push(fl ? { k: 'float', v: Number(s) } : { k: 'int', v: BigInt(s) }, p);
       continue;
     }
@@ -171,20 +193,29 @@ export function lex(src, base = 0) {
       if (m) fail(`there is no \`${m[0]}\` in Relva`, p, h);
     }
     const op = OPS.find(o => src.startsWith(o, i));
-    if (!op) fail(`I don't know the character \`${c}\``, p);
+    if (!op) strange(p);
     i += op.length;
     push({ k: op }, p);
   }
   toks.push({ k: 'eof', pos: base + n, end: base + n, nl: true });
   return toks;
 
+  function strange(p) {
+    const c = String.fromCodePoint(src.codePointAt(p)),
+      code = c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0');
+    if (/[\p{C}\p{Z}]/u.test(c))
+      fail(`there is a character here that can't be seen (U+${code})`, p, 'delete it, and type a space if one belongs there');
+    if (/\p{L}|\p{M}|\p{Extended_Pictographic}/u.test(c))
+      fail(`a name can't have \`${c}\` in it`, p, 'names are made of the letters a to z, digits and `_`. In a text, everything goes');
+    fail(`I don't know the character \`${c}\``, p, PLAIN.has(c) ? `use ${PLAIN.get(c)}` : undefined);
+  }
   function esc() {
     const e = src[i++];
     if (e === 'u' && src[i] === '{') {
-      const q = src.indexOf('}', i),
-        v = parseInt(src.slice(i + 1, q), 16);
-      if (q < 0 || !(v <= 0x10ffff)) fail('write unicode as \\u{1F600}', i);
-      i = q + 1;
+      const m = /^\{([0-9a-fA-F]{1,6})\}/.exec(src.slice(i, i + 8)),
+        v = m ? parseInt(m[1], 16) : -1;
+      if (v < 0 || v > 0x10ffff || (v >= 0xd800 && v < 0xe000)) fail('write unicode as \\u{1F600}', i);
+      i += m[0].length;
       return String.fromCodePoint(v);
     }
     const m = { n: '\n', t: '\t', r: '\r', '0': '\0', '\\': '\\', '"': '"', "'": "'", '{': '{', '}': '}' }[e];
