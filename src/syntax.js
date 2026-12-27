@@ -1632,15 +1632,28 @@ export const fileAt = (files, pos) => {
   while (i > 0 && files[i].base > pos) i--;
   return i;
 };
+// Where the lines of a text begin. The compiler asks for the line of nearly everything it makes, so it counts them only once
+const begins = new Map();
+function lines(src) {
+  let at = begins.get(src);
+  if (!at) {
+    at = [0];
+    for (let i = src.indexOf('\n'); i >= 0; i = src.indexOf('\n', i + 1)) at.push(i + 1);
+    if (begins.size > 30) begins.clear(); // an editor sends a new text with every letter
+    begins.set(src, at);
+  }
+  return at;
+}
 export function lineCol(src, pos) {
-  let l = 1,
-    s = 0;
-  for (let i = 0; i < pos && i < src.length; i++)
-    if (src[i] === '\n') {
-      l++;
-      s = i + 1;
-    }
-  return { line: l, col: pos - s + 1 };
+  const at = lines(src);
+  let a = 0,
+    b = at.length; // the line is one of a..b
+  while (b - a > 1) {
+    const m = (a + b) >> 1;
+    if (at[m] <= pos) a = m;
+    else b = m;
+  }
+  return { line: a + 1, col: pos - at[a] + 1 };
 }
 export function formatError(src, e, file = '') {
   if (e.pos === undefined) return `error: ${e.message}${e.hint ? `\n   = try: ${e.hint}` : ''}`;
@@ -1650,10 +1663,18 @@ export function formatError(src, e, file = '') {
     file = e.file.name;
   }
   const { line, col } = lineCol(src, e.pos),
-    text = src.split('\n')[line - 1] || '',
     g = String(line);
+  let text = src.split('\n')[line - 1] || '',
+    at = Math.max(0, col - 1);
+  if (text.length > 240) {
+    // a list with a thousand numbers in one line: show what is around the place
+    const from = at < 160 ? 0 : at - 80,
+      to = from + 200;
+    text = (from ? '... ' : '') + text.slice(from, to) + (to < text.length ? ' ...' : '');
+    if (from) at -= from - 4;
+  }
   return (
-    `error: ${e.message}\n ${' '.repeat(g.length)}--> ${file ? file + ':' : 'line '}${line}:${col}\n ${g} | ${text}\n ${' '.repeat(g.length)} | ${' '.repeat(Math.max(0, col - 1))}^` +
+    `error: ${e.message}\n ${' '.repeat(g.length)}--> ${file ? file + ':' : 'line '}${line}:${col}\n ${g} | ${text}\n ${' '.repeat(g.length)} | ${' '.repeat(at)}^` +
     more.map(x => `\n ${' '.repeat(g.length)} = ${x}`).join('')
   );
 }

@@ -344,24 +344,29 @@ export class Checker {
             this.all.push(o);
             ({ table: this.tables, struct: this.structs, enum: this.enums })[o.k].push(o);
             o.id = this.tables.length - 1;
-            if (o.k === 'enum')
+            if (o.k === 'enum') {
+              const listed = new Set();
               for (const v of d.variants) {
-                if (o.variants.some(x => x.name === v.name)) this.err(`variant \`${v.name}\` is listed twice`, v.pos);
+                if (listed.has(v.name)) this.err(`variant \`${v.name}\` is listed twice`, v.pos);
+                listed.add(v.name);
                 const vv = { name: v.name, en: o, tag: o.variants.length, ast: v, fields: [] };
                 o.variants.push(vv);
               }
+            }
             this.addVariants(o);
           });
     // two files may use the same name for different things: `id` tells them apart inside the compiler, `label` in
     // messages
     const ids = new Set(this.all.map(o => o.name)),
-      used = new Set();
+      used = new Set(),
+      named = new Map();
+    for (const o of this.all) named.set(o.name, (named.get(o.name) || 0) + 1);
     for (const o of this.all) {
       let id = o.name;
       for (let n = 2; used.has(id) || (id !== o.name && ids.has(id)); n++) id = `${o.name}_${n}`;
       used.add(id);
       o.sym = id;
-      o.label = this.all.some(x => x !== o && x.name === o.name) ? `${o.name} of ${o.mod.name}` : o.name;
+      o.label = named.get(o.name) > 1 ? `${o.name} of ${o.mod.name}` : o.name;
     }
     // the one struct that comes with the language. A program that has its own `Doomed` keeps it
     const field = (name, t) => ({ name, type: { k: 'TName', n: t }, pos: 0 }),

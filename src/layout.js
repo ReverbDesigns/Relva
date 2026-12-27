@@ -143,15 +143,16 @@ export function planLayout(ck, roots) {
   const last = new Map(work);
   for (const recs of last.values()) regions.push(...recs);
   // score every pair of leaves of a table, then merge greedily while it pays
-  const out = new Map();
+  const out = new Map(),
+    usesOf = new Map(ck.tables.map(t => [t, []]));
+  for (const r of regions)
+    for (const e of r.rows.values()) usesOf.get(e.table)?.push({ w: r.w, inst: r.inst, pos: r.pos, ...e });
   for (const t of ck.tables) {
     const seen = new Map(),
       pair = new Map(),
       key = (a, b) => (a < b ? a + '|' + b : b + '|' + a),
       bump = (a, b, v) => pair.set(key(a, b), (pair.get(key(a, b)) || 0) + v);
-    const uses = regions.flatMap(r =>
-      [...r.rows.values()].filter(e => e.table === t).map(e => ({ w: r.w, inst: r.inst, pos: r.pos, ...e })),
-    );
+    const uses = usesOf.get(t);
     uses.forEach(u => u.leaves.forEach(l => seen.set(l, 1)));
     const all = [...seen.keys()];
     for (const u of uses)
