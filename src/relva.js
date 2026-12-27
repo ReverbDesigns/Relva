@@ -19,8 +19,26 @@ export function describeLayout(prog) {
   }
   return [...out].map(([table, groups]) => ({ table, groups }));
 }
+// the number of the file and the line that a place is in
+const place = (files, pos) => {
+  const i = fileAt(files, pos);
+  return [i, lineCol(files[i].text, pos - files[i].base).line];
+};
+// The other lines that an error may be about, in words: "`total` is in line 3"
+function alsoIn(files, e) {
+  const here = place(files, e.pos ?? 0),
+    said = new Map();
+  for (const [name, pos] of e.see ?? []) {
+    const [i, line] = pos ? place(files, pos) : here;
+    if (i !== here[0] || line !== here[1])
+      said.set(name, `${/`/.test(name) ? name : `\`${name}\``} is in line ${line}${i === here[0] ? '' : ` of ${files[i].name.split(/[\\/]/).pop()}`}`);
+  }
+  return [...said.values()].join(', and ');
+}
 // an error with the file and the place in it
 const placed = (files, e) => {
+  const also = alsoIn(files, e);
+  if (also) e.also = also;
   const i = fileAt(files, e.pos ?? 0);
   return i ? Object.assign(e, { pos: e.pos - files[i].base, file: { name: files[i].name, text: files[i].text } }) : e;
 };
@@ -99,11 +117,6 @@ export function check(src, { name = 'main.rv', load = null, js = false } = {}) {
     return x;
   }
 }
-// the number of the file and the line that a place is in
-const place = (files, pos) => {
-  const i = fileAt(files, pos);
-  return [i, lineCol(files[i].text, pos - files[i].base).line];
-};
 // `js` keeps the functions that JavaScript (true) or C ('C') may call, and describes them in `prog.js` for emit_js.js.
 // `lib` does the same for C. It comes from `asLib` in emit_lib.js, so that the page doesn't have to carry it
 export function compile(src, options = {}) {

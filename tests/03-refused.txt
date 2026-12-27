@@ -710,6 +710,11 @@ let b = 2
 print(a, b)
 //! expected a value after `+`
 //! line 1:12
+=== a variable without its value
+let a =
+print(1)
+//! expected a value after `=`
+//! line 1:8
 === an else without an if
 let n = 1
 if n > 1 { print("a") }
@@ -717,3 +722,45 @@ print("b")
 else { print("c") }
 //! there is no `if` in front of this `else`
 //! line 4:1
+=== an error names the line of what it is about
+let total = 1
+
+total = 2
+//! `total` can't be changed
+//! see: `total` is in line 1
+=== an error in the same line as what it is about says nothing more
+let total = 1; total = 2
+//! `total` can't be changed
+//0 see:
+=== a wrong value names the field and the variable
+struct City { name: text, people: int }
+let a = "Ulm"
+print(City(a, a))
+//! expected `int`, found `text`
+//! see: `people` is in line 1, and `a` is in line 2
+=== a function that is defined twice names the other one
+fn f() -> int = 1
+
+fn f() -> int = 2
+table T { n: int }
+struct T { n: int }
+//! function `f` is defined twice
+//! see: the other `f` is in line 1
+//! `T` is defined twice
+//! see: the other `T` is in line 4
+=== a struct isn't made with new
+struct P { x: int }
+let p = new P(1)
+//! there is no table called `P`
+//! `P` is a struct, and its values are made without `new`
+//! see: `P` is in line 1
+=== two letters that have changed places
+let counter = 1
+print(coutner)
+//! did you mean `counter`?
+//! see: `counter` is in line 1
+=== a short name isn't taken for another short one
+struct Foot { n: int }
+let a: Fxx = 1
+//! there is no type called `Fxx`
+//0 did you mean

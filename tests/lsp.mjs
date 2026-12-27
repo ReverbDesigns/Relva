@@ -73,7 +73,7 @@ await Promise.all([0, 1, 2, 3].map(part => test(`every test program, part ${part
     if (++k % 4 !== part || /^\/\/@ /m.test(c)) continue; const all = c.slice(c.indexOf('\n') + 1), src = all.split('\n').filter(l => !/^\/\/[>!0x$~]/.test(l)).join('\n'), refused = /^\/\/! /m.test(all);
     for (const s of refused ? [src, src.slice(0, src.length * (k * 7 % 10) / 10 | 0)] : k % 5 && !/ back | in [A-Z]\w* where /.test(src) ? [] : [src]) {
       const d = await e.type(u, s), said = check(s, { name: path.join(dir, `alone/t${part}.rv`), load: () => null }), tips = said.hints ?? [], want = [...said.errors, ...tips], line = x => x.range.start.line + 1; mistakes += said.errors.length; hints += tips.length;
-      assert.deepEqual([...new Set(want.map(x => JSON.stringify([spot(s, x.pos ?? 0), x.message + (x.hint ? `\n${x.table ? '' : 'try: '}${x.hint}` : '')])))], d.map(x => JSON.stringify([x.range, x.message])), c);
+      assert.deepEqual([...new Set(want.map(x => JSON.stringify([spot(s, x.pos ?? 0), x.message + (x.hint ? `\n${x.table ? '' : 'try: '}${x.hint}` : '') + (x.also ? `\n${x.also}` : '')])))], d.map(x => JSON.stringify([x.range, x.message])), c);
       for (const [i, x] of d.entries()) { assert.ok(s.trim() === '' || (x.range.start.line === x.range.end.line && under(s, x).trim()), `an empty place for ${x.message} in ${c}`); if (want[i].pos < s.trimEnd().length && /\S/.test(s[want[i].pos])) assert.ok(line(x) === lineCol(s, want[i].pos).line, c); }
     }
   }
