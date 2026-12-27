@@ -331,7 +331,8 @@ export function lex(src, base = 0, notes = null) {
         p,
         value ? `a value in it needs no \`$\`: \`"{${value[1]}}"\`` : undefined,
       );
-      if (to > 0) i = to + 1; // such a text may have several lines
+      if (to > 0)
+        i = to + 1; // such a text may have several lines
       else notes.at(-1).vague = !behind(p, c);
       const text = src.slice(p + 1, i - 1);
       push({ k: 'str', parts: [text] }, p);
@@ -375,12 +376,12 @@ export function lex(src, base = 0, notes = null) {
     if (e === 'u' && src[i] === '{') {
       const m = /^\{([0-9a-fA-F]{1,6})\}/.exec(src.slice(i, i + 8)),
         v = m ? parseInt(m[1], 16) : -1;
-      if (v < 0 || v > 0x10ffff || (v >= 0xd800 && v < 0xe000)) return fail('write unicode as \\u{1F600}', i), null;
+      if (v < 0 || v > 0x10ffff || (v >= 0xd800 && v < 0xe000)) return (fail('write unicode as \\u{1F600}', i), null);
       i += m[0].length;
       return String.fromCodePoint(v);
     }
     const m = { n: '\n', t: '\t', r: '\r', '0': '\0', '\\': '\\', '"': '"', "'": "'", '{': '{', '}': '}' }[e];
-    if (m === undefined) return fail(`\\${e ?? ''} is not an escape I know`, i - 1), null;
+    if (m === undefined) return (fail(`\\${e ?? ''} is not an escape I know`, i - 1), null);
     return m;
   }
   function str() {

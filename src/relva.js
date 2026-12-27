@@ -88,7 +88,10 @@ export function check(src, { name = 'main.rv', load = null, js = false } = {}) {
     ck.run();
     return {
       ok: !ck.errors.length && !notes.length,
-      errors: inOrder(notes, ck.errors.filter(e => !e.silent)).map(e => placed(files, e)),
+      errors: inOrder(
+        notes,
+        ck.errors.filter(e => !e.silent),
+      ).map(e => placed(files, e)),
       // where a `back` field would make a question faster. Nobody has to do anything about it
       get hints() {
         if (ck.errors.length || notes.length) return [];

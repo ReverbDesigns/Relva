@@ -81,7 +81,7 @@ nav{background:var(--deep);color:#e4f2ee;display:flex;flex-wrap:wrap;gap:0 .25re
 .tools{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}.tools span{font-size:.9375rem;color:var(--soft);flex:1 1 9.375rem}
 .shown{margin-top:.75rem}.shown canvas{display:block;width:100%;height:min(60svh,28.75rem);border-radius:1rem;touch-action:none;background:#000}
 #out{font-size:1rem;line-height:1.42;white-space:pre-wrap;overflow-wrap:anywhere;max-height:26.25rem;overflow:auto;padding:.875rem 1rem;border-radius:1rem;box-shadow:inset 0 0 0 1.5px #2a4f48}
-#err{border-radius:1rem;background:#7a2f12;color:#fff;padding:1rem;margin-bottom:.75rem}#err p{margin:.375rem 0 0}#err p:first-child{margin-top:0}#err pre{overflow-x:auto;margin-top:.5rem;padding:.5rem .625rem;background:#0003;border-radius:.5rem}#err section+section{margin-top:1rem;padding-top:.875rem;border-top:1px solid #fff4}
+#err{border-radius:1rem;background:#7a2f12;color:#fff;padding:1rem;margin:.75rem 0}#err p{margin:.375rem 0 0}#err p:first-child{margin-top:0}#err pre{overflow-x:auto;margin-top:.5rem;padding:.5rem .625rem;background:#0003;border-radius:.5rem}#err section+section{margin-top:1rem;padding-top:.875rem;border-top:1px solid #fff4}
 [hidden]{display:none!important}details{margin-top:.75rem;border-radius:1rem;box-shadow:inset 0 0 0 1.5px #2a4f48;padding:.25rem 1rem}summary{min-height:2.75rem;display:flex;align-items:center;cursor:pointer;font-weight:500}summary::before{content:"+";font:600 1.25rem/1 var(--mono);margin-right:.625rem;color:#ff9f6b}details[open] summary::before{content:"\2212"}
 #facts{padding-bottom:.875rem;font-size:.9375rem;line-height:1.5}#facts p{margin-top:.625rem}#facts dl{margin:.625rem 0 0;display:grid;gap:.625rem}#facts dt{font:600 1rem var(--mono);color:#7fe3cf;overflow-wrap:anywhere}#facts dd{margin:0;color:#c9ded8}#facts mark{display:inline-block;background:#184a43;color:#e4f2ee;border-radius:.375rem;padding:1px .5rem;margin:3px .3125rem 0 0;font:.9375rem var(--mono)}
 #debug{background:#89deca;color:#082c26}
@@ -1258,7 +1258,8 @@ function lex(src, base = 0, notes = null) {
         p,
         value ? `a value in it needs no \`$\`: \`"{${value[1]}}"\`` : undefined,
       );
-      if (to > 0) i = to + 1; // such a text may have several lines
+      if (to > 0)
+        i = to + 1; // such a text may have several lines
       else notes.at(-1).vague = !behind(p, c);
       const text = src.slice(p + 1, i - 1);
       push({ k: 'str', parts: [text] }, p);
@@ -1302,12 +1303,12 @@ function lex(src, base = 0, notes = null) {
     if (e === 'u' && src[i] === '{') {
       const m = /^\{([0-9a-fA-F]{1,6})\}/.exec(src.slice(i, i + 8)),
         v = m ? parseInt(m[1], 16) : -1;
-      if (v < 0 || v > 0x10ffff || (v >= 0xd800 && v < 0xe000)) return fail('write unicode as \\u{1F600}', i), null;
+      if (v < 0 || v > 0x10ffff || (v >= 0xd800 && v < 0xe000)) return (fail('write unicode as \\u{1F600}', i), null);
       i += m[0].length;
       return String.fromCodePoint(v);
     }
     const m = { n: '\n', t: '\t', r: '\r', '0': '\0', '\\': '\\', '"': '"', "'": "'", '{': '{', '}': '}' }[e];
-    if (m === undefined) return fail(`\\${e ?? ''} is not an escape I know`, i - 1), null;
+    if (m === undefined) return (fail(`\\${e ?? ''} is not an escape I know`, i - 1), null);
     return m;
   }
   function str() {
@@ -14260,7 +14261,10 @@ function check(src, { name = 'main.rv', load = null, js = false } = {}) {
     ck.run();
     return {
       ok: !ck.errors.length && !notes.length,
-      errors: inOrder(notes, ck.errors.filter(e => !e.silent)).map(e => placed(files, e)),
+      errors: inOrder(
+        notes,
+        ck.errors.filter(e => !e.silent),
+      ).map(e => placed(files, e)),
       // where a `back` field would make a question faster. Nobody has to do anything about it
       get hints() {
         if (ck.errors.length || notes.length) return [];
