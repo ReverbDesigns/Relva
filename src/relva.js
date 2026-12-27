@@ -1,5 +1,5 @@
 // Relva: the compiler's front door.
-import { parse, formatError, lineCol, fileAt, RelvaError } from './syntax.js';
+import { parse, formatError, lineCol, fileAt, RelvaError, tooDeep, nested, deepest } from './syntax.js';
 import { Checker, describeEffects, effectText } from './check.js';
 import { wishes } from './follow.js';
 import { lower } from './lower.js';
@@ -19,15 +19,17 @@ export function describeLayout(prog) {
   }
   return [...out].map(([table, groups]) => ({ table, groups }));
 }
+// an error with the file and the place in it
+const placed = (files, e) => {
+  const i = fileAt(files, e.pos ?? 0);
+  return i ? Object.assign(e, { pos: e.pos - files[i].base, file: { name: files[i].name, text: files[i].text } }) : e;
+};
+const tooDeepIn = files => placed(files, nested(deepest(files.map(f => f.ast).filter(Boolean))));
 // `load` finds the text of a file that a program uses: it gets the path, seen from the main file, and returns null if
 // there is none
 export function check(src, { name = 'main.rv', load = null, js = false } = {}) {
   const files = [{ name, path: name.split(/[\\/]/).pop(), text: src, base: 0 }],
     home = name.slice(0, name.length - files[0].path.length);
-  const place = e => {
-    const i = fileAt(files, e.pos ?? 0);
-    return i ? Object.assign(e, { pos: e.pos - files[i].base, file: { name: files[i].name, text: files[i].text } }) : e;
-  };
   try {
     for (let i = 0; i < files.length; i++) {
       const f = files[i];
@@ -42,17 +44,24 @@ export function check(src, { name = 'main.rv', load = null, js = false } = {}) {
       errors: ck.errors
         .filter(e => !e.silent)
         .sort((a, b) => a.pos - b.pos)
-        .map(place),
+        .map(e => placed(files, e)),
       // where a `back` field would make a question faster. Nobody has to do anything about it
       get hints() {
-        return ck.errors.length ? [] : wishes(ck).map(place);
+        if (ck.errors.length) return [];
+        try {
+          return wishes(ck).map(e => placed(files, e));
+        } catch (e) {
+          if (tooDeep(e)) return [];
+          throw e;
+        }
       },
       ck,
       files,
     };
   } catch (e) {
+    if (tooDeep(e)) return { ok: false, errors: [tooDeepIn(files)], files };
     if (!(e instanceof RelvaError)) throw e;
-    return { ok: false, errors: [place(e)], files };
+    return { ok: false, errors: [placed(files, e)], files };
   }
   function open(f, u) {
     const bad = (m, h) => {
@@ -97,46 +106,31 @@ const place = (files, pos) => {
 };
 // `js` keeps the functions that JavaScript (true) or C ('C') may call, and describes them in `prog.js` for emit_js.js.
 // `lib` does the same for C. It comes from `asLib` in emit_lib.js, so that the page doesn't have to carry it
-export function compile(
-  src,
-  {
-    target = 'wasm',
-    trace = false,
-    checked = false,
-    leaks = false,
-    runtime,
-    name,
-    load,
-    sweeps,
-    tidy,
-    long,
-    links,
-    few,
-    js,
-    lib,
-    lines,
-  } = {},
-) {
-  if (lib) {
-    js = 'C';
-    target = 'c';
-  }
-  const r = check(src, { name, load, js });
+export function compile(src, options = {}) {
+  const { name, load, js, lib } = options,
+    r = check(src, { name, load, js: lib ? 'C' : js });
   if (!r.ok) return r;
   delete r.hints; // it asks the program as it was before anything is changed in it
-  const build = trace && target === 'wasm' ? lowerTraced : lower;
-  const prog = build(r.ck, r.files, { ptr: target === 'c' ? 8 : 4, checked, leaks, sweeps, tidy, long, few, links });
-  if (lib) {
-    if (!prog.js) return { ...r, prog, lib: null };
-    const files = r.files.map(f => f.name.split(/[\\/]/).pop()),
-      x = lib(prog.js, files[0]);
-    return { ...r, prog, lib: x, ...(x.error ? {} : { header: x.header, c: emitC(prog, { runtime, files, lib: x }) }) };
+  try {
+    return { ...r, ...translate(r, options) };
+  } catch (e) {
+    if (!tooDeep(e)) throw e;
+    return { ok: false, errors: [tooDeepIn(r.files)], files: r.files };
   }
-  return {
-    ...r,
-    prog,
-    ...(target === 'c'
-      ? { c: emitC(prog, { runtime, files: r.files.map(f => f.name), lines: lines && (pos => place(r.files, pos)) }) }
-      : emitWasm(prog)),
-  };
+}
+function translate(
+  { ck, files },
+  { target = 'wasm', trace = false, checked = false, leaks = false, runtime, sweeps, tidy, long, few, links, lib, lines },
+) {
+  if (lib) target = 'c';
+  const build = trace && target === 'wasm' ? lowerTraced : lower,
+    prog = build(ck, files, { ptr: target === 'c' ? 8 : 4, checked, leaks, sweeps, tidy, long, few, links });
+  if (lib) {
+    if (!prog.js) return { prog, lib: null };
+    const own = files.map(f => f.name.split(/[\\/]/).pop()),
+      x = lib(prog.js, own[0]);
+    return { prog, lib: x, ...(x.error ? {} : { header: x.header, c: emitC(prog, { runtime, files: own, lib: x }) }) };
+  }
+  if (target === 'wasm') return { prog, ...emitWasm(prog) };
+  return { prog, c: emitC(prog, { runtime, files: files.map(f => f.name), lines: lines && (pos => place(files, pos)) }) };
 }

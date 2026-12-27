@@ -7,6 +7,15 @@ export class RelvaError extends Error {
   }
 }
 
+// The compiler goes down into a program with functions that call themselves. How deep that can go depends on the browser
+export const tooDeep = e => /call stack|too much recursion/i.test(e?.message);
+export const nested = pos =>
+  new RelvaError(
+    'this is nested too deeply for the compiler',
+    pos,
+    'give a part of it a name with `let`, or move it into a function of its own',
+  );
+
 const KW = new Set(
   (
     'table struct enum fn let var if else match for in while break continue return new delete ' +
@@ -940,7 +949,29 @@ class Parser {
 }
 
 export function parse(src, base = 0) {
-  return new Parser(lex(src, base)).program();
+  const p = new Parser(lex(src, base));
+  try {
+    return p.program();
+  } catch (e) {
+    throw tooDeep(e) ? nested(p.p.pos) : e;
+  }
+}
+// where a syntax tree is deepest
+export function deepest(tree) {
+  const todo = [[tree, 0, 0]],
+    seen = new Set(); // the checker has written things into the tree that lead out of it and back
+  let most = 0,
+    at = 0;
+  while (todo.length) {
+    const [x, d, up] = todo.pop(),
+      pos = typeof x.pos === 'number' ? x.pos : up;
+    if (seen.has(x)) continue;
+    seen.add(x);
+    if (d > most) [most, at] = [d, pos];
+    for (const k in x)
+      if (x[k] && typeof x[k] === 'object' && k !== 'from' && k !== 'mod') todo.push([x[k], d + 1, pos]);
+  }
+  return at;
 }
 
 // Positions count on from one file to the next, so a single number also says which file it is in.

@@ -126,6 +126,11 @@ const deep = (n, a, mid, b = '') => a.repeat(n) + mid + b.repeat(n);
 const ODD = [
   ['nothing at all', ''],
   ['a comment without an end', '//'],
+  ...[
+    ['brackets', n => `print(${deep(n, '(', '1', ')')})`], ['lists', n => `let a = ${deep(n, '[', '1', ']')}`], ['calls', n => `fn f(x: int) -> int = x\nprint(${deep(n, 'f(', '1', ')')})`], ['types', n => `fn f(a: ${deep(9 * n, '[', 'int', ']')}) {}`],
+    ['`if`s', n => deep(n, 'if true {\n', 'print(1)\n', '}\n')], ['`else if`s', n => `let x = 5\nif x == 1 { print(1) }${deep(n, ' else if x == 2 { print(2) }', '')}`], ['a sum', n => `print(${deep(n, '1 + ', '1')})`], ['a long text', n => `print("a"${deep(n, ' + "b"', '')})`],
+    ['`not`s', n => `print(${deep(3 * n, 'not ', 'true')})`], ['`and`s', n => `print(true${deep(n, ' and true', '')})`], ['texts in texts', n => `print("${deep(n, '{"', 'x', '"}')}")`],
+  ].flatMap(([what, f]) => [[`200 ${what}`, f(what === 'types' ? 20 : 200)], [`12,000 ${what}`, f(12_000), 'nested too deeply']]),
 ];
 
 if (!isMainThread) {
