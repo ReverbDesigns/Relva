@@ -179,6 +179,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     }
     if (wrong || found < 500 || missing < 200) { console.log(`marked rows, ${how}: ${wrong || `too few cases: ${found} and ${missing}`}`); bad++; }
   }
-  crew?.end?.(); fs.rmSync(tmp, { recursive: true, force: true });
+  crew?.end?.(); fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 9 });
   console.log(`${ok} of ${n} random programs: what was tried is what came true, and nothing was left behind${every ? `; ${nat} also native, under memory detectors and on several threads` : ''}`); process.exit(bad ? 1 : 0);
 }

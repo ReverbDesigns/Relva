@@ -326,7 +326,7 @@ for (let seed = from - FIXED.length; seed < from + n && bad < 5; seed++) {
   }
   same++;
 }
-fs.rmSync(tmp, { recursive: true, force: true });
+fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 9 });
 if (process.env.WHY) for (const [m, [k, x]] of [...why].sort((a, b) => b[1][0] - a[1][0])) console.log(k, m, '\n' + x);
 if (!bad && (same < n * 0.6 || followed < same || stops < same / 50)) {
   console.log(`these programs test too little: ${refused} of ${n} were refused, ${followed} questions followed links, ${stops} programs stopped`);

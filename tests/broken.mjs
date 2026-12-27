@@ -287,7 +287,7 @@ if (!isMainThread) {
   };
   await Promise.all(Array.from({ length: cores }, crew));
   await Promise.all([native(), native(), editor(Array.from({ length: Math.ceil(n / 3) }, (_, i) => from + 3 * i))]);
-  fs.rmSync(tmp, { recursive: true, force: true });
+  fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 9 });
   console.log(`${ODD.length} programs by hand, and ${n} broken ones: ${sum.refused} refused with a reason and a place, ${sum.ran} ran on both runtimes and in the debugger, ${sum.stopped} of them until they stopped with a message, ${sum.long} took too long, ${sum.native} also ran natively under memory detectors; the editor's server went through ${sum.edited}; ${bad} problems`);
   process.exit(bad ? 1 : 0);
 }

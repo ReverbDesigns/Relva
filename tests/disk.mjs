@@ -10,7 +10,7 @@ fs.writeFileSync(at('deep.rv'), 'fn depth(n: int) -> int { if n == 0 { return 0 
 { fs.writeFileSync(at('game.txt'), 'print(1)\n'); const r = spawnSync('node', [relva, 'build', 'game.txt'], { cwd: dir, encoding: 'utf8' }); is('making a program leaves its source alone', fs.readFileSync(at('game.txt'), 'utf8'), 'print(1)\n'); is('and says what to do', r.stderr.trim().split('\n').pop().trim(), '= try: rename it to `game.rv`'); }
 for (const how of [[], ['--wasm']]) {
   const run = (f, ...a) => { const r = spawnSync('node', [relva, 'run', f, ...how, '--', ...a], { cwd: dir, encoding: 'utf8' }); return (r.stdout + r.stderr).trim(); }, name = s => `${s} (${how[0] || 'native'})`;
-  for (const f of fs.readdirSync(dir)) if (!/\.rv$|^lib$/.test(f)) fs.rmSync(at(f), { recursive: true });
+  for (const f of fs.readdirSync(dir)) if (!/\.rv$|^lib$/.test(f)) fs.rmSync(at(f), { recursive: true, maxRetries: 9 });
   fs.writeFileSync(at('a'), 'old'); fs.chmodSync(at('a'), 0o640); is(name('write'), run('put.rv', 'set', 'a', 'new'), 'true'); is(name('written'), fs.readFileSync(at('a'), 'utf8'), 'new'); if (!windows) is(name('keeps permissions'), fs.statSync(at('a')).mode & 0o777, 0o640);
   is(name('add'), run('put.rv', 'add', 'a', 'er'), 'true'); is(name('added'), fs.readFileSync(at('a'), 'utf8'), 'newer');
   let may = true; try { fs.symlinkSync('a', at('link')); } catch (e) { may = !windows; if (may) throw e; run('put.rv', 'set', 'a', 'through'); } // Windows may ask for a right to make links

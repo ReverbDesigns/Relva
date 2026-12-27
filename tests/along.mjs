@@ -90,5 +90,5 @@ for (let seed = from; seed < from + n && bad < 5; seed++) {
   }
   fs.rmSync(f, { force: true }); fs.rmSync(f + '.c');
 }
-fs.rmSync(tmp, { recursive: true, force: true }); for (const [k, [c, x]] of why) console.log(`${c} refused: ${process.argv[4] ? x : k}`);
+fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 9 }); for (const [k, [c, x]] of why) console.log(`${c} refused: ${process.argv[4] ? x : k}`);
 console.log(`${ran} of ${n} programs ran, ${asked} with workers, ${bad ? `and at least ${bad} answers are wrong` : 'and every answer is what the model says'}. ${seen.questions} questions marked ${seen.marks} rows, ${seen.deep} times more than 40 at once, after ${seen.moved} changed links. ${races} runs under detectors`); process.exit(bad ? 1 : 0);

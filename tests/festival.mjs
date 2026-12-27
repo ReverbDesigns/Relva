@@ -300,7 +300,7 @@ for (const [name, options] of Object.entries(builds)) {
           console.log(`seed ${seed}, ${name}, ${workers} at once: ${e.stack}`);
         }
 }
-fs.rmSync(dir, { recursive: true, force: true });
+fs.rmSync(dir, { recursive: true, force: true, maxRetries: 9 });
 const { previewMove, previewAll, previewClose, ...real } = counts;
 const all = Object.values(real).reduce((a, b) => a + b);
 console.log(

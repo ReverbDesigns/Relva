@@ -12,4 +12,4 @@ try {
   assert.equal(sh('npx', '--offline', 'relva', 'run', '--wasm', 'game.rv'), 'ready\n'); sh('npx', '--offline', 'relva', 'build', 'game.rv', '--js', '-o', 'game.mjs'); assert.equal(sh(process.execPath, 'main.mjs'), 'ready\ntrue 1\n');
   if (!spawnSync('gcc', ['--version']).error) { sh('npx', '--offline', 'relva', 'build', 'game.rv', '-o', 'game'); assert.equal(sh('./game'), 'ready\n'); }
   console.log(`Installed ${files.length} files (${(pack.unpackedSize / 1024).toFixed(0)} KB) into an empty project, and ran, built and called a program there`);
-} finally { fs.rmSync(dir, { recursive: true, force: true }); }
+} finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 9 }); }

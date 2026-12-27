@@ -4,7 +4,7 @@
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import { execFile } from 'node:child_process'; import { fileURLToPath } from 'node:url';
 import { compile, formatError } from '../src/relva.js'; import { emitJs } from '../src/emit_js.js'; import { asLib } from '../src/emit_lib.js'; import { gccOptions } from '../src/emit_c.js'; import { dice } from './random/common.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url)), read = f => fs.readFileSync(path.join(here, f)), b64 = b => Buffer.from(b).toString('base64'), glue = read('../src/glue.js').toString(), crew = read('../src/crew.js').toString(), wasm = read('../runtime/rt.wasm'), runtime = path.join(here, '../runtime/rt.c');
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'relva-lib-')), windows = process.platform === 'win32', mac = process.platform === 'darwin', SAFE = windows ? ['-fsanitize=undefined', '-fsanitize-undefined-trap-on-error'] : ['-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-U_FORTIFY_SOURCE']; process.on('exit', () => fs.rmSync(root, { recursive: true, force: true }));
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'relva-lib-')), windows = process.platform === 'win32', mac = process.platform === 'darwin', SAFE = windows ? ['-fsanitize=undefined', '-fsanitize-undefined-trap-on-error'] : ['-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-U_FORTIFY_SOURCE']; process.on('exit', () => fs.rmSync(root, { recursive: true, force: true, maxRetries: 9 }));
 const lf = s => windows ? s.replaceAll('\r\n', '\n') : s; // what C prints on Windows
 const sh = (cmd, args, o = {}) => new Promise(done => { const c = execFile(cmd, args, { encoding: 'utf8', maxBuffer: 1 << 28, timeout: 120000, ...o }, (e, out, err) => done({ code: e ? e.code ?? (e.signal || 'timeout') : 0, out: lf(out), err: lf(err) })); c.stdin.on('error', () => {}); c.stdin.end(o.input ?? ''); }); // some programs end before they have read anything
 const need = r => { if (r.code) throw new Error(r.err.slice(0, 3000) || `exit ${r.code}`); return r.out; };
@@ -437,7 +437,7 @@ int main(void) { ${Array.from({ length: Math.ceil(c.length / 200) }, (_, k) => `
 `;
   for (const how of more.ways ?? ['C', 'memory']) {
     const dir = path.join(root, `twin${++twins}`), r = await make(dir, { it: src }, main, how, { quiet: true }), got = alike(r.out).trimEnd().split('\n'), k = want.findIndex((x, i) => x !== got[i]);
-    if (r.code || k >= 0 || got.length !== want.length) { if (more.save) fs.cpSync(dir, more.save, { recursive: true }); throw new Error(`[${how}] exit ${r.code}\n${r.err.slice(0, 2500)}\nline ${k + 1} of ${want.length}\n  JavaScript ${want[k]?.slice(0, 1500)}\n  C          ${got[k]?.slice(0, 1500)}`); } fs.rmSync(dir, { recursive: true });
+    if (r.code || k >= 0 || got.length !== want.length) { if (more.save) fs.cpSync(dir, more.save, { recursive: true }); throw new Error(`[${how}] exit ${r.code}\n${r.err.slice(0, 2500)}\nline ${k + 1} of ${want.length}\n  JavaScript ${want[k]?.slice(0, 1500)}\n  C          ${got[k]?.slice(0, 1500)}`); } fs.rmSync(dir, { recursive: true, maxRetries: 9 });
   }
   return { lines: want.length, values };
 }
