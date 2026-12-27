@@ -59,6 +59,11 @@ function functionText(f, prog, files, ty) {
           return e.id;
         case 'sd':
           return JSON.stringify(prog.texts[e.id]);
+        case 'sl': {
+          const { items } = prog.lists[e.id],
+            one = l => (l.length === 1 ? x(l[0]) : `(${l.map(x).join(', ')})`);
+          return `[${items.slice(0, 8).map(one).join(', ')}${items.length > 8 ? `, ... ${items.length} in all` : ''}]`;
+        }
         case 'len':
           return `len(${top(e.p)})`;
         case 'tlen':

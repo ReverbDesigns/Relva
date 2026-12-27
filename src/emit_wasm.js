@@ -510,7 +510,34 @@ export function emitWasm(prog) {
       );
       while (data.length % 8) data.push(0);
       return at;
-    });
+    }),
+    moved = []; // where a list names a text or another list. Only the start of the program knows the addresses
+  const loff = [],
+    four = v => [v & 255, (v >> 8) & 255, (v >> 16) & 255, v >>> 24];
+  for (const { lay, items } of prog.lists) {
+    const at = data.length,
+      raw = new DataView(new ArrayBuffer(Math.ceil((8 + items.length * lay.stride) / 8) * 8));
+    raw.setInt32(0, items.length, true);
+    raw.setInt32(4, items.length, true);
+    items.forEach((l, i) =>
+      l.forEach((e, k) => {
+        const o = 8 + i * lay.stride + lay.off[k],
+          w = lay.lv[k].w;
+        if (e.k !== 'c') {
+          raw.setInt32(o, e.k === 'sd' ? toff[e.id] : loff[e.id], true);
+          moved.push(at + o);
+        } else if (w === 'i64') raw.setBigInt64(o, e.v, true);
+        else if (w === 'f64') raw.setFloat64(o, e.v, true);
+        else if (w === 'f32') raw.setFloat32(o, e.v, true);
+        else if (w === 'u8') raw.setUint8(o, e.v);
+        else raw.setInt32(o, e.v, true);
+      }),
+    );
+    loff.push(at);
+    for (const b of new Uint8Array(raw.buffer)) data.push(b);
+  }
+  const mend = data.length;
+  if (moved.length) for (const v of [moved.length, ...moved]) data.push(...four(v));
 
   const codes = prog.funcs.map(f => {
     const a = [];
@@ -605,6 +632,13 @@ export function emitWasm(prog) {
           a.push(0x23, 0);
           if (toff[e.id]) {
             i32(toff[e.id]);
+            a.push(0x6a);
+          }
+          return;
+        case 'sl':
+          a.push(0x23, 0);
+          if (loff[e.id]) {
+            i32(loff[e.id]);
             a.push(0x6a);
           }
           return;
@@ -988,6 +1022,27 @@ export function emitWasm(prog) {
     }
     return [h, a];
   });
+  // The first thing `main` does: every address noted in `moved` moves on by where the texts and lists ended up. It counts
+  // down and leaves a zero, so a second `main` finds nothing to do
+  const settle = moved.length ? { ti: type([], []) } : null;
+  if (settle) {
+    const a = [],
+      db = [0x23, 0],
+      sum = v => (a.push(...db, 0x41), si(a, v), a.push(0x6a)); // the address of byte v
+    sum(mend);
+    a.push(0x28, 2, 0, 0x41, 2, 0x74, 0x21, 0); // i = 4 times how many there are
+    sum(mend);
+    a.push(0x41, 0, 0x36, 2, 0);
+    a.push(0x02, 0x40, 0x03, 0x40, 0x20, 0, 0x45, 0x0d, 1); // until i is 0
+    sum(mend);
+    a.push(0x20, 0, 0x6a, 0x28, 2, 0, ...db, 0x6a, 0x22, 1); // the place that note i names
+    a.push(0x20, 1, 0x28, 2, 0, ...db, 0x6a, 0x36, 2, 0);
+    a.push(0x20, 0, 0x41, 4, 0x6b, 0x21, 0, 0x0c, 0, 0x0b, 0x0b, 0x0b);
+    const later = [];
+    u(later, imports.length + prog.funcs.length);
+    codes[prog.funcs.findIndex(f => f.name === prog.main)][1].unshift(0x10, ...later);
+    codes.push([[1, 2, 0x7f], a]);
+  }
   // assemble the module
   const out = [0, 0x61, 0x73, 0x6d, 1, 0, 0, 0],
     sec = (id, f) => {
@@ -1023,8 +1078,8 @@ export function emitWasm(prog) {
     b.push(3, 0x7f, 0);
   });
   sec(3, b => {
-    u(b, prog.funcs.length);
-    prog.funcs.forEach(f => u(b, f.ti));
+    u(b, codes.length);
+    [...prog.funcs, ...(settle ? [settle] : [])].forEach(f => u(b, f.ti));
   });
   sec(6, b => {
     u(b, globals.length);

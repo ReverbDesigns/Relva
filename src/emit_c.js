@@ -50,6 +50,24 @@ export const gccOptions = (paranoid, lib) => [
 const stT = S => (S.cols.length > 1 ? 'T$' + S.name : WT[S.cols[0].w]);
 // `lib` is what emit_lib.js wrote: then there is no `main`, only doors for a program in C.
 // `lines` is for `relva profile`: it says in which file and line a place is. Then every line of the C says where it comes
+// a number the way C writes it
+const constant = (t, v) => {
+  if (t === 'i64') return v === -(2n ** 63n) ? 'INT64_MIN' : `${v}LL`;
+  if (t === 'i32') return v === -2147483648 ? 'INT32_MIN' : String(v);
+  if (t === 'r') return `${v >>> 0}u`;
+  if (t === 'p') return '((P)0)';
+  let s = Object.is(v, -0)
+    ? '-0.0'
+    : v === Infinity
+      ? 'INFINITY'
+      : v === -Infinity
+        ? '-INFINITY'
+        : v !== v
+          ? 'NAN'
+          : String(v);
+  if (/^-?\d+$/.test(s)) s += '.0';
+  return t === 'f32' ? `((f32)${s})` : v < 0 || Object.is(v, -0) ? `(${s})` : s;
+};
 // from: "/relva/0" is the program's first file, and "/relva/made" what the compiler added.
 export function emitC(prog, { runtime = 'rt.c', files = ['main.rv'], lib = null, lines = null } = {}) {
   const out = [],
@@ -84,6 +102,15 @@ static inline i64 relva_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__buil
     w(
       `static const struct { i32 rc, n; char b[${b.length + 1}]; } tx${i} = { -1, ${b.length}, "${[...b].map(x => (x === 34 || x === 92 || x === 63 ? '\\' + String.fromCharCode(x) : x >= 32 && x < 127 ? String.fromCharCode(x) : '\\' + x.toString(8).padStart(3, '0'))).join('')}" };`,
     );
+  });
+  prog.lists.forEach(({ lay, items }, i) => {
+    const ord = lay.lv.map((_, k) => k).sort((a, b) => lay.off[a] - lay.off[b]),
+      item = ord.length === 1 ? WT[lay.lv[0].w] : `struct { ${ord.map(k => `${WT[lay.lv[k].w]} c${k};`).join(' ')} }`,
+      at = e => (e.k === 'c' ? constant(e.t, e.v) : `(P)&${e.k === 'sd' ? 'tx' : 'ls'}${e.id}`),
+      rows = items.map(l => (ord.length === 1 ? at(l[0]) : `{${ord.map(k => at(l[k])).join(', ')}}`));
+    w(`static const struct { i32 n, cap; ${item} v[${items.length}]; } ls${i} = { ${items.length}, ${items.length}, {`);
+    for (let k = 0; k < rows.length; k += 16) w('  ' + rows.slice(k, k + 16).join(', ') + ',');
+    w('} };');
   });
   const ret = f => {
     if (!f.rets.length) return 'void';
@@ -143,33 +170,18 @@ static inline i64 relva_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__buil
         return `${kid ? 'KCOL' : 'COL'}(${c.store.name})`;
       },
       at = (c, i) => `${col(c)}[${i}]${c.store.cols.length > 1 ? '.c' + c.id : ''}`;
-    const num = (t, v) => {
-      if (t === 'i64') return v === -(2n ** 63n) ? 'INT64_MIN' : `${v}LL`;
-      if (t === 'i32') return v === -2147483648 ? 'INT32_MIN' : String(v);
-      if (t === 'r') return `${v >>> 0}u`;
-      if (t === 'p') return '((P)0)';
-      let s = Object.is(v, -0)
-        ? '-0.0'
-        : v === Infinity
-          ? 'INFINITY'
-          : v === -Infinity
-            ? '-INFINITY'
-            : v !== v
-              ? 'NAN'
-              : String(v);
-      if (/^-?\d+$/.test(s)) s += '.0';
-      return t === 'f32' ? `((f32)${s})` : v < 0 || Object.is(v, -0) ? `(${s})` : s;
-    };
     const x = e => {
       switch (e.k) {
         case 'c':
-          return num(e.t, e.v);
+          return constant(e.t, e.v);
         case 'l':
           return alias.has(e.id) ? `(u32)(${alias.get(e.id)})` : `l${e.id}`;
         case 'g':
           return kid ? 'w->' + e.id : e.id;
         case 'sd':
           return `((P)&tx${e.id})`;
+        case 'sl':
+          return `((P)&ls${e.id})`;
         case 'len':
           return `LLEN(${x(e.p)})`;
         case 'tlen':

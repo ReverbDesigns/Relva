@@ -45,6 +45,7 @@ export class Lower {
     this.funcs = new Map();
     this.todo = [];
     this.texts = new Map();
+    this.stills = new Map(); // the lists that are known when compiling
     this.globals = new Map();
     this.cols = [];
     this.listIds = new Map();
@@ -84,6 +85,7 @@ export class Lower {
       stores: this.stores,
       splits: !!this.splits,
       texts: [...this.texts.keys()],
+      lists: [...this.stills.values()],
       main: this.main,
       frame: this.frame,
       tables: this.tables,
@@ -410,7 +412,7 @@ export class Lower {
     this.emit({ s: 'set', id: l.id, e });
   }
   tmp(e) {
-    if (e.k === 'c' || e.k === 'sd') return e;
+    if (e.k === 'c' || e.k === 'sd' || e.k === 'sl') return e;
     const l = this.loc(e.t);
     this.set(l, e);
     return l;
@@ -1091,7 +1093,8 @@ export class Lower {
       const fr = this.frames[this.frames.length - 1];
       this.push();
       const v = this.ev(s.e);
-      if (!this.dead) this.bindVar(s.v, this.take(v), true, fr);
+      const look = v.src === 'still' && !s.v.mut; // nobody can change it, so it needs no copy
+      if (!this.dead) this.bindVar(s.v, look ? v.l : this.take(v), !look, fr);
       this.pop();
     });
   }
@@ -2320,7 +2323,9 @@ export class Lower {
     const v = this.withMuts(g.e, () => this.ev(g.e)),
       rt = this.ck.root(g.e);
     const risky =
-      !v.own && (v.src === 'var' ? eff.sets.includes(v.of) : !!v.src && (eff.writes.has(v.src) || eff.commits));
+      !v.own &&
+      v.src !== 'still' &&
+      (v.src === 'var' ? eff.sets.includes(v.of) : !!v.src && (eff.writes.has(v.src) || eff.commits));
     const p = this.atom((risky ? this.use({ t: v.t, l: this.copy(v.t, v.l), own: true }) : this.use(v))[0]),
       p2 = this.tmp({ ...p }),
       n = this.tmp(LEN(p2)),
@@ -2727,6 +2732,72 @@ export class Lower {
   eNone(h) {
     return { l: this.zeros(h.t), own: true, fixed: true };
   }
+  // A value that holds a list, and nothing that has to be worked out first, such as `["Mo", "Tu"]`. It lies in the program
+  // the way a text does, and belongs to nobody. So whoever wants to change it gets a copy, and all the others only look
+  still(h) {
+    if (!this.ty.leaves(h.t).some(l => l.kind === 'list') || this.ty.hasLink(h.t)) return null;
+    const l = this.known(h);
+    return l && { l, own: false, src: 'still' };
+  }
+  known(h) {
+    const all = hs => {
+      const r = [];
+      for (const x of hs) {
+        const l = this.known(x);
+        if (!l) return null;
+        r.push(l);
+      }
+      return r;
+    };
+    switch (h.h) {
+      case 'Const':
+        return this.eConst(h).l;
+      case 'Text':
+        return this.eText(h).l;
+      case 'None':
+        return this.eNone(h).l;
+      case 'Wrap': {
+        const l = h.e.t.k === 'link' ? null : this.known(h.e);
+        return l && [I(1), ...l];
+      }
+      case 'Un': {
+        const l = h.op === '-' && isNum(h.t) ? this.known(h.e) : null;
+        if (!l) return null;
+        const v = l[0].v;
+        if (typeof v === 'bigint') return v > -(2n ** 63n) ? [C('i64', -v)] : null;
+        return isFloat(h.t) ? [C(l[0].t, -v)] : null;
+      }
+      case 'Cast': {
+        const l = h.e.t === INT && isFloat(h.t) ? this.known(h.e) : null,
+          v = l && Number(l[0].v);
+        return l && Math.abs(v) <= 2 ** 53 ? [C(h.t === F32 ? 'f32' : 'f64', h.t === F32 ? Math.fround(v) : v)] : null;
+      }
+      case 'Struct':
+        return all(h.vals)?.flat() ?? null;
+      case 'Variant': {
+        const a = all(h.args),
+          l = this.zeros(h.t);
+        if (!a) return null;
+        l[0] = I(h.vr.tag);
+        a.forEach((ls, i) => ls.forEach((e, k) => (l[h.t.slots[h.vr.tag][i][k]] = e)));
+        return l;
+      }
+      case 'List': {
+        if (!h.items.length) return [NULL];
+        const items = all(h.items);
+        if (!items) return null;
+        const lay = this.layout(h.t.of),
+          key =
+            lay.lv.map(l => l.w).join() +
+            items
+              .map(l => ';' + l.map(e => (e.k === 'c' ? (Object.is(e.v, -0) ? '-0' : e.v) : e.k + e.id)).join())
+              .join('');
+        if (!this.stills.has(key)) this.stills.set(key, { id: this.stills.size, lay, items });
+        return [{ k: 'sl', t: 'p', id: this.stills.get(key).id }];
+      }
+    }
+    return null;
+  }
   eWrap(h) {
     const v = this.ev(h.e);
     return h.e.t.k === 'link'
@@ -2996,9 +3067,13 @@ export class Lower {
     return out;
   }
   eStruct(h) {
+    const still = this.still(h);
+    if (still) return still;
     return { l: this.inOrder(h.vals, h.order).flat(), own: true };
   }
   eVariant(h) {
+    const still = this.still(h);
+    if (still) return still;
     const a = this.inOrder(h.args, h.order),
       l = this.zeros(h.t);
     l[0] = I(h.vr.tag);
@@ -3098,7 +3173,13 @@ export class Lower {
         args.push(...this.take(v));
         return;
       }
-      if (!v.own && v.src && v.src !== 'var' && (f.commits || f.eff.writes.has(v.src) || changed.has(v.src))) {
+      if (
+        !v.own &&
+        v.src &&
+        v.src !== 'var' &&
+        v.src !== 'still' &&
+        (f.commits || f.eff.writes.has(v.src) || changed.has(v.src))
+      ) {
         args.push(...this.use({ t, l: this.take(v), own: true }));
         return;
       }
@@ -3123,6 +3204,8 @@ export class Lower {
   eList(h) {
     const n = h.items.length;
     if (!n) return { l: [NULL], own: true, fixed: true };
+    const still = this.still(h);
+    if (still) return still;
     const el = h.t.of,
       vs = this.takeAll(h.items),
       p = this.call('rt_list_new', 'p', [J(this.layout(el).stride), J(n), I(0)]);

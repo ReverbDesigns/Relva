@@ -2,6 +2,13 @@
 
 Versions count in hundredths now, because 0.6 sounded closer to finished than it is. What was called 0.1 to 0.6 is 0.01 to 0.06 here. Older commits and branches keep the old names. npm allows no zero in front of a number, so there 0.06 is written 0.0.6.
 
+## After 0.17
+
+* **A constant list costs nothing to use.** A `const` with a list was built again at every use. With 10,000 numbers, looking one of them up took 5 microseconds, and now it takes a nanosecond. Such a list lies in the program the way a text does. The same goes for a list of fixed values anywhere else, such as `let days = ["Mo", "Tu"]` in a function. Whoever changes one still gets a copy.
+* **Long lists in a program work in WebAssembly.** One with 60,000 numbers didn't start at all, and in the playground the browser complained about "local count too large". Now 200,000 are no problem.
+* **The compiler keeps up with very long programs.** For every line it wanted to name, it counted the lines from the beginning, and it compared each type with all the others. 8,000 functions took 12 seconds, and now they take less than one.
+* **An error in a very long line shows only what is around it.** With a list of a thousand numbers, the message used to print them all.
+
 ## 0.17
 
 * **The playground can put your program into a link.** **Copy link** copies it, and whoever opens it sees the same program. There is no account, and nothing is uploaded: the program is packed into the link itself. A shared program has a place of its own, so it never replaces what you have written, and it only runs when you press Run. If you change it, your changes are still there after a reload. A link has room for about 400 lines.

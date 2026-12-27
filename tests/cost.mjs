@@ -26,6 +26,14 @@ let t = clock()
 commit
 print((clock() - t) * 1000.0)
 assert(len(Node) == 0)`],
+  ['a constant list of 10,000 numbers, looked at 20,000 times', 10, 0, `
+const nums = [${Array.from({ length: 10000 }, (_, i) => (i * 7) % 101).join(', ')}]
+fn at(i: int) -> int = nums[i % nums.len]
+let t = clock()
+var s = 0
+for i in 0..20_000 { s += at(i) }
+print((clock() - t) * 1000.0)
+assert(s == 999_900)`],
   ['10,000 payments between a million accounts', 150, 0, `
 table Account { id: int key, cents: int, name: text = "someone" }
 table Payment { from_acct: Account, to_acct: Account, cents: int }
@@ -266,6 +274,18 @@ for (const [name, limit, mb, src, unit = 'ms'] of CASES) {
     let out = ''; const p = instantiate(rt, r.bytes, r.data, { write: s => { out += s; } }); p.main(); best = Math.min(best, parseFloat(out.trimEnd().split('\n').pop())); mem = p.memory() / 2 ** 20; }
   const ok = best <= limit && (!mb || mem <= mb); n++; if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${best.toFixed(1)} ${unit}, at most ${limit}${mb ? `; ${mem.toFixed(0)} MB, at most ${mb}` : ''}`);
 }
+// The compiler has to keep up with long programs as well. A few of them are there only because each once took ten times as long or more.
+const many = (n, f) => Array.from({ length: n }, (_, i) => f(i)).join('\n'), LONG = [
+  ['8,000 functions', 5000, many(8000, i => `fn go${i}(a: int) -> int { let b = a + ${i}\n return b * 2 }`) + '\nvar s = 0\n' + many(8000, i => `s += go${i}(s % 7)`) + '\nprint(s)'],
+  ['14,000 structs', 2000, many(14000, i => `struct S${i} { a: int, b: int }`) + '\nprint(S1(1, 2))'],
+  ['a choice of 12,000 variants', 600, `enum E { ${many(12000, i => `V${i},`)} }\nfn f(e: E) -> bool = e == V7\nprint(f(V1))`],
+];
+for (const [name, limit, src] of LONG) {
+  let best = Infinity; for (let k = 0; k < 3 && best > limit; k++) { const t = performance.now(), r = compile(src); if (!r.ok) { console.log(formatError(src, r.errors[0])); process.exit(1); } best = Math.min(best, performance.now() - t); }
+  n++; if (best > limit) bad++; console.log(`${best <= limit ? 'ok  ' : 'FAIL'} compiling ${name}: ${best.toFixed(0)} ms, at most ${limit}`);
+}
+// A list as long as this one didn't even start in WebAssembly, because each of its values was a step of the program
+{ let out = ''; const src = `let xs = [${Array.from({ length: 100_000 }, (_, i) => i % 1001).join(', ')}]\nprint(xs.len, sum(x for x in xs))`, r = compile(src); instantiate(rt, r.bytes, r.data, { write: s => { out += s; } }).main(); const ok = out === '100000 49954950\n'; n++; if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} a list of 100,000 numbers in the program${ok ? '' : `: ${out}`}`); }
 // Natively, no two of 24 columns may begin at the same place within a page, or within 256 MB. Processors sort their fast memory by those parts of an address, and a loop over such columns was eleven times slower on one from AMD.
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'relva-cost-')), names = Array.from({ length: 24 }, (_, i) => `a${i}`), c = compile(`table T { ${names.map(a => `${a}: int`).join(', ')} }\nnew T(${names.map(() => 1).join(', ')})\nfor t in T { ${names.map(a => `t.${a} += 1`).join('; ')} }\nprint(sum(${names.map(a => `t.${a}`).join(' + ')} for t in T))`, { target: 'c', runtime: path.join(here, '../runtime/rt.c') }).c;
 fs.writeFileSync(path.join(dir, 'columns.c'), `#define main program\n${c}\n#undef main\nint main(int n, char **a) { program(n, a); ${names.map(a => `printf("%zu\\n", (size_t)T$${a});`).join(' ')} return 0; }`);

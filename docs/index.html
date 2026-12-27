@@ -2603,15 +2603,28 @@ const fileAt = (files, pos) => {
   while (i > 0 && files[i].base > pos) i--;
   return i;
 };
+// Where the lines of a text begin. The compiler asks for the line of nearly everything it makes, so it counts them only once
+const begins = new Map();
+function lines(src) {
+  let at = begins.get(src);
+  if (!at) {
+    at = [0];
+    for (let i = src.indexOf('\n'); i >= 0; i = src.indexOf('\n', i + 1)) at.push(i + 1);
+    if (begins.size > 30) begins.clear(); // an editor sends a new text with every letter
+    begins.set(src, at);
+  }
+  return at;
+}
 function lineCol(src, pos) {
-  let l = 1,
-    s = 0;
-  for (let i = 0; i < pos && i < src.length; i++)
-    if (src[i] === '\n') {
-      l++;
-      s = i + 1;
-    }
-  return { line: l, col: pos - s + 1 };
+  const at = lines(src);
+  let a = 0,
+    b = at.length; // the line is one of a..b
+  while (b - a > 1) {
+    const m = (a + b) >> 1;
+    if (at[m] <= pos) a = m;
+    else b = m;
+  }
+  return { line: a + 1, col: pos - at[a] + 1 };
 }
 function formatError(src, e, file = '') {
   if (e.pos === undefined) return `error: ${e.message}${e.hint ? `\n   = try: ${e.hint}` : ''}`;
@@ -2621,10 +2634,18 @@ function formatError(src, e, file = '') {
     file = e.file.name;
   }
   const { line, col } = lineCol(src, e.pos),
-    text = src.split('\n')[line - 1] || '',
     g = String(line);
+  let text = src.split('\n')[line - 1] || '',
+    at = Math.max(0, col - 1);
+  if (text.length > 240) {
+    // a list with a thousand numbers in one line: show what is around the place
+    const from = at < 160 ? 0 : at - 80,
+      to = from + 200;
+    text = (from ? '... ' : '') + text.slice(from, to) + (to < text.length ? ' ...' : '');
+    if (from) at -= from - 4;
+  }
   return (
-    `error: ${e.message}\n ${' '.repeat(g.length)}--> ${file ? file + ':' : 'line '}${line}:${col}\n ${g} | ${text}\n ${' '.repeat(g.length)} | ${' '.repeat(Math.max(0, col - 1))}^` +
+    `error: ${e.message}\n ${' '.repeat(g.length)}--> ${file ? file + ':' : 'line '}${line}:${col}\n ${g} | ${text}\n ${' '.repeat(g.length)} | ${' '.repeat(at)}^` +
     more.map(x => `\n ${' '.repeat(g.length)} = ${x}`).join('')
   );
 }
@@ -3143,24 +3164,29 @@ class Checker {
             this.all.push(o);
             ({ table: this.tables, struct: this.structs, enum: this.enums })[o.k].push(o);
             o.id = this.tables.length - 1;
-            if (o.k === 'enum')
+            if (o.k === 'enum') {
+              const listed = new Set();
               for (const v of d.variants) {
-                if (o.variants.some(x => x.name === v.name)) this.err(`variant \`${v.name}\` is listed twice`, v.pos);
+                if (listed.has(v.name)) this.err(`variant \`${v.name}\` is listed twice`, v.pos);
+                listed.add(v.name);
                 const vv = { name: v.name, en: o, tag: o.variants.length, ast: v, fields: [] };
                 o.variants.push(vv);
               }
+            }
             this.addVariants(o);
           });
     // two files may use the same name for different things: `id` tells them apart inside the compiler, `label` in
     // messages
     const ids = new Set(this.all.map(o => o.name)),
-      used = new Set();
+      used = new Set(),
+      named = new Map();
+    for (const o of this.all) named.set(o.name, (named.get(o.name) || 0) + 1);
     for (const o of this.all) {
       let id = o.name;
       for (let n = 2; used.has(id) || (id !== o.name && ids.has(id)); n++) id = `${o.name}_${n}`;
       used.add(id);
       o.sym = id;
-      o.label = this.all.some(x => x !== o && x.name === o.name) ? `${o.name} of ${o.mod.name}` : o.name;
+      o.label = named.get(o.name) > 1 ? `${o.name} of ${o.mod.name}` : o.name;
     }
     // the one struct that comes with the language. A program that has its own `Doomed` keeps it
     const field = (name, t) => ({ name, type: { k: 'TName', n: t }, pos: 0 }),
@@ -6523,15 +6549,16 @@ function planLayout(ck, roots) {
   const last = new Map(work);
   for (const recs of last.values()) regions.push(...recs);
   // score every pair of leaves of a table, then merge greedily while it pays
-  const out = new Map();
+  const out = new Map(),
+    usesOf = new Map(ck.tables.map(t => [t, []]));
+  for (const r of regions)
+    for (const e of r.rows.values()) usesOf.get(e.table)?.push({ w: r.w, inst: r.inst, pos: r.pos, ...e });
   for (const t of ck.tables) {
     const seen = new Map(),
       pair = new Map(),
       key = (a, b) => (a < b ? a + '|' + b : b + '|' + a),
       bump = (a, b, v) => pair.set(key(a, b), (pair.get(key(a, b)) || 0) + v);
-    const uses = regions.flatMap(r =>
-      [...r.rows.values()].filter(e => e.table === t).map(e => ({ w: r.w, inst: r.inst, pos: r.pos, ...e })),
-    );
+    const uses = usesOf.get(t);
     uses.forEach(u => u.leaves.forEach(l => seen.set(l, 1)));
     const all = [...seen.keys()];
     for (const u of uses)
@@ -6850,6 +6877,7 @@ class Lower {
     this.funcs = new Map();
     this.todo = [];
     this.texts = new Map();
+    this.stills = new Map(); // the lists that are known when compiling
     this.globals = new Map();
     this.cols = [];
     this.listIds = new Map();
@@ -6889,6 +6917,7 @@ class Lower {
       stores: this.stores,
       splits: !!this.splits,
       texts: [...this.texts.keys()],
+      lists: [...this.stills.values()],
       main: this.main,
       frame: this.frame,
       tables: this.tables,
@@ -7215,7 +7244,7 @@ class Lower {
     this.emit({ s: 'set', id: l.id, e });
   }
   tmp(e) {
-    if (e.k === 'c' || e.k === 'sd') return e;
+    if (e.k === 'c' || e.k === 'sd' || e.k === 'sl') return e;
     const l = this.loc(e.t);
     this.set(l, e);
     return l;
@@ -7896,7 +7925,8 @@ class Lower {
       const fr = this.frames[this.frames.length - 1];
       this.push();
       const v = this.ev(s.e);
-      if (!this.dead) this.bindVar(s.v, this.take(v), true, fr);
+      const look = v.src === 'still' && !s.v.mut; // nobody can change it, so it needs no copy
+      if (!this.dead) this.bindVar(s.v, look ? v.l : this.take(v), !look, fr);
       this.pop();
     });
   }
@@ -9125,7 +9155,9 @@ class Lower {
     const v = this.withMuts(g.e, () => this.ev(g.e)),
       rt = this.ck.root(g.e);
     const risky =
-      !v.own && (v.src === 'var' ? eff.sets.includes(v.of) : !!v.src && (eff.writes.has(v.src) || eff.commits));
+      !v.own &&
+      v.src !== 'still' &&
+      (v.src === 'var' ? eff.sets.includes(v.of) : !!v.src && (eff.writes.has(v.src) || eff.commits));
     const p = this.atom((risky ? this.use({ t: v.t, l: this.copy(v.t, v.l), own: true }) : this.use(v))[0]),
       p2 = this.tmp({ ...p }),
       n = this.tmp(LEN(p2)),
@@ -9532,6 +9564,72 @@ class Lower {
   eNone(h) {
     return { l: this.zeros(h.t), own: true, fixed: true };
   }
+  // A value that holds a list, and nothing that has to be worked out first, such as `["Mo", "Tu"]`. It lies in the program
+  // the way a text does, and belongs to nobody. So whoever wants to change it gets a copy, and all the others only look
+  still(h) {
+    if (!this.ty.leaves(h.t).some(l => l.kind === 'list') || this.ty.hasLink(h.t)) return null;
+    const l = this.known(h);
+    return l && { l, own: false, src: 'still' };
+  }
+  known(h) {
+    const all = hs => {
+      const r = [];
+      for (const x of hs) {
+        const l = this.known(x);
+        if (!l) return null;
+        r.push(l);
+      }
+      return r;
+    };
+    switch (h.h) {
+      case 'Const':
+        return this.eConst(h).l;
+      case 'Text':
+        return this.eText(h).l;
+      case 'None':
+        return this.eNone(h).l;
+      case 'Wrap': {
+        const l = h.e.t.k === 'link' ? null : this.known(h.e);
+        return l && [I(1), ...l];
+      }
+      case 'Un': {
+        const l = h.op === '-' && isNum(h.t) ? this.known(h.e) : null;
+        if (!l) return null;
+        const v = l[0].v;
+        if (typeof v === 'bigint') return v > -(2n ** 63n) ? [C('i64', -v)] : null;
+        return isFloat(h.t) ? [C(l[0].t, -v)] : null;
+      }
+      case 'Cast': {
+        const l = h.e.t === INT && isFloat(h.t) ? this.known(h.e) : null,
+          v = l && Number(l[0].v);
+        return l && Math.abs(v) <= 2 ** 53 ? [C(h.t === F32 ? 'f32' : 'f64', h.t === F32 ? Math.fround(v) : v)] : null;
+      }
+      case 'Struct':
+        return all(h.vals)?.flat() ?? null;
+      case 'Variant': {
+        const a = all(h.args),
+          l = this.zeros(h.t);
+        if (!a) return null;
+        l[0] = I(h.vr.tag);
+        a.forEach((ls, i) => ls.forEach((e, k) => (l[h.t.slots[h.vr.tag][i][k]] = e)));
+        return l;
+      }
+      case 'List': {
+        if (!h.items.length) return [NULL];
+        const items = all(h.items);
+        if (!items) return null;
+        const lay = this.layout(h.t.of),
+          key =
+            lay.lv.map(l => l.w).join() +
+            items
+              .map(l => ';' + l.map(e => (e.k === 'c' ? (Object.is(e.v, -0) ? '-0' : e.v) : e.k + e.id)).join())
+              .join('');
+        if (!this.stills.has(key)) this.stills.set(key, { id: this.stills.size, lay, items });
+        return [{ k: 'sl', t: 'p', id: this.stills.get(key).id }];
+      }
+    }
+    return null;
+  }
   eWrap(h) {
     const v = this.ev(h.e);
     return h.e.t.k === 'link'
@@ -9801,9 +9899,13 @@ class Lower {
     return out;
   }
   eStruct(h) {
+    const still = this.still(h);
+    if (still) return still;
     return { l: this.inOrder(h.vals, h.order).flat(), own: true };
   }
   eVariant(h) {
+    const still = this.still(h);
+    if (still) return still;
     const a = this.inOrder(h.args, h.order),
       l = this.zeros(h.t);
     l[0] = I(h.vr.tag);
@@ -9903,7 +10005,13 @@ class Lower {
         args.push(...this.take(v));
         return;
       }
-      if (!v.own && v.src && v.src !== 'var' && (f.commits || f.eff.writes.has(v.src) || changed.has(v.src))) {
+      if (
+        !v.own &&
+        v.src &&
+        v.src !== 'var' &&
+        v.src !== 'still' &&
+        (f.commits || f.eff.writes.has(v.src) || changed.has(v.src))
+      ) {
         args.push(...this.use({ t, l: this.take(v), own: true }));
         return;
       }
@@ -9928,6 +10036,8 @@ class Lower {
   eList(h) {
     const n = h.items.length;
     if (!n) return { l: [NULL], own: true, fixed: true };
+    const still = this.still(h);
+    if (still) return still;
     const el = h.t.of,
       vs = this.takeAll(h.items),
       p = this.call('rt_list_new', 'p', [J(this.layout(el).stride), J(n), I(0)]);
@@ -12628,6 +12738,24 @@ const gccOptions = (paranoid, lib) => [
 const stT = S => (S.cols.length > 1 ? 'T$' + S.name : WT[S.cols[0].w]);
 // `lib` is what emit_lib.js wrote: then there is no `main`, only doors for a program in C.
 // `lines` is for `relva profile`: it says in which file and line a place is. Then every line of the C says where it comes
+// a number the way C writes it
+const constant = (t, v) => {
+  if (t === 'i64') return v === -(2n ** 63n) ? 'INT64_MIN' : `${v}LL`;
+  if (t === 'i32') return v === -2147483648 ? 'INT32_MIN' : String(v);
+  if (t === 'r') return `${v >>> 0}u`;
+  if (t === 'p') return '((P)0)';
+  let s = Object.is(v, -0)
+    ? '-0.0'
+    : v === Infinity
+      ? 'INFINITY'
+      : v === -Infinity
+        ? '-INFINITY'
+        : v !== v
+          ? 'NAN'
+          : String(v);
+  if (/^-?\d+$/.test(s)) s += '.0';
+  return t === 'f32' ? `((f32)${s})` : v < 0 || Object.is(v, -0) ? `(${s})` : s;
+};
 // from: "/relva/0" is the program's first file, and "/relva/made" what the compiler added.
 function emitC(prog, { runtime = 'rt.c', files = ['main.rv'], lib = null, lines = null } = {}) {
   const out = [],
@@ -12662,6 +12790,15 @@ static inline i64 relva_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__buil
     w(
       `static const struct { i32 rc, n; char b[${b.length + 1}]; } tx${i} = { -1, ${b.length}, "${[...b].map(x => (x === 34 || x === 92 || x === 63 ? '\\' + String.fromCharCode(x) : x >= 32 && x < 127 ? String.fromCharCode(x) : '\\' + x.toString(8).padStart(3, '0'))).join('')}" };`,
     );
+  });
+  prog.lists.forEach(({ lay, items }, i) => {
+    const ord = lay.lv.map((_, k) => k).sort((a, b) => lay.off[a] - lay.off[b]),
+      item = ord.length === 1 ? WT[lay.lv[0].w] : `struct { ${ord.map(k => `${WT[lay.lv[k].w]} c${k};`).join(' ')} }`,
+      at = e => (e.k === 'c' ? constant(e.t, e.v) : `(P)&${e.k === 'sd' ? 'tx' : 'ls'}${e.id}`),
+      rows = items.map(l => (ord.length === 1 ? at(l[0]) : `{${ord.map(k => at(l[k])).join(', ')}}`));
+    w(`static const struct { i32 n, cap; ${item} v[${items.length}]; } ls${i} = { ${items.length}, ${items.length}, {`);
+    for (let k = 0; k < rows.length; k += 16) w('  ' + rows.slice(k, k + 16).join(', ') + ',');
+    w('} };');
   });
   const ret = f => {
     if (!f.rets.length) return 'void';
@@ -12721,33 +12858,18 @@ static inline i64 relva_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__buil
         return `${kid ? 'KCOL' : 'COL'}(${c.store.name})`;
       },
       at = (c, i) => `${col(c)}[${i}]${c.store.cols.length > 1 ? '.c' + c.id : ''}`;
-    const num = (t, v) => {
-      if (t === 'i64') return v === -(2n ** 63n) ? 'INT64_MIN' : `${v}LL`;
-      if (t === 'i32') return v === -2147483648 ? 'INT32_MIN' : String(v);
-      if (t === 'r') return `${v >>> 0}u`;
-      if (t === 'p') return '((P)0)';
-      let s = Object.is(v, -0)
-        ? '-0.0'
-        : v === Infinity
-          ? 'INFINITY'
-          : v === -Infinity
-            ? '-INFINITY'
-            : v !== v
-              ? 'NAN'
-              : String(v);
-      if (/^-?\d+$/.test(s)) s += '.0';
-      return t === 'f32' ? `((f32)${s})` : v < 0 || Object.is(v, -0) ? `(${s})` : s;
-    };
     const x = e => {
       switch (e.k) {
         case 'c':
-          return num(e.t, e.v);
+          return constant(e.t, e.v);
         case 'l':
           return alias.has(e.id) ? `(u32)(${alias.get(e.id)})` : `l${e.id}`;
         case 'g':
           return kid ? 'w->' + e.id : e.id;
         case 'sd':
           return `((P)&tx${e.id})`;
+        case 'sl':
+          return `((P)&ls${e.id})`;
         case 'len':
           return `LLEN(${x(e.p)})`;
         case 'tlen':
@@ -13701,7 +13823,34 @@ function emitWasm(prog) {
       );
       while (data.length % 8) data.push(0);
       return at;
-    });
+    }),
+    moved = []; // where a list names a text or another list. Only the start of the program knows the addresses
+  const loff = [],
+    four = v => [v & 255, (v >> 8) & 255, (v >> 16) & 255, v >>> 24];
+  for (const { lay, items } of prog.lists) {
+    const at = data.length,
+      raw = new DataView(new ArrayBuffer(Math.ceil((8 + items.length * lay.stride) / 8) * 8));
+    raw.setInt32(0, items.length, true);
+    raw.setInt32(4, items.length, true);
+    items.forEach((l, i) =>
+      l.forEach((e, k) => {
+        const o = 8 + i * lay.stride + lay.off[k],
+          w = lay.lv[k].w;
+        if (e.k !== 'c') {
+          raw.setInt32(o, e.k === 'sd' ? toff[e.id] : loff[e.id], true);
+          moved.push(at + o);
+        } else if (w === 'i64') raw.setBigInt64(o, e.v, true);
+        else if (w === 'f64') raw.setFloat64(o, e.v, true);
+        else if (w === 'f32') raw.setFloat32(o, e.v, true);
+        else if (w === 'u8') raw.setUint8(o, e.v);
+        else raw.setInt32(o, e.v, true);
+      }),
+    );
+    loff.push(at);
+    for (const b of new Uint8Array(raw.buffer)) data.push(b);
+  }
+  const mend = data.length;
+  if (moved.length) for (const v of [moved.length, ...moved]) data.push(...four(v));
 
   const codes = prog.funcs.map(f => {
     const a = [];
@@ -13796,6 +13945,13 @@ function emitWasm(prog) {
           a.push(0x23, 0);
           if (toff[e.id]) {
             i32(toff[e.id]);
+            a.push(0x6a);
+          }
+          return;
+        case 'sl':
+          a.push(0x23, 0);
+          if (loff[e.id]) {
+            i32(loff[e.id]);
             a.push(0x6a);
           }
           return;
@@ -14179,6 +14335,27 @@ function emitWasm(prog) {
     }
     return [h, a];
   });
+  // The first thing `main` does: every address noted in `moved` moves on by where the texts and lists ended up. It counts
+  // down and leaves a zero, so a second `main` finds nothing to do
+  const settle = moved.length ? { ti: type([], []) } : null;
+  if (settle) {
+    const a = [],
+      db = [0x23, 0],
+      sum = v => (a.push(...db, 0x41), si(a, v), a.push(0x6a)); // the address of byte v
+    sum(mend);
+    a.push(0x28, 2, 0, 0x41, 2, 0x74, 0x21, 0); // i = 4 times how many there are
+    sum(mend);
+    a.push(0x41, 0, 0x36, 2, 0);
+    a.push(0x02, 0x40, 0x03, 0x40, 0x20, 0, 0x45, 0x0d, 1); // until i is 0
+    sum(mend);
+    a.push(0x20, 0, 0x6a, 0x28, 2, 0, ...db, 0x6a, 0x22, 1); // the place that note i names
+    a.push(0x20, 1, 0x28, 2, 0, ...db, 0x6a, 0x36, 2, 0);
+    a.push(0x20, 0, 0x41, 4, 0x6b, 0x21, 0, 0x0c, 0, 0x0b, 0x0b, 0x0b);
+    const later = [];
+    u(later, imports.length + prog.funcs.length);
+    codes[prog.funcs.findIndex(f => f.name === prog.main)][1].unshift(0x10, ...later);
+    codes.push([[1, 2, 0x7f], a]);
+  }
   // assemble the module
   const out = [0, 0x61, 0x73, 0x6d, 1, 0, 0, 0],
     sec = (id, f) => {
@@ -14214,8 +14391,8 @@ function emitWasm(prog) {
     b.push(3, 0x7f, 0);
   });
   sec(3, b => {
-    u(b, prog.funcs.length);
-    prog.funcs.forEach(f => u(b, f.ti));
+    u(b, codes.length);
+    [...prog.funcs, ...(settle ? [settle] : [])].forEach(f => u(b, f.ti));
   });
   sec(6, b => {
     u(b, globals.length);

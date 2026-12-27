@@ -275,3 +275,70 @@ for _ in ["b", "a"] where left > 0 order by left { print("text", left); left = 0
 === a division by the loop variable stops the program before the first round
 for i in 0..4 where 6 / i > 1 order by i desc { print("round", i) }
 //x division by zero
+=== lists that are known when compiling lie in the program, and whoever changes one gets a copy
+enum Shape { Dot, Circle(r: float), Named(name: text, tags: [text]) }
+struct Rule { name: text, parts: [int], weight: float = 2.5 }
+const names = ["Mo", "", "We", "Mo"]
+const grid = [[1, 2, 3], [-4, 5], [-4, 5], [1, 2, 3]]
+const words = [["a", "b"], ["b"]]
+const rules = [Rule("x", [1, 2]), Rule(weight: -1, parts: [], name: "y"), Rule("z", [7], 3)]
+const shapes = [Dot, Circle(2), Named("n", ["p", "q"]), Circle(-0.0)]
+const maybe = [1, none, 3]
+const bytes = [byte(1), byte(255)]
+const flags = [true, false, true]
+const one = Rule("alone", [9, 8])
+table T { xs: [int], n: text, k: int = 1 }
+fn day(i: int) -> text = names[i % names.len]
+fn every() -> [text] = names
+fn grown() -> [[int]] { var g = grid; g[0].push(9); g.push([0]); return g }
+fn pick(b: bool) -> [int] = if b { grid[0] } else { [6, 6, 6] }
+fn show(s: Shape) -> text = match s { Dot => "dot", Circle(r) => "circle {r}", Named(n, ts) => n + ts.join("-") }
+for i in 0..4 { print(day(i)) }
+print()
+print(every(), grown(), grid, grown().len)
+for r in rules { print(r.name, r.parts, r.weight) }
+for s in shapes { print(show(s)) }
+print(maybe, bytes, flags, one.parts, one)
+print(words.len, words[0].join("+"), names.contains("We"), names == every(), grid[2].len)
+let t = new T(grid[0], names[0])
+t.xs.push(100)
+t.n += "!"
+let u = new T([5, 5], "u")
+print(t.xs, t.n, grid[0], names[0], u.xs)
+var xs = [3, 1, 2]
+xs.sort()
+xs += [3, 1, 2]
+xs += grid[2]
+let fixed = [3, 1, 2]
+print(xs, fixed, [x for x in fixed order by x], [x for x in [3, 1, 2] order by x], fixed)
+print(pick(true), pick(false), attempt { t.xs = [1]; reject t.xs + [2] }, t.xs)
+for i, x in [10, 20, 30] { delete z for z in T where z.n == "u"; commit; print(i, x) }
+for r in T { r.xs = [1, 2] }
+par for r in T { r.k += grid[1][0] + [5, 6][r.k] }
+print([r.xs for r in T], sum(x for x in [1, 2, 3]), max([4, 9, 2]))
+var ys = if xs.len > 2 { names } else { [] }
+ys[0] = "changed"
+print(ys, names)
+//> Mo
+//>
+//> We
+//> Mo
+//>
+//> ["Mo", "", "We", "Mo"] [[1, 2, 3, 9], [-4, 5], [-4, 5], [1, 2, 3], [0]] [[1, 2, 3], [-4, 5], [-4, 5], [1, 2, 3]] 5
+//> x [1, 2] 2.5
+//> y [] -1.0
+//> z [7] 3.0
+//> dot
+//> circle 2.0
+//> np-q
+//> circle -0.0
+//> [1, none, 3] [1, 255] [true, false, true] [9, 8] Rule(name: "alone", parts: [9, 8], weight: 2.5)
+//> 2 a+b true true 2
+//> [1, 2, 3, 100] Mo! [1, 2, 3] Mo [5, 5]
+//> [1, 2, 3, 3, 1, 2, -4, 5] [3, 1, 2] [1, 2, 3] [1, 2, 3] [3, 1, 2]
+//> [1, 2, 3] [6, 6, 6] [1, 2] [1, 2, 3, 100]
+//> 0 10
+//> 1 20
+//> 2 30
+//> [[1, 2]] 6 9
+//> ["changed", "", "We", "Mo"] ["Mo", "", "We", "Mo"]
