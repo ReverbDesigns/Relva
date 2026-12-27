@@ -175,7 +175,7 @@ jobs:
       - name: What you try is what you get, 40 random programs with a `commit` in an `attempt`
         run: node tests/trials.mjs $((GITHUB_RUN_NUMBER * 1000)) 40 40
       - name: Constants stay as they are, whatever happens to their copies
-        run: node tests/still.mjs $((GITHUB_RUN_NUMBER * 1000)) 200 40
+        run: node tests/still.mjs $((GITHUB_RUN_NUMBER * 1000)) 100 100
       - name: The same answers with and without back lists, 1,000 random programs
         run: node tests/follow.mjs $((GITHUB_RUN_NUMBER * 1000)) 1000 50
       - name: What would go along? 6 random programs whose rows all ask at once, compared with a model
