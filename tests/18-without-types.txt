@@ -132,18 +132,84 @@ commit
 let q = z
 print(len(l), l[0] == none, l[1]?.n, q.n)
 //> 2 true 6 3
-=== a row that a function handed back needs a written type
+=== a row that a function handed back is there until the next `commit`
+table A { n: int }
+fn renew(mut x: A) { delete x; commit; x = new A(5) }
+fn n_of(x) = x.n
+var d = new A(1)
+renew(mut d)
+let q = d
+print(q.n, n_of(d), (if q.n > 1 { d } else { q }).n)
+let l = [d, q]
+delete d
+commit
+print(len(l), l[0] == none, if let z = q { z.n } else { 0 })
+//> 5 5 5
+//> 2 true 0
+=== and no longer
 table A { n: int }
 fn renew(mut x: A) { delete x; commit; x = new A(5) }
 var d = new A(1)
 renew(mut d)
-let ok: A = d
-print(ok.n)
 let q = d
 print(q.n)
+commit
+print(q.n)
+let l = [q]
+print(l[0].n)
 //! line 8:9
+//! `q` may have been deleted by a `commit`
+//! line 10:12
 //! this might be `none`, so it has no `.n` yet
-//0 line 6
+//0 line 7
+=== a question may delete such rows, and outside of it they stay
+table A { n: int }
+table B { a: A, n: int }
+let a = new A(1)
+let b = new B(a, 2)
+fn without(x: A) -> int = attempt { delete x; commit; reject len(B) }
+commit
+let q = b
+var r = if q.n > 5 { b } else { q }
+print(q.n, r.a.n, without(a), q.a.n)
+let sum_up = attempt { delete a; commit; let z = b; reject if let y = z { y.n } else { -1 } }
+print(sum_up, q.n)
+let l: [B] = [b, q]
+print([x.n for x in l], attempt { delete a; commit; reject len(l) }, len(l))
+//> 2 1 0 1
+//> -1 2
+//> [2, 2] 0 2
+=== but not in the question itself, nor in a function that it calls
+table A { n: int }
+let a = new A(1)
+fn count_up(x: A) -> int { let y = x; commit; let z = x; return z.n }
+let v = attempt { delete a; commit; let q = a; reject q.n }
+let w = attempt { delete a; let n = count_up(a); reject n }
+commit
+let ok = a
+print(ok.n)
+//! line 4:57
+//! line 3:67
+//! this might be `none`, so it has no `.n` yet
+//0 line 9
+=== in a list, a row that a question deletes becomes `none`, whatever stands next to it
+table A { n: int }
+table Z { n: int }
+let a = new A(1)
+let z = new Z(3)
+commit
+let l = [a, a]
+let q = z
+print(attempt { delete a; commit; reject "{len(l)} {l[0] == none}" }, len(l), q.n)
+//> 2 true 2 3
+=== and so it needs a written type
+table A { n: int }
+let a = new A(1)
+commit
+let l = [a, a]
+print(l[0].n, attempt { delete a; commit; reject len(l) })
+//! line 5:12
+//! this might be `none`, so it has no `.n` yet
 === the other mistakes are shown, and nothing about a row that stays
 table A { n: int }
 let a = new A(1)
@@ -158,6 +224,17 @@ print(l[0].m)
 //! line 6:7
 //! line 8:12
 //! `A` has no field `m`
+//0 none
+=== also if a row that stays was in the way of them
+table A { n: int }
+fn show(k) { let t = k + "x"; print(t); print(nobody) }
+let a = new A(1)
+commit
+let q = a
+show(q.n)
+//! line 2:24
+//! line 2:47
+//! there is nothing called `nobody` here
 //0 none
 === with a written type, it can't be `none`, and so nobody can ask
 table A { n: int }
@@ -186,3 +263,34 @@ print(q.n)
 match newest() { x => { print(x.n) } }
 //> 1
 //> 1
+=== also when the function was used before, and nothing else in the line can be gone
+table A { n: int }
+fn same(x) { commit; return x }
+fn maybe(x: A) -> A? { return same(x) }
+fn surely(x: A) -> A { return same(x) }
+new A(7)
+let p = maybe(first(A)!)
+let q = surely(first(A)!)
+print(q.n, p?.n ?? 0)
+//> 7 7
+=== and in a list
+table A { n: int }
+fn newest() { let x = first(A)!; commit; return [x] }
+new A(7)
+let p = newest()
+let q: [A] = newest()
+print(len(p), q[0].n)
+//> 1 7
+=== a row that was handed back needs no written type, although its rows are deleted
+table A { n: int }
+fn next(mut x: A) { let n = x.n + 1; commit; x = new A(n) }
+var d = new A(1)
+delete a for a in A where a.n > 5
+commit
+if let e = d { print(e.n) }
+var x = new A(3)
+next(mut x)
+let q = x
+print(q.n)
+//> 1
+//> 4

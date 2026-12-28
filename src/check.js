@@ -139,8 +139,9 @@ export function slips(a, b) {
 }
 
 // After a `commit`, a variable may have lost its row, so reading it gives an `A?`. Whether anything deletes such rows at
-// all is known only at the end. If the program is refused, it gets a second look that knows it: a row that can't be gone
-// is an `A` there. What the first look accepts stays as it is
+// all is known only at the end. So if the program is refused, it is looked at again, and there a row that can't be gone
+// is an `A`. That begins with the deletions that are certain, and goes on until a look finds no other ones. What the
+// very first look accepts stays as it is
 export function checkFiles(files, js) {
   const look = again => {
       const ck = new Checker(files, again);
@@ -148,18 +149,15 @@ export function checkFiles(files, js) {
       return ck.run();
     },
     said = ck => ck.errors.filter(e => !e.silent).map(e => `${e.pos} ${e.message}`),
-    first = look(null);
-  if (!first.errors.length || !first.couldStay()) return first;
-  const going = new Set([...first.struck].map(t => t.ast)),
-    tries = [];
+    first = look(null),
+    going = first.errors.length ? first.certain() : null;
+  if (!going) return first;
+  const tries = [];
   for (const empties of first.empties.size ? [new Set(), first.empties] : [new Set()]) {
-    let ck, before;
-    do {
-      // once more if a line that was broken in the look before has hidden a `delete`
-      before = going.size;
-      ck = look({ going, empties });
-      for (const t of ck.struck) going.add(t.ast);
-    } while (going.size > before);
+    const known = { going: new Set(going), during: new Map(), empties };
+    let ck;
+    do ck = look(known);
+    while (ck.tell(known));
     if (!ck.errors.length) return ck;
     tries.push(ck);
   }
@@ -172,10 +170,11 @@ export function checkFiles(files, js) {
 export class Checker {
   constructor(files, again = null) {
     this.files = files;
-    this.again = again; // the second look: `going` are the tables that lose rows, `empties` see below
+    this.again = again; // what the second look knows: see `tell` and `empties`
     this.empties = new Set(); // where variables stand that somebody sets to `none`, or to what may be `none`
     this.asks = new Set(); // the types of what may be gone after a `commit`, if this statement uses it
     this.stays = new Set(); // the same for all statements with a mistake
+    this.handed = new Set(); // and the types of what a function has handed back
     for (const m of files)
       Object.assign(m, { types: new Map(), variants: new Map(), fns: new Map(), consts: new Map() });
     this.mod = files[0];
@@ -190,6 +189,9 @@ export class Checker {
     this.doubts = []; // see insist
     this.struck = new Set(); // the tables that a `delete` or a `clear` names
     this.strikes = []; // and where it does
+    this.tried = new Map(); // the tables that only lose rows in questions, and where
+    this.during = new Map(); // what can run in these questions, see `questions`
+    this.made = []; // which function calls which
     this.doing = null;
     this.fixed = new Map(); // the constants that are used: what each is, and which others it is made of
     this.fixing = null;
@@ -258,9 +260,59 @@ export class Checker {
   echo() {
     throw Object.assign(new RelvaError('', 0), { silent: true });
   }
-  // Could it help to know that some rows can't be gone?
-  couldStay() {
-    return [...this.stays].some(t => !this.dies(t, this.struck));
+  // The tables that lose rows whatever happens: the main program says so itself, and no `attempt` takes it back. But only
+  // if knowing that could help a statement with a mistake, because a row in it can't be gone, or may have come back
+  certain() {
+    if (!this.stays.size) return null;
+    const own = this.strikes.filter(s => s.fx.inst === this.main && !s.on.size && !s.table.lasting),
+      gone = this.goAlong(new Set(own.map(s => s.table)), true);
+    return [...this.stays].some(t => this.handed.has(t) || !this.dies(t, gone)) ? [...gone].map(t => t.ast) : null;
+  }
+  // Adds to `known` which tables lose rows for good, and which ones only in questions: in what functions and `attempt`s
+  // that can be. Is any of it new?
+  tell({ going, during }) {
+    let news = false;
+    const add = (set, x) => {
+      if (set.has(x)) return;
+      set.add(x);
+      news = true;
+    };
+    for (const t of this.struck) add(going, t.ast);
+    for (const [t, { fns, ls }] of this.during) {
+      if (!during.has(t.ast)) during.set(t.ast, { fns: new Set(), ls: new Set() });
+      for (const i of fns) add(during.get(t.ast).fns, i.decl);
+      for (const l of ls) add(during.get(t.ast).ls, l.at);
+    }
+    return news;
+  }
+  // In the second look: is the row in `v` surely there? `at` is where a `commit` could have taken it, see `fx.weak`
+  surely(v, at) {
+    if (at === false) return true; // a function has just handed it back
+    const { going, during } = this.learnt();
+    return (
+      !this.dies(v.t, going) &&
+      !during.some(
+        ([t, { fns, ls }]) =>
+          (fns.has(this.fx.inst.decl) || [...at].some(l => ls.has(l.at))) && this.dies(v.t, new Set([t])),
+      )
+    );
+  }
+  learnt() {
+    if (!this.facts) {
+      const { going, during } = this.again,
+        find = asts => this.tables.filter(t => asts.has(t.ast));
+      this.facts = {
+        going: new Set(find(going)),
+        during: find(during).map(t => [t, during.get(t.ast)]),
+        any: new Set([...find(going), ...find(during)]),
+      };
+    }
+    return this.facts;
+  }
+  // The first look puts such rows in an `[A?]`, where one that goes becomes `none`. In an `[A]` it would vanish. So if
+  // one could go, even if only later or in a question, the second look has to do the same
+  kept(h) {
+    return this.again && h.soft && this.dies(h.soft, this.learnt().any) ? this.maybe(h) : h;
   }
   // `soft` is the type of a row, or of a struct or an enum with one, that comes from a variable which a `commit` may have
   // emptied. In the first look such a value is an `A?`, and in the second one an `A` if it can't be gone. Somebody may
@@ -833,7 +885,9 @@ export class Checker {
       inst,
       scopes: [new Map()],
       gone: new Map(),
-      weak: new Map(), // variables whose rows a `commit` may have taken: false if a function has handed them back since
+      // variables whose rows a `commit` may have taken, each with the `attempt`s in which that was. `false`: a function has
+      // handed them back since
+      weak: new Map(),
       dead: false,
       loops: [],
       old,
@@ -975,42 +1029,112 @@ export class Checker {
     );
   }
   doubt(v, e) {
-    if (this.fx.weak.get(v) === false) return;
-    if (this.doubts.some(d => d.v === v && d.s === this.doing && this.doing)) return; // once for each statement will do
-    this.doubts.push({ v, e: this.using(e), s: this.doing });
+    const at = this.fx.weak.get(v);
+    if (at === false) return;
+    // an entry of a list has no `commit` behind it: the one that could take it out is just being called
+    this.doubts.push({ v, e: this.using(e), s: this.doing, fx: this.fx, at: at ?? this.here().on });
   }
-  // Every `delete` and `clear` is known now, and so is what goes along with their rows
+  // In which function we are, and in which `attempt`s
+  here() {
+    return { fx: this.fx, on: new Set(this.fx.loops.filter(l => l.attempt)) };
+  }
+  // Every `delete` and `clear` is known now, and so is what goes along with their rows. What is only deleted in an
+  // `attempt` that always ends in `reject` is there again afterwards. So it can only be missing meanwhile
   settleDeletions() {
-    for (const { table, pos, fx } of this.strikes)
-      for (const [t, way] of this.waysFrom(table)) if (t.lasting) this.keep(this.using(this.mustLast(t, way, pos), fx));
-    for (const t of this.struck) if (t.lasting) this.struck.delete(t); // that has been said
-    this.goAlong(this.struck);
-    for (const { v, e } of this.doubts) if (this.dies(v.t, this.struck)) this.keep(e);
+    const asks = on => [...on].some(l => l.asks),
+      real = this.happening(asks),
+      gone = new Set([...this.struck].filter(t => !this.strikes.some(s => s.table === t)));
+    for (const s of this.strikes) {
+      const tried = asks(s.on) || !real.has(s.fx.inst);
+      if (!tried && !s.table.lasting) gone.add(s.table);
+      for (const [t, way] of this.waysFrom(s.table, !tried))
+        if (tried) this.tried.set(t, [...(this.tried.get(t) ?? []), s]);
+        else if (t.lasting) this.keep(this.using(this.mustLast(t, way, s), s.fx));
+    }
+    this.struck = this.goAlong(gone, true);
+    for (const t of this.struck) this.tried.delete(t);
+    const during = (this.during = new Map([...this.tried].map(([t, at]) => [t, this.questions(at)])));
+    const told = new Map(); // once for each variable in a statement will do
+    for (const { v, e, s, fx, at } of this.doubts) {
+      if (s && told.get(s)?.has(v)) continue;
+      const t = [...during.keys()].find(t => {
+        const { fns, ls } = during.get(t);
+        return (fns.has(fx.inst) || [...at].some(l => ls.has(l))) && this.dies(v.t, new Set([t]));
+      });
+      if (!t && !this.dies(v.t, this.struck)) continue;
+      if (t) e.see = [...(e.see ?? []), [`the question that deletes rows of \`${t.name}\``, this.tried.get(t)[0].pos]];
+      this.keep(e);
+      told.set(s, (told.get(s) ?? new Set()).add(v));
+    }
   }
-  // The tables that lose rows when `table` does, each with the shortest way there: which field needs which table. Not
-  // past a `lasting` one: once its rows stay, so do all that need them
-  waysFrom(table) {
+  // The functions whose deletions last. A function that is only called in an `attempt` that always ends in `reject`
+  // isn't one of them
+  happening(asks) {
+    const called = new Set(this.made.map(c => c.to ?? c.d));
+    return this.callsFrom(
+      this.starts(i => called.has(i) || called.has(i.decl)),
+      c => !asks(c.on),
+    );
+  }
+  // where something begins: the main program, `frame`, what the main file offers with `pub`, and what nobody calls yet
+  starts(called) {
+    const door = i => i.decl.pub && i.decl.mod === this.files[0];
+    return [...this.insts.values()].filter(i => i === this.main || i === this.frame || door(i) || !called(i));
+  }
+  // these functions, and all that they call on the way
+  callsFrom(fns, ok = () => true) {
+    if (!this.callsOf) {
+      this.callsOf = new Map();
+      for (const c of this.made)
+        if (c.to && this.callsOf.has(c.fx.inst)) this.callsOf.get(c.fx.inst).push(c);
+        else if (c.to) this.callsOf.set(c.fx.inst, [c]);
+    }
+    const all = new Set(fns);
+    for (const i of all) for (const c of this.callsOf.get(i) ?? []) if (ok(c)) all.add(c.to);
+    return all;
+  }
+  // The questions in which these deletions can happen, and the functions that can run meanwhile
+  questions(strikes) {
+    const ls = new Set(),
+      fns = new Set(),
+      from = new Set(strikes.filter(s => ![...s.on].some(l => l.asks)).map(s => s.fx.inst));
+    for (const s of strikes) for (const l of s.on) if (l.asks) ls.add(l);
+    // who can get to one of them, and in which question does that begin?
+    for (const i of from)
+      for (const c of this.made)
+        if (c.to === i) {
+          const asks = [...c.on].filter(l => l.asks);
+          if (asks.length) asks.forEach(l => ls.add(l));
+          else from.add(c.fx.inst);
+        }
+    for (const c of this.made) if (c.to && [...c.on].some(l => ls.has(l))) fns.add(c.to);
+    return { ls, fns: this.callsFrom(fns) };
+  }
+  // The tables that lose rows when `table` does, each with the shortest way there: which field needs which table.
+  // `spare`: not past a `lasting` one, because once its rows stay, so do all that need them
+  waysFrom(table, spare) {
     const ways = new Map([[table, []]]);
     for (const [from, way] of ways)
-      for (const t of from.lasting ? [] : this.tables) {
+      for (const t of spare && from.lasting ? [] : this.tables) {
         const f = !ways.has(t) && t.fields.find(f => !f.back && this.dies(f.t, new Set([from])));
         if (f) ways.set(t, [...way, { t, f, from }]);
       }
     return ways;
   }
-  mustLast(t, way, pos) {
+  mustLast(t, way, { pos, on }) {
     const { f } = way.at(-1) ?? {},
+      ask = on.size ? '. Or let every way through the `attempt` end in `reject`, and it only asks' : '',
       needs = way.map(w => `\`${w.t.name}.${w.f.name}\` needs its \`${w.from.name}\``).join(', and '),
       e = f
         ? new RelvaError(
             `deleting rows of \`${way[0].from.name}\` would take rows of \`${t.name}\` along, but \`${t.name}\` is \`lasting\``,
             pos,
-            `${needs}. With \`${f.name}: ${tstr(f.t)}?\` the row stays, and \`${f.name}\` becomes \`none\`. If it still has to say which one, keep its name as text`,
+            `${needs}. With \`${f.name}: ${tstr(f.t)}?\` the row stays, and \`${f.name}\` becomes \`none\`. If it still has to say which one, keep its name as text${ask}`,
           )
         : new RelvaError(
             `rows of \`${t.name}\` can't be deleted, because it is \`lasting\``,
             pos,
-            'leave the row and mark it in a field, or take out `lasting`',
+            `leave the row and mark it in a field, or take out \`lasting\`${ask}`,
           );
     return Object.assign(e, { see: [this.placeOf(t)] });
   }
@@ -1054,7 +1178,10 @@ export class Checker {
     if (a.dead) return this.load(b);
     if (b.dead) return this.load(a);
     this.fx.weak = new Map(a.weak);
-    for (const [v, gone] of b.weak) this.fx.weak.set(v, gone || !!a.weak.get(v));
+    for (const [v, at] of b.weak) {
+      const other = a.weak.get(v);
+      this.fx.weak.set(v, at && other ? new Set([...at, ...other]) : at || other || false);
+    }
     this.fx.dead = false;
   }
   liveVars() {
@@ -1080,10 +1207,11 @@ export class Checker {
           'values computed earlier on this line might no longer exist: give it its own statement',
         );
     }
-    const roots = this.liveVars().filter(v => this.ty.hasLink(v.t));
+    const roots = this.liveVars().filter(v => this.ty.hasLink(v.t)),
+      at = this.here().on;
     for (const v of roots)
       if (this.ty.fragile(v.t)) {
-        this.fx.weak.set(v, true);
+        this.fx.weak.set(v, at);
         v.everWeak = true;
         v.weakPos = pos;
       }
@@ -1097,9 +1225,10 @@ export class Checker {
   }
   // From here on, a `commit` may have taken the rows in all variables
   weaken(pos) {
+    const at = this.here().on;
     for (const v of this.liveVars())
       if (this.ty.fragile(v.t)) {
-        this.fx.weak.set(v, true);
+        this.fx.weak.set(v, at);
         v.everWeak = true;
         v.weakPos ??= pos;
       }
@@ -1584,7 +1713,7 @@ export class Checker {
   sDelete(s) {
     const one = () => {
       let e = this.ex(s.e);
-      if (e.weak && this.fx.weak.get(e.v) === false) e = this.insist(e, s.e.pos); // a function has handed it back
+      if (e.weak) e = this.insist(e, s.e.pos); // it may be gone, and then this says so
       const row = e.t.k === 'opt' ? e.t.of : e.t;
       if (row.k === 'link') this.struck.add(row.table); // even if something else is wrong with it
       if (e.t.k !== 'link')
@@ -1596,7 +1725,7 @@ export class Checker {
             : 'other values clean up after themselves',
           this.placeOf(e.t.d),
         );
-      this.strikes.push({ table: e.t.table, pos: s.e.pos, fx: this.fx });
+      this.strikes.push({ table: e.t.table, pos: s.e.pos, ...this.here() });
       return { s: 'Delete', e };
     };
     if (!s.gens.length) return one();
@@ -1612,7 +1741,7 @@ export class Checker {
     const t = this.types.get(s.table);
     if (t?.k !== 'table') this.noTable(s.table, s.pos);
     this.struck.add(t);
-    this.strikes.push({ table: t, pos: s.pos, fx: this.fx });
+    this.strikes.push({ table: t, pos: s.pos, ...this.here() });
     return { s: 'Clear', table: t };
   }
   sCommit(s) {
@@ -1620,12 +1749,13 @@ export class Checker {
   }
   sAttempt(s) {
     const st = this.save(),
-      l = { attempt: true };
+      l = { attempt: true, at: s };
     this.fx.loops.push(l);
     const a = this.block(s.body, null, false);
     this.fx.loops.pop();
     const after = this.save(),
       ends = after.dead;
+    l.asks = ends;
     after.dead = false;
     this.load(st);
     if (l.commit && !ends)
@@ -1644,7 +1774,7 @@ export class Checker {
   eAttempt(e, want) {
     const st = this.save(),
       before = this.errors.length,
-      l = { attempt: true, want, answers: [], pos: [] };
+      l = { attempt: true, at: e, want, answers: [], pos: [], asks: true };
     this.fx.loops.push(l);
     const b = this.block(e.body, null, false);
     this.fx.loops.pop();
@@ -1802,13 +1932,11 @@ export class Checker {
       if (v) {
         if (v.soft) this.asks.add(v.soft);
         if (!this.fx.weak.has(v)) return { h: 'Var', v, weak: false, t: v.t, soft: v.soft };
-        const h = { h: 'Var', v, weak: true, t: this.ty.opt(v.t), soft: v.t };
+        const h = { h: 'Var', v, weak: true, t: this.ty.opt(v.t), soft: v.t },
+          at = this.fx.weak.get(v);
         this.asks.add(v.t);
-        if (!this.again) return h;
-        this.going ??= new Set(this.tables.filter(t => this.again.going.has(t.ast)));
-        // not for a row that a function has handed back, because it can go later. In a list, it would vanish then instead
-        // of becoming `none`
-        return this.dies(v.t, this.going) ? h : { h: 'Unwrap', e: h, t: v.t, soft: v.t, pos: e.pos };
+        if (!at) this.handed.add(v.t);
+        return this.again && this.surely(v, at) ? { h: 'Unwrap', e: h, t: v.t, soft: v.t, pos: e.pos } : h;
       }
       const c = this.consts.get(n);
       if (c) {
@@ -1922,6 +2050,7 @@ export class Checker {
     }
     let hs = e.items.map(x => this.ex(x, et || undefined));
     if (!et) {
+      hs = hs.map(h => this.kept(h));
       et = hs[0].t;
       for (const h of hs) {
         if (et === NONE || (et.k !== 'opt' && h.t.k === 'opt' && h.t.of === et)) et = h.t;
@@ -1945,7 +2074,7 @@ export class Checker {
   eFill(e, want) {
     const w = want?.k === 'list' ? want.of : undefined;
     let v = this.ex(e.e, w);
-    if (w) v = this.fit(v, w, e.e.pos);
+    v = w ? this.fit(v, w, e.e.pos) : this.kept(v);
     if (v.t === NONE) this.err('I cannot tell what kind of optional this is', e.pos);
     this.storable(v.t, e.pos);
     return { h: 'Fill', e: v, n: this.fit(this.ex(e.n, INT), INT, e.n.pos), t: this.ty.list(v.t), soft: v.soft };
@@ -1956,7 +2085,7 @@ export class Checker {
       e.gens,
       gs => {
         let b = this.ex(e.body, w);
-        if (w) b = this.fit(b, w, e.body.pos);
+        b = w ? this.fit(b, w, e.body.pos) : this.kept(b);
         if (b.t === NONE) this.err('I cannot tell what kind of optional this is', e.pos);
         this.storable(b.t, e.body.pos);
         const order = e.gens[e.gens.length - 1].order.map(o => {
@@ -2694,13 +2823,13 @@ export class Checker {
     return h;
   }
   // A function that commits gets an entry of a list to change. Then the entry has to be in the same place afterwards. But
-  // a list loses the entries whose rows go, and a list in a struct goes along with it
+  // a list loses the entries whose rows go, and a list in a struct goes along with it. So each value on the way counts
   staysPut(h, pos, d) {
     let within = false;
     for (let x = h; ; x = x.e) {
       within ||= x.h === 'Idx';
       if (within && this.ty.fragile(x.t))
-        return this.doubt(
+        this.doubt(
           { t: x.t },
           new RelvaError(
             `\`${d.name}\` commits, which could take this value out of its list`,
@@ -2794,7 +2923,9 @@ export class Checker {
   }
   callFn(d, args, e, ok) {
     const out = [],
-      ts = [];
+      ts = [],
+      call = { d, to: null, ...this.here() };
+    this.made.push(call);
     if (args.length !== d.params.length || args.some(a => a.name && !d.params.some(p => p.name === a.name))) {
       const bad = args.find(a => a.name && !d.params.some(p => p.name === a.name));
       this.err(
@@ -2863,11 +2994,13 @@ export class Checker {
       er.message += ` (while using \`${d.name}\` with ${ts.map(t => '`' + tstr(t) + '`').join(', ')})`;
       throw er;
     }
+    call.to = inst;
     if (inst.bad) this.echo();
     out.forEach((a, i) => {
       const v = a.mut && this.root(a.e).v;
-      if (v?.soft && this.empties.has(inst.params[i].pos)) this.empties.add(v.pos);
+      if (v?.soft && (this.empties.has(inst.params[i].pos) || (inst.commits && !d.params[i].type))) this.empties.add(v.pos);
     });
+    if (inst.soft) this.asks.add(inst.soft);
     const h = { h: 'Call', fn: inst, args: out, t: inst.ret, pos: e.pos, soft: inst.soft };
     if (inst.commits) {
       if (!ok)
@@ -3253,15 +3386,21 @@ export class Checker {
     this.mortal = new Set();
     for (const i of list) for (const t of i.eff.dels.keys()) this.mortal.add(t);
     this.goAlong(this.mortal);
-    // `settleDeletions` relied on that
-    for (const t of this.mortal) if (!this.struck.has(t)) throw new Error(`rows of ${t.name} go, and nobody knew`);
+    // `settleDeletions` relied on that, and on what lasts. So this looks for it once more, in the finished program
+    const called = new Set(list.flatMap(i => i.own.calls.map(c => c.fn))),
+      real = new Set(this.starts(i => called.has(i)).filter(i => i.own));
+    for (const i of real) for (const c of i.own.calls) if (!i.own.quiet.has(c)) real.add(c.fn);
+    for (const t of this.goAlong(new Set([...real].flatMap(i => [...i.own.kills]))))
+      if (!this.struck.has(t)) throw new Error(`rows of ${t.name} go for good, and nobody knew`);
+    for (const t of this.mortal)
+      if (!this.struck.has(t) && !this.tried.has(t)) throw new Error(`rows of ${t.name} go, and nobody knew`);
   }
-  // adds the tables whose rows go along when the ones in `gone` lose some
-  goAlong(gone) {
+  // adds the tables whose rows go along when the ones in `gone` lose some. Those that last can be left out
+  goAlong(gone, spare) {
     for (let ch = true; ch;) {
       ch = false;
       for (const t of this.tables)
-        if (!gone.has(t) && !t.lasting && t.fields.some(f => !f.back && this.dies(f.t, gone))) {
+        if (!gone.has(t) && !(spare && t.lasting) && t.fields.some(f => !f.back && this.dies(f.t, gone))) {
           gone.add(t);
           ch = true;
         }
@@ -3370,6 +3509,7 @@ export class Checker {
       tries: false,
       hides: null,
       last: nothing(),
+      kills: new Set(), // the tables that a `delete` or a `clear` names, outside of trials
       quiet: new Set(),
       calls: [],
       readVia: [],
@@ -3439,6 +3579,7 @@ export class Checker {
             }
         }
       }
+      if (!trial && (h.s === 'Delete' || h.s === 'Clear')) x.kills.add(h.s === 'Clear' ? h.table : h.e.t.table);
       if (h.h === 'Find') h.table.keys.forEach(k => x.reads.add(k));
       if (h.h === 'New') {
         x.news.add(h.table);

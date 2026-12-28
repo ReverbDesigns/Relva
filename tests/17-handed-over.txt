@@ -294,3 +294,28 @@ let p = new Pick(1)
 delete p
 //! rows of `Pick` can't be deleted, because it is `lasting`
 //0 Bill
+=== a question may take away rows of a `lasting` table, and all of them are there again afterwards
+table C { name: text, takes: int }
+lasting table P { from: C, cents: int }
+struct Last { p: P, n: int }
+fn revenue() -> int = sum(p.cents for p in P)
+fn leave(c: C) { delete c; commit }
+fn without(c: C) -> int = attempt { leave(c); reject revenue() }
+pure fn drop(small: int) -> [int] = attempt { delete p for p in P where p.cents < small; commit; reject [p.cents for p in P] }
+let a = new C("Ann", 0)
+let b = new C("Bob", 0)
+let p = new P(a, 500)
+let last = Last(p, 1)
+new P(b, 700)
+new P(b, 100)
+commit
+print(without(a), without(b), revenue(), drop(300))
+let q = attempt { clear P; commit; reject if let x = p { x.cents } else { -1 } }
+let r = attempt { delete a; let n = attempt { clear C; reject cascade() }; commit; reject n * 10 + len(P) }
+print(q, r, p.cents, last.p.from.name)
+par for c in C { c.takes = attempt { delete c; reject cascade() } }
+commit
+print([c.takes for c in C], last.p.cents, len(P))
+//> 800 500 1300 [500, 700]
+//> -1 32 500 Ann
+//> [1, 2] 500 3

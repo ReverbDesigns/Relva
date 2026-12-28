@@ -53,17 +53,17 @@ print([f.cost for f in Flight])
 [80, 130, 150]
 ```
 
-An `attempt` that ends in `reject` and a value is a question. This one really delays the flight and every flight behind it, adds up the minutes, and takes it all back. `pure` promises that nothing stays changed, and the compiler checks it. `par for` asks about every flight at once, on several processors: each worker has a world of its own to try things in.
+An `attempt` that ends in `reject` and a value is a question. This one really delays the flight and the ones behind it, until the breaks have made up for it. Then it adds up the minutes and takes it all back. `pure` promises that nothing stays changed, and the compiler checks it. `par for` asks about every flight at once, on several processors: each worker has a world of its own to try things in.
 
 The question and the real change call the same function, so there is only one set of rules to get right. [The bakery's rota](https://reverbdesigns.github.io/Relva/rota/) at the top is a small page built on that. Lift a card, and everybody shows what giving them the shift would cost and which rule it would break. Nothing has changed until you let go. Ask "Why not?", and it shows the shifts behind a broken rule and the changes that would make the move possible, each with its price. No rule has an explanation written for it: the program takes shifts away and looks whether the rule is still broken. Everything it knows about rotas is [142 lines of Relva](examples/rota/rota.rv).
 
-[`bench/whatif`](bench/whatif) asks such questions about a larger airline, 50,000 with a late flight and 5,000 with a cancelled one, in Relva and in three kinds of JavaScript. It checks that all of them give the same answer to every question. In short, for one question:
+[`bench/whatif`](bench/whatif) asks such questions about a larger airline, 50,000 with a late flight and 5,000 with a cancelled one, in Relva and in three kinds of JavaScript. It checks that they all give the same answers. In short, for one question:
 
 * **`attempt` takes about as long as careful undo by hand in JavaScript.** For a late flight, it takes 42 ns in a browser, and undo by hand 50. If bookings move too, it is 400 and 480. In Node, undo by hand is slightly ahead with the first, and Relva by a quarter with the second. That isn't true of every program: an outside evaluation moved two bookings among 100,000, and `attempt` took about twice as long as undo by hand ([field note 39](FIELD-NOTES.md)).
 * **Copying everything first, which is the hardest to get wrong in JavaScript, costs about 720,000 ns.** That is so slow that it gets only the first 200 questions of each kind.
 * **SQLite in memory, with `savepoint` and `rollback to`, takes about 4,500 ns for a late flight** where a native Relva program takes 18. For a few questions that is plenty ([the comparison](bench/peers/README.md#and-sqlite)).
 * **Four processors answer more than three times as fast.** 240,000 questions about 4,000 teams took about 230 ms on one, and 60 on four, with the same answer. Called from JavaScript, that is 320 and 90.
-* **A slip of one line spoiled the data without a word** in 13 of 59 cases in JavaScript with undo by hand, and in none of 36 in Relva.
+* **A slip of one line spoiled the data without a word** in 13 of 59 cases in JavaScript with undo by hand, and in none of 36 in Relva. A wrong answer is still possible in both: with 11 of the other slips in JavaScript and 6 in Relva, the data stayed right and the answer didn't.
 
 `node bench/whatif/run.mjs` repeats the test in Node in a few seconds.
 
@@ -233,9 +233,9 @@ error: this loop can't run in parallel: it changes `Cell.heat` on rows other tha
    = try: two workers could write the same row: change only `c`, or use a plain `for`
 ```
 
-A table can also promise that its history stays. If it is a `lasting table`, no deletion compiles that could take one of its rows along, not even through other tables.
+A table can also promise that its history stays. If it is a `lasting table`, no deletion compiles that could take one of its rows along, not even through other tables. You can still ask what would be without them, because an `attempt` that ends in `reject` puts everything back.
 
-Also refused: using a value that may be missing, forgetting a case in a `match`, breaking a `pure fn` promise, and a `commit` in the middle of a loop over a table.
+Also refused: using a value that may be missing, forgetting a case in a `match`, breaking a `pure fn` promise, and a `commit` in the middle of a loop over a table, unless an `attempt` takes it back.
 
 ## A short tour
 
@@ -361,7 +361,7 @@ The server is shared, so times vary, and small differences mean little. With the
 
 You need [Node](https://nodejs.org) 20 or newer. With `gcc`, on Linux, Windows or a Mac, programs become fast native ones. Without it, they run as WebAssembly. On Windows, `winget install BrechtSanders.WinLibs.POSIX.UCRT` brings a `gcc` that fits, and on a Mac `xcode-select --install` does.
 
-To use it in a project of your own:
+To use it in a project of your own, save the program from [In a web page](#in-a-web-page) as `game.rv`, or any other:
 
 ```sh
 npm install --save-dev relva
@@ -369,6 +369,8 @@ npx relva run game.rv
 npx relva build game.rv --js
 npx relva build game.rv --lib
 ```
+
+`game.rv` only waits for a page to call it, so `run` prints nothing. For Node, `npx relva build game.rv --js -o game.mjs` is the safe choice, because Node takes a file that ends in `.mjs` as a module in every project. Then import from `./game.mjs`.
 
 To look around and try the examples:
 

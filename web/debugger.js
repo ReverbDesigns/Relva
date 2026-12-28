@@ -1,5 +1,5 @@
 // Replay immutable snapshots. Moving the cursor never executes user code a second time.
-function debuggerPanel() {
+function debuggerPanel(closed) {
   const panel = $('trace'), slider = $('trace-range'), jump = $('trace-jump');
   let recording, cursor, timer;
   const names = { Attempt: 'Begin attempt', Reject: 'Before rollback', Restore: 'Rolled back',
@@ -114,6 +114,7 @@ function debuggerPanel() {
   };
   const leave = () => {
     close();
+    closed();
     $('debug').focus();
   };
   $('trace-close').onclick = leave;

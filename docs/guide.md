@@ -77,7 +77,7 @@ sell(Property)
 
 A lease needs its property, so it goes too. A receipt may exist without a lease, so it stays. Had the field been `lease: Lease`, then `Receipt` would be listed under `with it`, and the record of the payment would be gone.
 
-After a `commit`, or a call that may commit, a link in a variable counts as possibly empty. `if let`, `??`, `?.` and `!` all deal with that. If nothing in the whole program can delete a row of that table, not even along with another one, the row is surely still there, and you can go on using it. The same goes for a new name, as in `let q = x`, and for a list such as `[x, y]`.
+After a `commit`, or a call that may commit, a link in a variable counts as possibly empty. `if let`, `??`, `?.` and `!` all deal with that. If nothing in the whole program can delete a row of that table, not even along with another one, the row is surely still there, and you can go on using it. What only goes in a [question](#rows-that-are-never-deleted) doesn't count, because it comes back. The same goes for a new name, as in `let q = x`, and for a list such as `[x, y]`. Only for a list of rows that a question can take away, write the type: `let rows: [A] = [x, y]`.
 
 `commit` is refused where a row number could be in use: inside a loop over a table, inside `par`, and in the middle of an expression. Inside an `attempt` it works if the block always ends in `reject`. Then it is [only tried](#a-commit-that-is-only-tried).
 
@@ -106,7 +106,34 @@ error: deleting rows of `Shelf` would take rows of `Pick` along, but `Pick` is `
 
 Now it is your decision. With `source: Shelf?` the pick stays and only loses its shelf. Or it keeps the shelf's code as text. Or the shelf isn't deleted at all.
 
-The fields of such a row can still change. A row that was added in an `attempt` goes when the attempt is taken back, because then it was never there. And a deletion that is only tried counts like any other.
+The fields of such a row can still change. A row that was added in an `attempt` goes when the attempt is taken back, because then it was never there.
+
+You can still ask what would be without them. An `attempt` that always ends in `reject` puts every row back, so in such a question, rows of a `lasting` table may go too:
+
+```rust relva
+table Customer { name: text }
+lasting table Payment { from: Customer, cents: int }
+
+fn revenue() -> int = sum(p.cents for p in Payment)
+
+fn revenue_without(c: Customer) -> int = attempt {
+  delete c
+  commit
+  reject revenue()
+}
+
+let ann = new Customer("Ann")
+let bob = new Customer("Bob")
+new Payment(ann, 500)
+new Payment(bob, 700)
+print(revenue_without(bob), revenue())
+```
+
+```text prints
+500 1200
+```
+
+This also holds for functions that only such questions call. If the main program calls one as well, or JavaScript can, it is refused as before. And after a `commit` inside the question, a payment has to be checked like any other row, because there it may be missing.
 
 ## All or nothing
 
