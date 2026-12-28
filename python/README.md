@@ -18,4 +18,4 @@ done = relva.run("run", "game.rv", capture_output=True, text=True)
 print(done.stdout)
 ```
 
-[The guide](https://github.com/ReverbDesigns/Relva/blob/main/docs/guide.md) has the whole language on one page, and [the playground](https://reverbdesigns.github.io/Relva/) runs it in your browser. This is a prototype, so please don't build anything important on it yet.
+[The guide](https://github.com/ReverbDesigns/Relva/blob/main/docs/guide.md) has the whole language on one page, and [the playground](https://reverbdesigns.github.io/Relva/) runs it in your browser. This is an early version, so please don't build anything important on it yet.
