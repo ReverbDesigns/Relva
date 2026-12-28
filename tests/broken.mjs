@@ -237,7 +237,7 @@ if (!isMainThread) {
   });
   const sh = (c, a, ms) => new Promise(r => {
     const p = spawn(c, a, { cwd: tmp, timeout: ms, killSignal: 'SIGKILL' }); let out = '', err = '';
-    p.stdout.on('data', d => { out += d; if (out.length > 2 * PRINTED) p.kill('SIGKILL'); }); p.stderr.on('data', d => { err += d; }); p.on('close', (code, sig) => r({ out, err, code, sig }));
+    for (const s of [p.stdout, p.stderr]) s.setEncoding('utf8'); p.stdout.on('data', d => { out += d; if (out.length > 2 * PRINTED) p.kill('SIGKILL'); }); p.stderr.on('data', d => { err += d; }); p.on('close', (code, sig) => r({ out, err, code, sig }));
   });
   const native = async () => {
     while (jobs.length) {
