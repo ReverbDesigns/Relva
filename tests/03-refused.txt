@@ -1321,3 +1321,18 @@ commit
 print(d.n)
 //! line 6:8
 //! line 10:9
+=== a missing `}` is named also if a `pure fn` comes next
+fn pay(a: int) -> bool {
+  var ok = false
+  if a > 0 {
+    ok = true
+  } else {
+    ok = false
+  return ok
+}
+
+pure fn can(a: int) -> bool = a > 0
+pub pure fn may(a: int) -> bool = a > 1
+print(pay(1), can(2), may(3))
+//! is never closed
+//0 expected a new line

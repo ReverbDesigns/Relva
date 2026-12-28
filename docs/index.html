@@ -1759,10 +1759,12 @@ class Parser {
   top() {
     return /^(fn|table|struct|enum)$/.test(this.declared(this.i).k);
   }
-  // the word that says what a declaration makes, behind `pub` and `lasting`
+  // the word that says what a declaration makes, behind `pub`, `pure` and `lasting`
   declared(i) {
     if (this.t[i].v === 'pub') i++;
-    return this.t[i]?.v === 'lasting' && this.t[i + 1]?.k === 'table' ? this.t[i + 1] : this.t[i];
+    const v = this.t[i]?.v,
+      next = this.t[i + 1];
+    return (v === 'lasting' && next?.k === 'table') || (v === 'pure' && next?.k === 'fn') ? next : this.t[i];
   }
   // Whether the block of `open` ends here. A `}` that stands further to the left than the line of its `{` was meant for
   // another one, and this one was forgotten

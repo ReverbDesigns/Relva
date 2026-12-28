@@ -2,6 +2,11 @@
 
 Versions count in hundredths now, because 0.6 sounded closer to finished than it is. What was called 0.1 to 0.6 is 0.01 to 0.06 here. Older commits and branches keep the old names. npm allows no zero in front of a number, so there 0.06 is written 0.0.6, and 0.19 is 0.1.9. From 0.20 on both are the same: 0.20.0 there is 0.20 here.
 
+## After 0.20
+
+* **A missing `}` is found before a `pure fn` too.** The message pointed to `fn` a few lines later, and not to the `{` that is still open.
+* **In VS Code, `and`, `or` and `not` have the colour of a keyword,** and the braces around a value in a text stand out from the text.
+
 ## 0.20
 
 * **A crash is fixed: a row counted as there, although nothing had brought it back.** After `delete d` and `commit`, `let q = ready() and (if true { d = new A(4); true } else { ... })` only gives `d` a new row if `ready()` says yes. Relva took it for certain, let you use `d` without a check, and the program could read memory that wasn't its own. The same went for `or`, `??`, the message of an `assert`, everything inside a list, a sum or an `order by`, and for an `if let ... and` whose first condition commits. It also happened where the program runs the parts of a line in another order than they stand, as in `l[...] += d.n` or `f(b: ..., a: d.n)`. All of these now need a check. A `return` in such a place no longer counts as the end of the function either.
