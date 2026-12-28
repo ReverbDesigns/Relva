@@ -5090,6 +5090,7 @@ class Checker {
     }
   }
   eIf_(e, want, asStmt) {
+    if (!asStmt) this.fx.dead = false; // after a mistake, everything counts as out of reach, but it still has a value
     const s0 = this.save(),
       open = this.fx.open === e;
     let conds, then;
@@ -5120,6 +5121,7 @@ class Checker {
     return this.inExpr(asStmt || ok, () => this.eMatch_(e, want, asStmt));
   }
   eMatch_(e, want, asStmt) {
+    if (!asStmt) this.fx.dead = false; // as for `if`
     const open = this.fx.open === e;
     this.fx.okCall = e.e;
     let x = this.ex(e.e);
@@ -5322,6 +5324,24 @@ class Checker {
     while (h.h === 'Fld' || h.h === 'Idx') h = h.e;
     return h;
   }
+  // A function that commits gets an entry of a list to change. Then the entry has to be in the same place afterwards. But
+  // a list loses the entries whose rows go, and a list in a struct goes along with it
+  staysPut(h, pos, d) {
+    let within = false;
+    for (let x = h; ; x = x.e) {
+      within ||= x.h === 'Idx';
+      if (within && this.ty.fragile(x.t))
+        return this.doubt(
+          { t: x.t },
+          new RelvaError(
+            `\`${d.name}\` commits, which could take this value out of its list`,
+            pos,
+            'copy the value to a `var` first',
+          ),
+        );
+      if (x.h !== 'Fld' && x.h !== 'Idx') return;
+    }
+  }
   // the fields of a struct that lead to a place, such as `.a.b.`, up to the first index: nobody knows which entry that is
   pathOf(h) {
     const up = h.h === 'Fld' || h.h === 'Idx' ? this.pathOf(h.e) : '.';
@@ -5438,6 +5458,7 @@ class Checker {
             a.pos,
             'copy the value to a `var` first',
           );
+        if (this.commits.get(d)) this.staysPut(h, a.pos, d);
         out[j] = { arg: 1, mut: true, e: h };
         ts[j] = h.t;
         return;
@@ -9643,6 +9664,16 @@ class Lower {
     else if (p.src.chain) this.callv(this.relink(p.src), [p.row, ls[0]]);
     else p.cols.forEach((c, i) => this.cst(c, p.row, ls[i]));
   }
+  // The function that gets this place as `mut` has its links, texts and lists now. A `commit` in there must not find
+  // them here a second time
+  empty(p) {
+    const heap = this.heapIdx(p.t);
+    this.ty.leaves(p.t).forEach((x, i) => {
+      if (x.kind !== 'link' && !heap.includes(i)) return;
+      if (p.pk === 'var') this.set(p.l[i], this.zero(x));
+      else if (p.pk === 'mem') this.st(x.w, p.p, 8 + p.off[i], this.zero(x));
+    });
+  }
   assign(p, ls) {
     const lv = this.ty.leaves(p.t),
       old = this.heapIdx(p.t).length ? this.load(p).l.map(e => this.tmp(e)) : null;
@@ -10133,12 +10164,7 @@ class Lower {
           l = this.load(p).l.map(e => this.tmp({ ...e }));
         args.push(...l);
         back.push(p);
-        if (f.commits && p.pk === 'var') {
-          const lv = this.ty.leaves(p.t);
-          p.l.forEach((x, k) => {
-            if (lv[k].kind === 'link' || this.heapIdx(p.t).includes(k)) this.set(x, this.zero(lv[k]));
-          });
-        }
+        if (f.commits) this.empty(p);
         return;
       }
       const v = vs[i],
@@ -10172,8 +10198,18 @@ class Lower {
     if (sp) this.unspill(sp);
     if (f.commits && this.trail) this.purge(h.roots);
     back.forEach((p, i) => {
+      const m = p.pk === 'var' ? this.vmap.get(p.v) : null;
+      if (f.commits && m?.flag && p.l.length < m.l.length) {
+        // only a part of it was handed over, and the rest may be gone
+        this.iff(
+          m.flag,
+          () => this.storeRaw(p, br[i]),
+          () => this.drop(p.t, br[i]),
+        );
+        return;
+      }
       this.storeRaw(p, br[i]);
-      if (p.pk === 'var' && this.vmap.get(p.v)?.flag) this.set(this.vmap.get(p.v).flag, I(1));
+      if (m?.flag) this.set(m.flag, I(1));
     });
     this.traceLend?.(h, false);
     return { l: r, own: true };
