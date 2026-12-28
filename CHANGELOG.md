@@ -8,6 +8,7 @@ Versions count in hundredths now, because 0.6 sounded closer to finished than it
 * **You can ask what would be without rows that last.** `attempt { delete customer; commit; reject revenue() }` was refused if payments need their customer and are `lasting`. But an `attempt` that always ends in `reject` puts every row back. So now it is fine, also in functions that only such questions call.
 * **A function can no longer write to a list that is gone.** `f(mut s.l[1])` was accepted if `f` runs a `commit` that takes `s` away, as long as the row in the list itself stays. The program then wrote to memory that wasn't its own any more. Now it is refused, as `f(mut l[1])` already was. This was so in 0.18 and before.
 * **Questions no longer ask for checks elsewhere.** If rows of a table only go in an `attempt` that always ends in `reject`, you can use them after a `commit` without a check everywhere else. Inside the question, the check is still needed.
+* **`order by` with several keys is faster.** Each key after the first one sorts only the rows that are equal so far. Before, each key sorted the whole list. With three keys, random lists take about a fifth to a half less time. The order stays the same.
 
 ## 0.18
 
