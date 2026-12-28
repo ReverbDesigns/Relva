@@ -9,6 +9,7 @@ Versions count in hundredths now, because 0.6 sounded closer to finished than it
 * **The hint for a `lasting` table names only the first one on the way,** and says what to do if the row still has to say which one: keep its name as text.
 * **The guide lists everything that is built in:** what lists, texts and numbers can do, luck, and drawing in the playground. A test compares the list with the compiler. The page links to the guide now, and says how to install Relva.
 * **The two examples that are meant to be refused say so.** The playground answers them with "Caught before it ran", and their names begin with "Caught". "The compiler refused this" looked as if something had broken.
+* **A function that commits can change a number in a row.** `pay(mut fund.cash)` was refused if `pay` runs a `commit`, even if nothing ever deletes a fund. Now it works for numbers, `bool`, and structs and enums of them. For a text, a list or a link, the message now gives the real reason.
 * **Relva has a logo.** The line comes back to where it started, as after a `reject`. The pages show it in the browser's tab.
 * **The hint for `m.n = 1` no longer suggests `?.`** if `m` may be `none`, because `?.` only reads.
 * **Clearer first steps with Node and Python.** The README starts with a program that prints something. If you build with `-o game.mjs`, it and `relva build` say that your own file needs the ending `.mjs` too.
