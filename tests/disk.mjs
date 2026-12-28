@@ -31,7 +31,7 @@ for (const how of [[], ['--wasm']]) {
   is('fifty mistakes', check(50), '1 20 and 30 more mistakes'); is('twenty-one mistakes', check(21), '1 21 |           ^'); fs.rmSync(at('many.rv')); }
 { const cli = (...a) => { const r = spawnSync('node', [relva, ...a], { cwd: dir, encoding: 'utf8' }); return [r.status, r.stdout + r.stderr]; }, { version } = JSON.parse(fs.readFileSync(path.join(path.dirname(relva), '../package.json'), 'utf8')); // asking for help is no mistake
   for (const w of ['--help', '-h', 'help']) { const [code, said] = cli(w); is(`relva ${w}`, code + ' ' + /^Relva [\d.]+\n\n  relva run file\.rv /.test(said), '0 true'); }
-  const [, a, b] = version.split('.'); is('relva --version', cli('--version').join(), `0,Relva 0.${a}${b}\n`); is('an option that nobody knows', cli('--halp').join(), "2,I don't know the option --halp\n"); is('a word alone', cli('run')[0], 2);
+  is('relva --version', cli('--version').join(), `0,Relva ${version.replace(/\.0$/, '')}\n`); is('an option that nobody knows', cli('--halp').join(), "2,I don't know the option --halp\n"); is('a word alone', cli('run')[0], 2);
   // Node takes the nearest package.json at its word about files that end in .js
   fs.mkdirSync(at('web/deep'), { recursive: true }); fs.writeFileSync(at('web/two.rv'), 'pub fn two() -> int = 2\n');
   for (const [type, warns] of [['"commonjs"', true], ['"module"', false], [null, false]]) { fs.writeFileSync(at('web/package.json'), type ? `{ "type": ${type} }` : '{}'); is(`a module where package.json says ${type}`, /Node won't load it as it is/.test(cli('build', 'web/two.rv', '--js', '-o', 'web/deep/two.js')[1]), warns); }
