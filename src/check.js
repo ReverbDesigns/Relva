@@ -223,6 +223,11 @@ export class Checker {
   echo() {
     throw Object.assign(new RelvaError('', 0), { silent: true });
   }
+  // Somebody asks whether `h` is `none`. If it can't be, that is a mistake, but behind another one nobody knows whether a
+  // `commit` came before
+  asked(h) {
+    if (h.t.k !== 'opt' && this.fx.failed && h.h === 'Var' && this.ty.fragile(h.t)) this.echo();
+  }
   keep(e) {
     if (!(e instanceof RelvaError)) throw e;
     if (this.errors.some(x => x.message === e.message && (x.pos === e.pos || e.message.startsWith('there is no'))))
@@ -255,6 +260,7 @@ export class Checker {
       fx.loops.length = loops;
       this.load(was);
       fx.dead = fx.warned = fx.failed = true;
+      if (this.mayCommit([s]) && !this.leaves(s)) this.weaken(s.pos); // it would have been a `commit`
       if (s.k === 'Let') this.declare(s.name, INT, s.pos, true).lost = true;
       if (s.k === 'Assign' && s.place.k === 'Name') this.fx.weak.delete(this.seek(s.place.n));
     }
@@ -1001,6 +1007,21 @@ export class Checker {
       }
     return roots;
   }
+  // is there a `return`, `break`, `continue` or `reject` in it?
+  leaves(x) {
+    if (!x || typeof x !== 'object') return false;
+    if (['Return', 'Break', 'Continue', 'Reject'].includes(x.k)) return true;
+    return Object.entries(x).some(([k, y]) => k !== 'pos' && this.leaves(y));
+  }
+  // From here on, a `commit` may have taken the rows in all variables
+  weaken(pos) {
+    for (const v of this.liveVars())
+      if (this.ty.fragile(v.t)) {
+        this.fx.weak.set(v, true);
+        v.everWeak = true;
+        v.weakPos ??= pos;
+      }
+  }
   loop(info, asts, f, after) {
     // anything the loop might delete has to be treated as deleted from the first iteration on
     if (this.mayCommit(asts)) {
@@ -1019,12 +1040,7 @@ export class Checker {
         this.fx.loops.push(info);
         this.onCommit(p.pos, p.k === 'Commit' ? '`commit`' : `\`${p.f.n}\` commits, so it`);
       }
-      for (const v of this.liveVars())
-        if (this.ty.fragile(v.t)) {
-          this.fx.weak.set(v, true);
-          v.everWeak = true;
-          v.weakPos ??= asts[0]?.pos;
-        }
+      this.weaken(asts[0]?.pos);
     }
     const s = this.save();
     this.fx.loops.push(info);
@@ -1206,6 +1222,7 @@ export class Checker {
       if (i === 0 && first) this.fx.okCall = c.e;
       if (c.name === null) return { cond: 1, e: this.fit(this.ex(c.e, BOOL), BOOL, c.e.pos) };
       const e = this.ex(c.e);
+      this.asked(e);
       if (e.t.k !== 'opt')
         this.err(
           `\`${word} let\` needs something that can be \`none\`, but this is always \`${tstr(e.t)}\``,
@@ -1894,6 +1911,7 @@ export class Checker {
       };
     if (op === '??') {
       const a = this.ex(e.a, want && want.k !== 'opt' ? this.ty.opt(want) : want);
+      this.asked(a);
       if (a.t.k !== 'opt') this.err(`the left side of \`??\` is never \`none\``, e.a.pos);
       let b = this.ex(e.b, a.t.of);
       if (b.t !== a.t && b.t !== NONE) b = this.fit(b, a.t.of, e.b.pos);
@@ -1996,6 +2014,7 @@ export class Checker {
   }
   eUnwrap(e, want) {
     const x = this.ex(e.e, want ? (want.k === 'opt' ? want : this.ty.opt(want)) : undefined);
+    this.asked(x);
     if (x.t.k !== 'opt')
       this.err(
         `\`!\` is for things that can be \`none\`, but this is always \`${tstr(x.t)}\``,
@@ -2017,6 +2036,7 @@ export class Checker {
     }
     const x = this.ex(e.e);
     if (e.opt) {
+      this.asked(x);
       if (x.t.k !== 'opt') this.err('`?.` is for things that can be `none`', e.pos, 'use a plain `.`', this.origin(x));
       const v = this.scoped(() => this.declare('_opt', x.t.of, e.pos)),
         f = this.member({ h: 'Var', v, t: v.t }, e.n, e.pos);
