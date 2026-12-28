@@ -389,6 +389,12 @@ console.log(`${programs} programs in the style of other languages: ${told} of th
 if (told < marked) say('it was all of them before', '', '');
 
 // ---- a line that is right stays right behind a mistake, whatever it chooses its values with
+function stays(src, right) {
+  const others = compile(src).errors.filter(e => !/nobody/.test(e.message));
+  if (others.length) say('a right line behind a mistake', src, others.map(e => formatError(src, e)).join('\n'));
+  const alone = compile(right);
+  if (!alone.ok) say('this should be right', right, formatError(right, alone.errors[0]));
+}
 const TOP = 'enum E { No, At(r: int) }\nlet e = At(5)\nconst a = 3\n';
 const RIGHT = [
   'print((match e { No => 1, At(r) => r }) % 2)',
@@ -400,13 +406,27 @@ const RIGHT = [
   'fn f() -> int { nobody()\nlet x = (if a > 1 { 2 } else { return 4 }) % 2\nreturn x }\nprint(f())',
   'fn f() -> int { nobody()\nreturn (match a { 1 => 2, _ => { return 4 } }) % 2 }\nprint(f())',
 ];
-for (const line of RIGHT) {
-  const src = TOP + 'print(nobody)\n' + line + '\n';
-  const others = compile(src).errors.filter(e => !/nobody/.test(e.message));
-  if (others.length) say('a right line behind a mistake', src, others.map(e => formatError(src, e)).join('\n'));
-  const alone = compile(TOP + line.replace('nobody()\n', '') + '\n');
-  if (!alone.ok) say('this should be right', TOP + line, formatError(TOP + line, alone.errors[0]));
-}
+for (const line of RIGHT) stays(TOP + 'print(nobody)\n' + line + '\n', TOP + line.replace('nobody()\n', '') + '\n');
+// A broken statement may hold a `commit`. Then whoever asks behind it whether a row is still there is right, and so is
+// whoever doesn't ask because there can't have been one
+const ROWS = `table A { n: int }
+let a = new A(1)
+fn f(x: int) -> int { commit; return x }
+fn never() { clear A }
+`;
+const BROKEN = [
+  ['f(nobody)\nif let b = a { print(b.n) }', 'f(2)\nif let b = a { print(b.n) }'],
+  ['let q = f(nobody)\nprint(a?.n ?? 0)', 'let q = f(2)\nprint(a?.n ?? 0)'],
+  ['let q = f(nobody)\nprint(a!.n)', 'let q = f(2)\nprint(a!.n)'],
+  ['if a.n > 1 { print(nobody)\ncommit }\nif let b = a { print(b.n) }', 'if a.n > 1 { commit }\nif let b = a { print(b.n) }'],
+  ['if a.n > 1 { commit\nprint(nobody) }\nif let b = a { print(b.n) }', 'if a.n > 1 { commit }\nif let b = a { print(b.n) }'],
+  ['for i in 0..nobody { commit }\nif let b = a { print(b.n) }', 'for i in 0..2 { commit }\nif let b = a { print(b.n) }'],
+  ['match nobody { 1 => { commit }, _ => {} }\nprint(a?.n ?? 0)', 'match 1 { 1 => { commit }, _ => {} }\nprint(a?.n ?? 0)'],
+  ['print(nobody)\nprint(a.n)', 'print(a.n)'],
+  ['let q = attempt { let y = f(2)\nreject nobody }\nprint(a.n)', 'let q = attempt { let y = f(2)\nreject y }\nprint(a.n)'],
+  ['fn g(x: A) -> int { if nobody { commit\nreturn 1 }\nreturn x.n }\nlet q = g(a)', 'fn g(x: A) -> int { if len(A) > 1 { commit\nreturn 1 }\nreturn x.n }\nlet q = g(a)'],
+];
+for (const [broken, right] of BROKEN) stays(ROWS + broken + '\n', ROWS + right + '\n');
 
 // ---- thousands of mistakes, and nobody has to wait
 const LONG = {
