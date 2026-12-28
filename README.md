@@ -372,6 +372,17 @@ npx relva build game.rv --lib
 
 `game.rv` only waits for a page to call it, so `run` prints nothing. For Node, `npx relva build game.rv --js -o game.mjs` is the safe choice, because Node takes a file that ends in `.mjs` as a module in every project. Then import from `./game.mjs`.
 
+If you'd rather use Python, `pip` brings the same compiler. It needs Python 3.9 or newer, and Node all the same:
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+pip install relva
+relva run game.rv
+```
+
+On Windows, the second line is `.venv\Scripts\activate`. `relva` then takes everything that stands after `npx relva` here, and [`relva.run`](python/README.md) starts it from a Python program.
+
 To look around and try the examples:
 
 ```sh
