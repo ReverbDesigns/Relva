@@ -52,7 +52,7 @@ export function traceRecorder({ sites, types, tables }) {
 
   function capture(id, globals, memory, parts) {
     if (result.limit) return;
-    if (++probes > 10000 || steps.length >= 500) return limit();
+    if (++probes > 10000 || steps.length >= 500) return limit(!steps.length);
     const site = sites[id],
       view = new DataView(memory);
     if (site.kind === 'BeforeCommit') {
@@ -263,8 +263,10 @@ export function traceRecorder({ sites, types, tables }) {
     }
     steps.push(step);
   }
-  function limit() {
-    result.limit = 'The recording ends here, because there was too much to record. The program itself went on.';
+  function limit(nothing = false) {
+    result.limit = nothing
+      ? 'The program ran for a while without changing a table, so there is nothing to show. If it never ends, press Stop.'
+      : 'The recording ends here, because there was too much to record. The program itself went on.';
   }
   return { capture, result };
 }

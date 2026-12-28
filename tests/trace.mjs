@@ -117,8 +117,11 @@ attempt { jobs[0].t = other; reject }`).steps;
 assert.match(holes.at(-2).state[0][0].cells[0], /^\[J #2,/);
 assert.match(holes.at(-1).state[0][0].cells[0], /^\[J #1, J #2,/);
 const large = run('table A { x: int }\nfor i in 0..1000 { new A(i) }\nprint(len(A))');
-assert.ok(large.limit);
+assert.match(large.limit, /too much to record/);
 assert.ok(large.steps.length <= 100);
+const quiet = run('var i = 0\nwhile i < 20000 { i += 1 }\nprint(i)');
+assert.equal(quiet.steps.length, 0);
+assert.match(quiet.limit, /without changing a table/);
 
 // Why a row goes: through a struct, along a chain, and with a second deletion that has its own reason.
 const chain = run(`

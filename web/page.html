@@ -27,10 +27,10 @@ button{font:500 1rem/1.2 Figtree,system-ui,sans-serif;min-height:2.75rem;padding
 <body>
 
 <style>
-.hero{position:relative;height:clamp(26.25rem,74svh,40rem);background:#17635b;color:#fff;overflow:hidden}
+.hero{position:relative;display:grid;min-height:clamp(26.25rem,74svh,40rem);background:#17635b;color:#fff;overflow:hidden}
 .hero canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:pan-y;cursor:pointer}
 .hero::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(#052f2ad9,#052f2a73 30%,#052f2a00 50%,#052f2a00 60%,#052f2acc 84%,#052f2ae6)}
-.hero div{position:absolute;inset:0;z-index:1;pointer-events:none;padding:max(5vw,1.25rem);display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;gap:1rem}
+.hero div{position:relative;z-index:1;pointer-events:none;padding:max(5vw,1.25rem);display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;gap:1rem}
 .hero h1{font-size:clamp(2.875rem,9vw,4.75rem)}.hero p{margin-top:.625rem;font-size:clamp(1.0625rem,2vw,1.25rem);line-height:1.38;max-width:34ch}.hero .say{font-size:clamp(1.625rem,4vw,2.25rem);line-height:1.2;max-width:none;text-wrap:balance}
 .hero footer{display:flex;flex-wrap:wrap;gap:.875rem 1.375rem;align-items:center;font-size:.9375rem;line-height:1.4}.hero footer span{flex:1 1 14.375rem;max-width:44ch}.hero button{pointer-events:auto}
 nav{background:var(--deep);color:#e4f2ee;display:flex;flex-wrap:wrap;gap:0 .25rem;padding:.125rem max(5vw - .75rem,.375rem)}nav a{padding:.625rem .75rem;text-decoration:none;font-size:.9375rem}
@@ -47,9 +47,9 @@ nav{background:var(--deep);color:#e4f2ee;display:flex;flex-wrap:wrap;gap:0 .25re
 <style>
 .idea{display:grid;gap:1.75rem clamp(1.75rem,5vw,4.5rem)}@media(min-width:53.75em){.idea{grid-template-columns:1fr 1fr;align-items:center}}
 .idea svg{display:block;width:100%;max-width:32.5rem;margin:auto;background:var(--field);border-radius:1.25rem;touch-action:manipulation}
-.idea svg text{font:600 .9375rem Figtree,system-ui,sans-serif;fill:var(--ink);text-anchor:middle}.idea svg .km{font-weight:500;font-size:.8125rem}
+.idea svg text{font:600 15px Figtree,system-ui,sans-serif;fill:var(--ink);text-anchor:middle}.idea svg .km{font-weight:500;font-size:13px}
 .idea svg g[role=button]{cursor:pointer;transition:opacity .35s}.idea svg g.gone{opacity:0;pointer-events:none}.idea svg .tie{stroke:var(--cop);stroke-width:2.5;stroke-dasharray:3 5;stroke-linecap:round;transition:opacity .35s}
-.idea svg g{outline:none}.idea svg g:focus-visible circle,.idea svg g:focus-visible rect{stroke:var(--cop);stroke-width:4}
+.idea svg g{outline:none}.idea svg g:focus-visible circle,.idea svg g:focus-visible rect{stroke:var(--cop);stroke-width:4}.idea svg g:focus-visible circle{stroke:var(--ink)}@media(max-width:18em){.idea svg text{font-size:19px}.idea svg .km{font-size:15px}}
 #ran{background:var(--deep);color:#e4f2ee;border-radius:.875rem;padding:.875rem 1rem;margin-top:1rem;font-size:1rem;line-height:1.45;min-height:4.75rem;white-space:pre-wrap}
 #said{min-height:3.2em}#undo{margin-top:.875rem}
 </style>
@@ -71,7 +71,7 @@ nav{background:var(--deep);color:#e4f2ee;display:flex;flex-wrap:wrap;gap:0 .25re
 </section>
 
 <style>
-@media(max-width:43.6875em){.chips{flex-wrap:nowrap!important}}.chips{mask-image:linear-gradient(90deg,#0000,#000 var(--l),#000 calc(100% - var(--r)),#0000);display:flex;flex-wrap:wrap;gap:.5rem;margin-top:1.375rem;padding-block:.25rem}.chips button{flex:none;background:#184a43;color:#e4f2ee}.chips button[aria-pressed=true]{background:#e07a45;color:#1d0d04}.chips button.no::before{content:"";display:inline-block;width:.5625rem;height:.5625rem;border-radius:50%;border:2.5px solid #ffb48a;margin-right:.5rem;vertical-align:-1px}.chips button.no[aria-pressed=true]::before{border-color:#1d0d04}
+@media(max-width:43.6875em){.chips{flex-wrap:nowrap!important}}.chips,.wide{mask-image:linear-gradient(90deg,#0000,#000 var(--l,0px),#000 calc(100% - var(--r,0px)),#0000)}.chips{display:flex;flex-wrap:wrap;gap:.5rem;margin:1.375rem -.375rem 0;padding:.25rem .375rem}.chips button{flex:none;background:#184a43;color:#e4f2ee}.chips button[aria-pressed=true]{background:#e07a45;color:#1d0d04}.chips button.no::before{content:"";display:inline-block;width:.5625rem;height:.5625rem;border-radius:50%;border:2.5px solid #ffb48a;margin-right:.5rem;vertical-align:-1px}.chips button.no[aria-pressed=true]::before{border-color:#1d0d04}
 .bench{display:grid;gap:.875rem;margin-top:.875rem}@media(min-width:58.75em){.bench{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:1.375rem}}
 .ed{overflow:auto;max-height:min(52svh,38.75rem);background:light-dark(#071f1c,#0b2622);border-radius:1rem;overscroll-behavior:auto}
 .ed>div{display:grid;position:relative;width:max-content;min-width:100%}.ed pre,.ed textarea{grid-area:1/1;margin:0;padding:1rem;font:1rem/1.4375rem var(--mono);white-space:pre;tab-size:2;border:0;letter-spacing:0}
@@ -83,7 +83,7 @@ nav{background:var(--deep);color:#e4f2ee;display:flex;flex-wrap:wrap;gap:0 .25re
 #byhand{margin-top:.75rem;font-size:.9375rem}#byhand input{display:block;width:100%;min-height:2.75rem;margin-top:.375rem;padding:.5rem .75rem;border:0;border-radius:.625rem;background:#e4f2ee;color:#0c2f2b;font:1rem var(--mono)}
 .shown{margin-top:.75rem}.shown canvas{display:block;width:100%;height:min(60svh,28.75rem);border-radius:1rem;touch-action:none;background:#000}
 #out{font-size:1rem;line-height:1.42;white-space:pre-wrap;overflow-wrap:anywhere;max-height:26.25rem;overflow:auto;padding:.875rem 1rem;border-radius:1rem;box-shadow:inset 0 0 0 1.5px #2a4f48}
-#err{border-radius:1rem;background:#7a2f12;color:#fff;padding:1rem;margin:.75rem 0}#err p{margin:.375rem 0 0}#err p:first-child{margin-top:0}#err pre{overflow-x:auto;margin-top:.5rem;padding:.5rem .625rem;background:#0003;border-radius:.5rem}#err section+section{margin-top:1rem;padding-top:.875rem;border-top:1px solid #fff4}
+#err{border-radius:1rem;background:#7a2f12;color:#fff;padding:1rem;margin:.75rem 0}#err p{margin:.375rem 0 0}#err p:first-child{margin-top:0}#err pre{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:.5rem;padding:.5rem .625rem;background:#0003;border-radius:.5rem}#err section+section{margin-top:1rem;padding-top:.875rem;border-top:1px solid #fff4}
 [hidden]{display:none!important}details{margin-top:.75rem;border-radius:1rem;box-shadow:inset 0 0 0 1.5px #2a4f48;padding:.25rem 1rem}summary{min-height:2.75rem;display:flex;align-items:center;cursor:pointer;font-weight:500}summary::before{content:"+";font:600 1.25rem/1 var(--mono);margin-right:.625rem;color:#ff9f6b}details[open] summary::before{content:"\2212"}
 #facts{padding-bottom:.875rem;font-size:.9375rem;line-height:1.5}#facts p{margin-top:.625rem}#facts dl{margin:.625rem 0 0;display:grid;gap:.625rem}#facts dt{font:600 1rem var(--mono);color:#7fe3cf;overflow-wrap:anywhere}#facts dd{margin:0;color:#c9ded8}#facts mark{display:inline-block;background:#184a43;color:#e4f2ee;border-radius:.375rem;padding:1px .5rem;margin:3px .3125rem 0 0;font:.9375rem var(--mono)}
 #debug{background:#89deca;color:#082c26}
@@ -111,7 +111,7 @@ nav{background:var(--deep);color:#e4f2ee;display:flex;flex-wrap:wrap;gap:0 .25re
 .trace-table :is([data-status=Undone],[data-status=Gone])>*{color:#efb9af;background:#412925}
 .trace-table :is([data-status=Undone],[data-status=Gone]) td{text-decoration:line-through}
 .trace-table del{opacity:.78}#trace-warning{color:#ffcf90}#trace-output{margin-top:.875rem;font-size:1rem}
-@media(max-width:18em){.catch{overflow-wrap:anywhere}}@media(max-width:30em){#trace select{flex-basis:100%}.trace-table :is(td,th){padding:.25rem .4375rem}}
+@media(max-width:30em){#trace select{flex-basis:100%}.trace-table :is(td,th){padding:.25rem .4375rem}}
 @media(max-width:58.6875em){#try:has(#trace:not([hidden])) .ed{max-height:26svh}}
 </style>
 <section class="band deep" id="try">
@@ -178,7 +178,7 @@ nav{background:var(--deep);color:#e4f2ee;display:flex;flex-wrap:wrap;gap:0 .25re
 </section>
 
 <style>
-.catch{width:100%;border-collapse:collapse;margin-top:1.5rem}.catch td{padding:.8125rem 0;border-top:1px solid var(--line);vertical-align:top;line-height:1.4}.catch td+td{padding-left:1.125rem;width:44%;font-weight:600}.catch .stop{color:var(--soft)}.catch .free{color:var(--cop)}
+.catch{width:100%;border-collapse:collapse;margin-top:1.5rem}.catch td{padding:.8125rem 0;border-top:1px solid var(--line);vertical-align:top;line-height:1.4}.catch td+td{padding-left:1.125rem;width:44%;font-weight:600}.catch .stop{color:var(--soft)}.catch .free{color:var(--cop)}@media(max-width:18em){.catch :is(tr,td){display:block}.catch td+td{width:auto;padding:0 0 .8125rem;border:0}}
 .two{display:grid;gap:2.75rem clamp(1.75rem,5vw,4.5rem)}@media(min-width:53.75em){.two{grid-template-columns:1fr 1fr}}ul{margin:1rem 0 0;padding-left:1.25rem;max-width:66ch}li{margin-top:.5625rem}li::marker{color:#ff9f6b}
 </style>
 <section class="band" id="safety">
@@ -265,6 +265,9 @@ function Runner(canvas, on) {
 
 // Where a row of buttons goes on past the edge, the edge is soft.
 const edges = e => { const l = e.scrollLeft, r = e.scrollWidth - e.clientWidth - l; e.style.setProperty('--l', Math.min(44, Math.max(0, l)) + 'px'); e.style.setProperty('--r', Math.min(44, Math.max(0, r)) + 'px'); };
+// A box with something to the side fades there, and the arrow keys can reach it.
+const wide = e => { const on = e.scrollWidth > e.clientWidth + 1; e.classList.toggle('wide', on); if (on) { e.tabIndex = 0; edges(e); } else e.removeAttribute('tabindex'); };
+const side = e => { e.addEventListener('scroll', () => wide(e), { passive: true }); new ResizeObserver(() => wide(e)).observe(e); };
 for (const e of document.querySelectorAll('.scroll')) { e.addEventListener('scroll', () => edges(e), { passive: true }); new ResizeObserver(() => edges(e)).observe(e); }
 
 // The pond at the top.
@@ -292,19 +295,20 @@ ${done.map(d => undone(d) + '\ncommit').join('\n')}
 for c in City { print("City {c.name}") }
 for r in Road { print("Road {r.km}") }
 for p in Person { print("Person {p.name}"); if p.home != none { print("Tie {p.name}") } }`;
-let heard = '';
+let heard = '', from = null; // from is what a key has deleted. Then the next one gets the focus
 const teller = Runner(null, { out: s => { heard += s; }, stopped: m => { $('said').textContent = m; }, done() {
   const left = new Set(heard.trim().split('\n')), was = new Set(before.trim().split('\n')), lost = before ? [...was].filter(l => !left.has(l)) : [];
   document.querySelectorAll('#net [data-do]').forEach(g => { const gone = !left.has(g.dataset.do); g.classList.toggle('gone', gone); g.tabIndex = gone ? -1 : 0; });
   document.querySelectorAll('#net [data-tie]').forEach(l => { l.style.opacity = left.has('Tie ' + l.dataset.tie) ? 1 : 0; });
+  if (from) { const all = [...document.querySelectorAll('#net [data-do]')], i = all.indexOf(from), stays = g => !g.classList.contains('gone'); from = null; (all.slice(i).find(stays) ?? all.slice(0, i).findLast(stays) ?? $('undo')).focus({ preventScroll: true }); }
   before = heard; if (!done.length) return;
   const [kind, n] = done[done.length - 1], roads = lost.filter(l => /^Road/.test(l)).length, ties = lost.filter(l => /^Tie/.test(l)).map(l => l.slice(4)).filter(p => left.has('Person ' + p));
   $('said').textContent = kind === 'City' ? `${n} is gone.${roads ? ` So ${roads > 1 ? 'are' : 'is'} ${['no', 'one', 'two', 'three', 'four'][roads]} road${roads > 1 ? 's' : ''}, because a road needs both cities.` : ''}${ties.length ? ` ${ties.join(' and ')} stays, without a home.` : ''}` : kind === 'Road' ? `That road is gone. Both cities stay, since they never depended on it.` : `${n} is gone. Nothing else depended on ${n}.`;
 } });
 const tell = () => { heard = ''; const c = compile(story()); if (c.ok) teller.start(c, false); };
-const strike = g => { if (g.classList.contains('gone')) return; g.blur(); done.push(g.dataset.do.split(' ')); $('ran').innerHTML = highlight(undone(done[done.length - 1]) + '\ncommit'); tell(); };
+const strike = (g, key) => { if (g.classList.contains('gone')) return; if (key) from = g; else g.blur(); done.push(g.dataset.do.split(' ')); $('ran').innerHTML = highlight(undone(done[done.length - 1]) + '\ncommit'); tell(); };
 $('net').addEventListener('click', e => { const g = e.target.closest('[data-do]'); if (g) strike(g); });
-$('net').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { const g = e.target.closest('[data-do]'); if (g) { e.preventDefault(); strike(g); } } });
+$('net').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { const g = e.target.closest('[data-do]'); if (g) { e.preventDefault(); strike(g, true); } } });
 $('undo').addEventListener('click', () => { done = []; before = ''; $('ran').textContent = 'Tap a city, a road or a person to delete it.'; $('said').textContent = 'A road needs both of its cities. A person may or may not have a home.'; tell(); });
 tell();
 
@@ -349,6 +353,7 @@ const LONG = 8000; let patience = 0; // a program may take its time, but nobody 
 const clear = () => { clearTimeout(patience); player.stop(); replay.close(); clearTimeout(waiting); printed = ''; $('err').hidden = true; mark(0); show(); };
 const go = (debug = false) => {
   clear(); tracing = debug; const text = src.value, t = performance.now(); let c;
+  if (example().shared && safe) explain(example(), true);
   try { c = compile(text, { trace: debug }); } catch (e) { $('cv').hidden = true; $('more').hidden = true; idle(); $('note').textContent = ''; return complain('The compiler itself broke. That is a bug in Relva, not in your program.', [{ msg: e.message }]); }
   speed = `Compiled in ${time(performance.now() - t)}`; $('more').hidden = !c.ok;
   if (!c.ok) { $('cv').hidden = true; idle(); $('note').textContent = ''; return complain('The compiler refused this', c.errors.map(e => ({ msg: e.message, hint: e.hint, also: e.also, line: where(e.pos) }))); }
@@ -366,7 +371,7 @@ const chips = () => { $('chips').innerHTML = programs().map(e => `<button type="
   edges(row);
 };
 const write = () => { src.value = S.code[S.cur] ?? example().src; chips(); paint(); };
-const explain = p => { $('letter').textContent = changed(p) ? 'This is a shared program with your changes. Start over shows it as it was sent.' : 'Somebody shared this program. It only runs when you press Run.'; };
+const explain = (p, ran) => { $('letter').textContent = changed(p) ? 'This is a shared program with your changes. Start over shows it as it was sent.' : `Somebody shared this program.${ran ? '' : ' It only runs when you press Run.'}`; };
 let shown = '';
 const pick = (id, text) => {
   change(() => { S.cur = id; if (text !== undefined) S.code[id] = text; }, id);
@@ -413,23 +418,29 @@ $('link').addEventListener('click', async () => {
   $('byhand').hidden = false; $('address').value = link; $('address').focus(); $('address').select(); say('Your browser didn’t copy it. Here is the link, selected.');
 });
 
+$('chips').addEventListener('focusin', e => { // a key brings the whole button into sight
+  const row = $('chips'), b = e.target; if (!b.matches(':focus-visible')) return;
+  const a = row.getBoundingClientRect(), c = b.getBoundingClientRect(); row.scrollLeft += c.left - a.left - Math.max(6, (a.width - c.width) / 2); });
 $('chips').addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (b) choose(b.dataset.id); });
 $('debug').addEventListener('click', () => go(true));
 $('run').addEventListener('click', () => { if (player.running) { player.stop(); idle(); $('note').textContent = 'Stopped.'; } else go(); });
 $('reset').addEventListener('click', () => { change(() => { delete S.code[S.cur]; }); pick(S.cur); });
 $('copy').addEventListener('click', () => { navigator.clipboard.writeText(src.value).then(() => { $('note').textContent = 'Copied.'; }, () => { src.select(); $('note').textContent = 'Selected. Copy it from here.'; }); });
-$('pondcode').addEventListener('click', () => { choose('koi'); $('try').scrollIntoView({ behavior: calm ? 'auto' : 'smooth' }); });
+// goes to the playground, and takes the focus along
+const visit = () => { $('try').scrollIntoView({ behavior: calm ? 'auto' : 'smooth' }); $('chips').querySelector('[aria-pressed=true]').focus({ preventScroll: true }); };
+$('pondcode').addEventListener('click', () => { choose('koi'); visit(); });
 let warned = false;
 src.addEventListener('input', () => {
   if (tracing) { player.stop(); idle(); $('note').textContent = 'Stopped.'; }
   replay.close(); paint(); mark(0); $('byhand').hidden = true; change(() => { S.code[S.cur] = src.value; });
-  if (safe) leave(); else if (!warned) { warned = true; $('letter').textContent = 'This browser doesn’t keep your changes. Copy your program before you leave this page.'; addEventListener('beforeunload', e => { if (!safe) e.preventDefault(); }); } });
+  if (safe) { leave(); if (example().shared) explain(example()); } else if (!warned) { warned = true; $('letter').textContent = 'This browser doesn’t keep your changes. Copy your program before you leave this page.'; addEventListener('beforeunload', e => { if (!safe) e.preventDefault(); }); } });
 src.addEventListener('keydown', e => {
   if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); go(); }
   else if (e.key === 'Tab' && !e.shiftKey && !e.altKey && !e.ctrlKey) { e.preventDefault(); src.setRangeText('  ', src.selectionStart, src.selectionEnd, 'end'); src.dispatchEvent(new Event('input')); }
-  else if (e.key === 'Escape') src.blur();
+  else if (e.key === 'Escape') $('run').focus();
 });
-$('cards').addEventListener('click', e => { const b = e.target.closest('[data-n]'); if (b) { const p = b.closest('article').querySelector('pre'); choose('guide', p.textContent); $('try').scrollIntoView({ behavior: calm ? 'auto' : 'smooth' }); } });
+$('cards').addEventListener('click', e => { const b = e.target.closest('[data-n]'); if (b) { const p = b.closest('article').querySelector('pre'); choose('guide', p.textContent); visit(); } });
+document.querySelectorAll('.cards pre').forEach(side);
 S = { ...S, ...kept() }; if (location.hash === '#debugger') S.cur = 'rollback'; if (!programs().some(e => e.id === S.cur)) S.cur = 'whatif';
 if (isLink(location.hash)) { write(); arrive(true); } else pick(S.cur);
 }

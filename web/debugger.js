@@ -92,6 +92,7 @@ function debuggerPanel() {
     }).join('');
     const data = $('trace-data');
     data.innerHTML = html || (tables.length ? 'No changed rows here.' : 'This program has no tables.');
+    data.querySelectorAll('.trace-table').forEach(side);
     // Keep the first changed row in view without scrolling the entire page.
     const first = data.querySelector('tr[data-status]:not([data-status=""])');
     if (first) {
@@ -111,6 +112,13 @@ function debuggerPanel() {
     $('trace-play').textContent = 'Pause';
     timer = setInterval(() => seek(cursor + 1), 1100);
   };
-  $('trace-close').onclick = close;
+  const leave = () => {
+    close();
+    $('debug').focus();
+  };
+  $('trace-close').onclick = leave;
+  $('try').addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !panel.hidden && e.target !== src) leave();
+  });
   return { open, close };
 }

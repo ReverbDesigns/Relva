@@ -237,6 +237,7 @@ fn offer(s: Shift, to: Person) -&gt; Offer = attempt {
     $('tell').textContent = picked ? best ? `Cheapest without a problem: ${best.who.name}, ${more(best.cost - week.cost)}.` : 'Nobody can take it without a problem.' : n ? week.problems.map(p => `${p.who.name} ${p.what}.`).join(' ') : 'Pick up any card to see what moving it would cost.'
     $('how').hidden = !picked || !!best || !people.some(p => p !== picked.who && waysTo(p).length)
     $('ill').hidden = !picked?.who; if (picked?.who) $('ill').textContent = `${picked.who.name} is ill on ${day}`
+    if (focus === 'undo' && !past.length) $('again').focus({ preventScroll: true })
     $('undo').disabled = !past.length; $('count').textContent = `Since you opened this page, it has priced ${tried} changes and kept ${kept}.`; cost()
   }
 
@@ -283,6 +284,7 @@ fn offer(s: Shift, to: Person) -&gt; Offer = attempt {
   $('undo').onclick = undo; $('again').onclick = begin; $('ill').onclick = callInIll
   await begin()
   addEventListener('resize', () => { if (!drag) draw() })
+  for (const e of document.querySelectorAll('pre')) new ResizeObserver(() => { if (e.scrollWidth > e.clientWidth + 1) e.tabIndex = 0; else e.removeAttribute('tabindex') }).observe(e) // so that the arrow keys can move it
 </script>
 </body>
 </html>
