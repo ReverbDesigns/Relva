@@ -15337,13 +15337,13 @@ const EXAMPLES = [
  },
  {
   "id": "stale",
-  "name": "Refused: stale link",
+  "name": "Caught: deleted row",
   "src": "// The compiler refuses to run this.\n\ntable Monster { name: text, health: int }\n\nlet dragon = new Monster(\"Dragon\", 100)\n\ndragon.health -= 100\nif dragon.health \u003c= 0 { delete dragon }\ncommit\n\n// The dragon may be gone by now. In C\n// this line reads freed memory. Here it\n// does not compile.\nprint(dragon.name)\n\n// To fix it, look first:\n// if let d = dragon { print(d.name) }\n",
   "no": 1
  },
  {
   "id": "race",
-  "name": "Refused: data race",
+  "name": "Caught: data race",
   "src": "// The compiler refuses to run this.\n\ntable Cell { heat: float, next: Cell? }\n\nfor i in 0..1000 { new Cell(float(i)) }\n\n// Many processors at once, each warming\n// the neighbour of its own cell. Two of\n// them could change one cell together.\npar for c in Cell {\n  if let n = c.next { n.heat += 1.0 }\n}\n\n// To fix it, change only your own row:\n// par for c in Cell { c.heat += 1.0 }\n",
   "no": 1
  },
@@ -15701,7 +15701,7 @@ const go = (debug = false) => {
   if (example().shared && safe) explain(example(), true);
   try { c = compile(text, { trace: debug }); } catch (e) { $('cv').hidden = true; $('more').hidden = true; idle(); $('note').textContent = ''; return complain('The compiler itself broke. That is a bug in Relva, not in your program.', [{ msg: e.message }]); }
   speed = `Compiled in ${time(performance.now() - t)}`; $('more').hidden = !c.ok;
-  if (!c.ok) { $('cv').hidden = true; idle(); $('note').textContent = ''; return complain('The compiler refused this', c.errors.map(e => ({ msg: e.message, hint: e.hint, also: e.also, line: where(e.pos) }))); }
+  if (!c.ok) { $('cv').hidden = true; idle(); $('note').textContent = ''; const p = example(); return complain(p.no && text === p.src ? 'Caught before it ran' : 'The compiler refused this', c.errors.map(e => ({ msg: e.message, hint: e.hint, also: e.also, line: where(e.pos) }))); }
   if (debug && c.prog.frame) {
     idle(); $('cv').hidden = true; $('more').hidden = true;
     $('note').textContent = 'Debug works on programs without a frame function. Use Run for animation.';

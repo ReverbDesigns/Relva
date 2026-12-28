@@ -359,7 +359,7 @@ const go = (debug = false) => {
   if (example().shared && safe) explain(example(), true);
   try { c = compile(text, { trace: debug }); } catch (e) { $('cv').hidden = true; $('more').hidden = true; idle(); $('note').textContent = ''; return complain('The compiler itself broke. That is a bug in Relva, not in your program.', [{ msg: e.message }]); }
   speed = `Compiled in ${time(performance.now() - t)}`; $('more').hidden = !c.ok;
-  if (!c.ok) { $('cv').hidden = true; idle(); $('note').textContent = ''; return complain('The compiler refused this', c.errors.map(e => ({ msg: e.message, hint: e.hint, also: e.also, line: where(e.pos) }))); }
+  if (!c.ok) { $('cv').hidden = true; idle(); $('note').textContent = ''; const p = example(); return complain(p.no && text === p.src ? 'Caught before it ran' : 'The compiler refused this', c.errors.map(e => ({ msg: e.message, hint: e.hint, also: e.also, line: where(e.pos) }))); }
   if (debug && c.prog.frame) {
     idle(); $('cv').hidden = true; $('more').hidden = true;
     $('note').textContent = 'Debug works on programs without a frame function. Use Run for animation.';

@@ -40,7 +40,7 @@ function run(src, what) {
   let out = ''; const p = instantiate(rt, c.bytes, c.data, { write: s => { out += s; } }); p.screen(320, 320);
   try { p.main(); if (p.frame) for (let i = 0; i < 120; i++) p.frame(i / 60); } catch (e) { die(`${what} stopped: ${e.message} (line ${e.line})`); } return { out };
 }
-const EXAMPLES = [['whatif', 'What if?'], ['rollback', 'Trace a rollback'], ['cities', 'Delete a city'], ['koi', 'Koi pond'], ['maze', 'Maze'], ['undo', 'All or nothing'], ['words', 'Count words'], ['sparks', '12,000 sparks'], ['stale', 'Refused: stale link', 1], ['race', 'Refused: data race', 1]].map(([id, name, no]) => {
+const EXAMPLES = [['whatif', 'What if?'], ['rollback', 'Trace a rollback'], ['cities', 'Delete a city'], ['koi', 'Koi pond'], ['maze', 'Maze'], ['undo', 'All or nothing'], ['words', 'Count words'], ['sparks', '12,000 sparks'], ['stale', 'Caught: deleted row', 1], ['race', 'Caught: data race', 1]].map(([id, name, no]) => {
   const src = read(`examples/${id}.rv`), r = run(src, id); if (!!r.errors !== !!no) die(`${id}: ${r.errors ? r.errors.join('\n') : 'this should not compile'}`); return { id, name, src, no: no || 0 };
 });
 EXAMPLES.push({ id: 'guide', name: 'From the guide', src: TOUR[0].c, no: 0 }, { id: 'own', name: 'Blank page', src: 'print("Hello")\n', no: 0 });
