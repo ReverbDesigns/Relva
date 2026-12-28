@@ -712,6 +712,26 @@ RT(rt_renumber) P rt_renumber(P holes, i32 nd, i32 n) { // old row number -> new
   P m = rt_alloc((i64)n * 4); u32 *o = (u32 *)m, *h = (u32 *)holes; i32 i = 0;
   for (i32 k = 0; k <= nd; k++) { i32 z = k < nd ? (i32)h[k] : n; for (; i < z; i++) o[i] = (u32)(i - k); if (i < n) o[i++] = 0xFFFFFFFFu; } return m;
 }
+// The same for the n numbers at p, in place. Among them may be other things: whatever is negative stays as it is, and so does a number that no row has any more. `links`: a row that goes becomes none.
+// With a few holes, asking each number whether it is above them is quicker than looking it up, if the processor can ask many at a time
+RT(rt_shift) void rt_shift(P p, i32 n, P holes, i32 nd, P map, i32 rows, i32 links) {
+  i32_ *a = (i32_ *)p; const i32 *h = (const i32 *)holes, *m = (const i32 *)map;
+#ifdef __wasm__
+  if (nd > 1)
+#else
+  if (nd > 12)
+#endif
+  {
+    if (links) { for (i64 i = 0; i < n; i++) { i32 y = a[i]; a[i] = y < 0 ? y : m[y]; } return; }
+    for (i64 i = 0; i < n; i++) { i32 y = a[i]; if ((u32)y < (u32)rows) { i32 z = m[y]; a[i] = z >= 0 ? z : y; } } return;
+  }
+  for (i64 b = 0; b < n; b += 4096) {
+    i32_ *q = a + b; i64 z = n - b < 4096 ? n - b : 4096;
+    i32 k = nd;
+    for (; !links && k > 3; k -= 4) { i32 x = h[k - 1], y = h[k - 2], v = h[k - 3], w = h[k - 4]; for (i64 i = 0; i < z; i++) { i32 r = q[i]; q[i] = r - (r > x) - (r > y) - (r > v) - (r > w); } }
+    while (k--) { i32 x = h[k]; if (links) for (i64 i = 0; i < z; i++) { i32 y = q[i]; q[i] = y == x ? -1 : y - (y > x); } else for (i64 i = 0; i < z; i++) q[i] -= q[i] > x; }
+  }
+}
 RT(rt_compact) void rt_compact(P b, i32 w, P holes, i32 nd, i32 n) { // slide the runs between holes together, keeping order
   u32 *h = (u32 *)holes; i64 to = h[0];
   if (w <= 8 && (w & (w - 1)) == 0 && nd > n / 24) { // many small runs: move item by item

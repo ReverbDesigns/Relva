@@ -274,11 +274,15 @@ export class Lower {
       this.extu(long ? B('or', 'i32', n, { k: 'sel', t: 'i32', c: long, a: I(-(2 ** 31)), b: I(0) }) : n),
     );
   }
+  // the two numbers before a long list. In the pool they are negative, so that no row number is: see `rt_shift`
+  noted(e) {
+    return B('xor', 'i32', e, I(-1));
+  }
   holesAt(P, at) {
-    return this.tmp(LD('i32', this.items(P, B('sub', 'i32', at, I(1))), 0));
+    return this.tmp(this.noted(LD('i32', this.items(P, B('sub', 'i32', at, I(1))), 0)));
   }
   firstAt(P, at) {
-    return this.tmp(LD('i32', this.items(P, B('sub', 'i32', at, I(2))), 0));
+    return this.tmp(this.noted(LD('i32', this.items(P, B('sub', 'i32', at, I(2))), 0)));
   }
   // how many rows are in the list
   size(P, x) {
@@ -4336,7 +4340,7 @@ export class Lower {
           h = this.tmp(B('add', 'i32', this.holesAt(P, at), I(1))),
           note = (i, e) => put(P.row, this.tmp(U('w2r', 'r', i)), e);
         note(B('add', 'i32', at, B('add', 'i32', k, I(1))), NIL);
-        note(B('sub', 'i32', at, I(1)), U('w2r', 'r', h));
+        note(B('sub', 'i32', at, I(1)), U('w2r', 'r', this.tmp(this.noted(h))));
         this.iff(cmp('eq', k, this.firstAt(P, at)), () => {
           const i = this.loc('i32');
           this.set(i, k);
@@ -4348,7 +4352,7 @@ export class Lower {
               this.br(top);
             }),
           );
-          note(B('sub', 'i32', at, I(2)), U('w2r', 'r', i));
+          note(B('sub', 'i32', at, I(2)), U('w2r', 'r', this.tmp(this.noted(i))));
         });
         if (this.trail)
           this.iff(cmp('ge', h, B('sub', 'i32', n, B('shr', 'i32', n, I(2)))), () =>
@@ -4397,7 +4401,7 @@ export class Lower {
         at = this.place(x),
         p = this.items(P, at),
         n = this.pack(p, this.used(x), p, (r, i, k) => this.cst(pos, r, k));
-      for (const i of [1, 2]) this.st('i32', this.items(P, B('sub', 'i32', at, I(i))), 0, I(0));
+      for (const i of [1, 2]) this.st('i32', this.items(P, B('sub', 'i32', at, I(i))), 0, I(-1));
       this.cst(list, t, this.listAt(at, n, I(1)));
     });
   }
@@ -4438,7 +4442,7 @@ export class Lower {
       this.setRoom(q, room);
       this.gset(P.n, B('add', 'i32', B('add', 'i32', at, room), I(1)));
       this.iff(long, () => {
-        for (const i of [1, 2]) this.st('i32', this.items(P, B('sub', 'i32', at, I(i))), 0, I(0));
+        for (const i of [1, 2]) this.st('i32', this.items(P, B('sub', 'i32', at, I(i))), 0, I(-1));
       });
       this.iff(n, () => {
         const p = this.items(P, this.place(x)),
@@ -4567,8 +4571,18 @@ export class Lower {
             this.set(m, n);
             this.setRoom(to, room);
             this.iff(long, () => {
-              this.st('i32', cell(q, this.tmp(B('sub', 'i32', i0, I(1)))), 0, u ? this.holesAt(P, at) : I(0));
-              this.st('i32', cell(q, this.tmp(B('sub', 'i32', i0, I(2)))), 0, u ? this.firstAt(P, at) : I(0));
+              this.st(
+                'i32',
+                cell(q, this.tmp(B('sub', 'i32', i0, I(1)))),
+                0,
+                u ? this.noted(this.holesAt(P, at)) : I(-1),
+              );
+              this.st(
+                'i32',
+                cell(q, this.tmp(B('sub', 'i32', i0, I(2)))),
+                0,
+                u ? this.noted(this.firstAt(P, at)) : I(-1),
+              );
             });
             const copy = () =>
               this.forN(n, i => this.setItem(to, i, this.tmp(this.item(p, i))), 'i32', { indep: true });
@@ -5196,6 +5210,44 @@ export class Lower {
           this.gset(T.ho, this.call('rt_holes', 'p', [{ k: 'cptr', t: 'p', c: T.dead }, T.n, T.nd]));
           this.gset(T.rm, this.call('rt_renumber', 'p', [T.ho, T.nd, T.n]));
         });
+      // every number of a row of T among the n in this column gets its new value. `links`: a link to a row that goes
+      // becomes `none`
+      const shift = (c, n, T, rows, links) =>
+        this.callv('rt_shift', [{ k: 'cptr', t: 'p', c }, n, T.ho, T.nd, T.rm, rows, I(links ? 1 : 0)]);
+      // Few rows go? Then each leaves the `back` lists that it is in, and one pass over all lists corrects the numbers.
+      // That takes a third of the time that it takes to go from list to list. With more rows it wouldn't: see
+      // `rt_shift`. And long lists are quick to go through as they are
+      const cut = new Map();
+      for (const T of all)
+        for (const f of T.d.fields)
+          if (f.back) {
+            const R = this.tmap.get(f.link.owner),
+              k = this.loc('i32');
+            if (!R.mortal || !R.used) continue;
+            cut.set(f, k);
+            this.set(
+              k,
+              this.tidy
+                ? B(
+                    'and',
+                    'i32',
+                    cmp('le', R.nd, I(12)),
+                    cmp('lt', this.ext(R.n), B('mul', 'i64', this.ext(T.n), J(this.long))),
+                  )
+                : I(1),
+            );
+            this.iff(R.nd, () =>
+              this.iff(k, () =>
+                holes(R, r => {
+                  const t = this.tmp(CO(R.f.get(f.link)[0], r)),
+                    go = () => this.callv(this.cutFn(f.link), [r, t]);
+                  this.iff(cmp('ne', t, NIL), () =>
+                    T.mortal ? this.iff(this.not(this.tmp(CO(T.dead, t))), go) : go(),
+                  );
+                }),
+              ),
+            );
+          }
       // 3. repair links stored in columns
       for (const R of all)
         for (const f of fields(R)) {
@@ -5207,6 +5259,7 @@ export class Lower {
             const T = this.tmap.get((t.k === 'link' ? t : t.of).table);
             if (!T.used) continue;
             this.iff(cmp('ne', T.rm, NULL), () => {
+              if (cs[0].store.size === 4) return shift(cs[0], R.n, T, T.n, true);
               const m = this.tmp(T.rm);
               this.forN(
                 this.tmp(R.n),
@@ -5308,7 +5361,7 @@ export class Lower {
             const R = this.tmap.get(f.link.owner),
               { list, pool } = T.f.get(f);
             if (!R.mortal || !R.used) continue;
-            this.iff(R.nd, () => {
+            const each = () => {
               const m = this.tmp(R.rm),
                 now = r => this.tmp({ k: 'ld', t: 'r', w: 'r', p: { k: 'ea', t: 'p', p: m, i: r, st: 4 }, off: 0 });
               this.forN(this.tmp(T.n), t => {
@@ -5339,8 +5392,13 @@ export class Lower {
                         },
                         'i32',
                       );
-                      this.st('i32', this.items(pool, B('sub', 'i32', at, I(1))), 0, B('sub', 'i32', n, k));
-                      this.st('i32', this.items(pool, B('sub', 'i32', at, I(2))), 0, first);
+                      this.st(
+                        'i32',
+                        this.items(pool, B('sub', 'i32', at, I(1))),
+                        0,
+                        this.noted(this.tmp(B('sub', 'i32', n, k))),
+                      );
+                      this.st('i32', this.items(pool, B('sub', 'i32', at, I(2))), 0, this.noted(first));
                       this.iff(cmp('lt', k, B('sub', 'i32', n, k)), () => this.callv(this.closeFn(f.link), [t]));
                     },
                     () => {
@@ -5358,7 +5416,10 @@ export class Lower {
                   );
                 });
               });
-            });
+            };
+            this.iff(R.nd, () =>
+              this.iff(cut.get(f), () => shift(pool.row, pool.n, R, this.tmp(B('add', 'i32', R.n, R.nd))), each),
+            );
           }
       // 7. rebuild key indexes that involve a table that changed
       for (const T of all)

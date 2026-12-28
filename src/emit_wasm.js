@@ -64,6 +64,7 @@ export const RTSIG = {
   rt_hidden: S('p r i32', 'i32'),
   rt_marked: S('p i32 i32 p i32', 'p'),
   rt_renumber: S('p i32 i32', 'p'),
+  rt_shift: S('p i32 p i32 p i32 i32'),
   rt_compact: S('p i32 p i32 i32'),
   rt_unlist: S('p i32 r'),
   rt_div: S('i64 i64 i32', 'i64'),
