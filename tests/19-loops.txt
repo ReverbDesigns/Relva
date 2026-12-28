@@ -415,3 +415,48 @@ go(mut e, new A(2))
 //! may have been deleted by a `commit`
 //! `go` with `A`, `A`
 //0 `go` with `B`
+=== a `break` after a `commit` leaves the loop without the row
+table A { n: int }
+var a = new A(1)
+for round in 1..=3 {
+  clear A
+  commit
+  if round == 2 { break }
+  a = new A(round)
+}
+print(a.n)
+//! `a` may have been deleted by a `commit`
+=== a `break` after a `commit` leaves the loop without the row, and the program looks first
+table A { n: int }
+var a = new A(1)
+for round in 1..=3 {
+  clear A
+  commit
+  if round == 2 { break }
+  a = new A(round)
+}
+if let a = a { print(a.n) } else { print("gone") }
+//> gone
+=== `insert` reads its place before the value makes a new row, and the round before took the old one
+table A { n: int }
+var a = new A(1)
+for round in 0..2 {
+  var l = [3, 4]
+  l.insert(a.n % 2, if round == 0 { a = new A(5); 7 } else { a = new A(6); 8 })
+  print(l)
+  clear A
+  commit
+}
+//! `a` may have been deleted by a `commit`
+=== `insert` reads its place before the value makes a new row, and looks first
+table A { n: int }
+var a = new A(1)
+for round in 0..2 {
+  var l = [3, 4]
+  l.insert(if let b = a { b.n % 2 } else { 0 }, if round == 0 { a = new A(5); 7 } else { a = new A(6); 8 })
+  print(l)
+  clear A
+  commit
+}
+//> [3, 7, 4]
+//> [8, 3, 4]
