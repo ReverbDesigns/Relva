@@ -122,6 +122,7 @@ Deleting the flock takes the bird along, because `flock: Flock` has no `?`. Noth
 |---|---|---|---|
 | After a `commit`, you look before you use a link | `check.js`: `findCommits()`, `onCommit()` | | `03-refused.txt` |
 | A row that nothing in the program deletes needs no check | `check.js`: `insist()`, `settleDeletions()`, and a second look in `checkFiles()` | | `17-handed-over.txt`, `18-without-types.txt`, `stays.mjs` |
+| In a loop, a row needs no check if every round brings one back | `check.js`: `begins()`, `ends()`, and a further look in `checkFiles()` | | `19-loops.txt`, `stays.mjs` |
 | A deleted row takes along what needs it, and every link is repaired | `check.js`: `dies()`, `takesAlong()` | `lower.js`: `genCascade()`, `genCommit()`, `repair()` | `02-tables.txt`, `14-cascade.txt`, `fuzz.mjs` |
 | No row of a `lasting` table is ever deleted, except in a question that takes it back | `check.js`: `settleDeletions()`, `happening()`, `mustLast()` | | `03-refused.txt`, `17-handed-over.txt`, `stays.mjs` |
 | `reject` takes back every change | `check.js`: `eAttempt()`, `sReject()` | `lower.js`: `undoOf()`, `touch()`, `tryOut()` | `08-undo.txt`, `fuzz.mjs`, `trials.mjs` |

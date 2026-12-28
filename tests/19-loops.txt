@@ -1,0 +1,392 @@
+=== a loop hands its row to a function that commits, in every round
+table A { n: int }
+fn renew(mut x: A) { let k = x.n; delete x; commit; x = new A(k + 5) }
+var d = new A(1)
+for i in 0..3 { renew(mut d); print(d.n) }
+print(d.n)
+for i in 0..2 { print(d.n); d.renew() }
+//> 6
+//> 11
+//> 16
+//> 16
+//> 16
+//> 21
+=== a loop deletes its row, commits, and makes a new one
+table A { n: int }
+var d = new A(1)
+for i in 0..3 { let k = d.n; delete d; commit; d = new A(k + 5) }
+print(d.n)
+for i in 0..2 { print(d.n); delete d; commit; d = new A(i) }
+print(d.n)
+//> 16
+//> 16
+//> 0
+//> 1
+=== every way through a round makes a new row
+table A { n: int }
+var d = new A(1)
+for i in 0..4 {
+  let k = d.n
+  delete d
+  commit
+  if i == 0 { d = new A(k + 1); continue }
+  match i { 1 => { d = new A(k + 10) }; _ => { d = new A(k + 100) } }
+  if i == 2 { continue }
+  print(i, d.n)
+}
+print(d.n)
+//> 1 12
+//> 3 212
+//> 212
+=== only some rounds commit
+table A { n: int }
+fn renew(mut x: A) { let k = x.n; delete x; commit; x = new A(k + 5) }
+var d = new A(1)
+for i in 0..4 { if i % 2 == 0 { renew(mut d) }; print(d.n) }
+//> 6
+//> 6
+//> 11
+//> 11
+=== `while` asks a row that each round makes anew
+table A { n: int }
+fn renew(mut x: A) { let k = x.n; delete x; commit; x = new A(k + 5) }
+fn half(n: int) -> int? = if n > 1 { n / 2 } else { none }
+var d = new A(1)
+while d.n < 20 { renew(mut d) }
+print(d.n)
+while let h = half(d.n) and d.n > 3 { delete d; commit; d = new A(h) }
+print(d.n)
+//> 21
+//> 2
+=== `while true` is left only where the row is there
+table A { n: int }
+var d = new A(1)
+while true { if d.n > 20 { break }; let k = d.n; delete d; commit; d = new A(k * 2) }
+print(d.n)
+while true { let k = d.n; delete d; commit; d = new A(k / 2); if k < 9 { break }; clear A; commit; d = new A(k / 2) }
+print(d.n)
+//> 32
+//> 4
+=== the row was gone before a loop, and may be asked about after it
+table A { n: int }
+var d = new A(1)
+clear A
+commit
+while true { clear A; commit; d = new A(7); break }
+print(if let x = d { x.n } else { 0 })
+//> 7
+=== after a commit without a new row, there is no other round
+table A { n: int }
+fn first_one(x: A) -> int { for i in 0..3 { let k = x.n; clear A; commit; return k + i }; return 0 }
+var d = new A(1)
+for i in 0..3 { print(d.n); clear A; commit; break }
+d = new A(2)
+for i in 0..3 { print(d.n); if i < 1 { continue }; clear A; commit; break }
+let k = first_one(new A(5))
+print(k)
+//> 1
+//> 2
+//> 2
+//> 5
+=== loops in loops
+table A { n: int }
+fn renew(mut x: A) { let k = x.n; delete x; commit; x = new A(k + 5) }
+var d = new A(1)
+for i in 0..2 { for j in 0..2 { renew(mut d) }; print(d.n); renew(mut d) }
+print(d.n)
+for i in 0..2 { let k = d.n; for j in 0..2 { clear A; commit }; d = new A(k + 1) }
+print(d.n)
+//> 11
+//> 26
+//> 31
+//> 33
+=== a loop in a function that hands its row back
+table A { n: int }
+fn whole(mut x: A) { for i in 0..3 { let k = x.n; delete x; commit; x = new A(k + 5) } }
+fn some(mut x: A) { for i in 0..3 { let k = x.n; delete x; commit; x = new A(k + 5); if k > 20 { return } } }
+fn deep(mut x: A, k: int) { if k == 0 { return }; for i in 0..2 { let q = x.n; delete x; commit; x = new A(q + 1); deep(mut x, k - 1) } }
+var d = new A(1)
+whole(mut d)
+print(d.n)
+some(mut d)
+print(d.n)
+deep(mut d, 3)
+print(d.n)
+//> 16
+//> 26
+//> 40
+=== a loop hands rows back where nothing says what type they have
+table A { n: int }
+table B { n: int }
+fn renew(mut x) { let k = x.n; delete x; commit; x = new A(k + 5) }
+fn go(mut x, n) { for i in 0..n { print(x.n); renew(mut x) } }
+var d = new A(1)
+go(mut d, 2)
+print(d.n)
+//> 1
+//> 6
+//> 11
+=== a struct with the row in it is made anew in every round
+table A { n: int }
+struct S { a: A, k: int }
+var s = S(new A(1), 2)
+for i in 0..3 { let n = s.a.n + s.k; delete s.a; commit; s = S(new A(n), i) }
+print(s.a.n, s.k)
+//> 4 2
+=== a question in a loop, and a loop in a question
+table A { n: int }
+fn renew(mut x: A) { let k = x.n; delete x; commit; x = new A(k + 5) }
+var d = new A(1)
+for i in 0..2 { let q = attempt { delete d; commit; reject len(A) }; print(q, d.n); renew(mut d) }
+print(attempt { for i in 0..3 { renew(mut d) }; reject d.n }, d.n)
+//> 0 1
+//> 0 6
+//> 26 11
+=== a loop in a question renews its row, and only questions delete any
+table A { n: int }
+var d = new A(1)
+commit
+let q = attempt {
+  var s = 0
+  for i in 0..3 { s = s * 10 + d.n; clear A; commit; d = new A(i + 2) }
+  reject s * 10 + d.n
+}
+print(q, d.n)
+//> 1234 1
+=== a loop in a question goes on before its commit, and there was a commit before the question
+table A { n: int }
+var d = new A(1)
+commit
+let q = attempt {
+  var s = 0
+  for i in 0..4 { s = s * 10 + d.n; if i < 2 { continue }; clear A; commit; d = new A(i) }
+  reject s * 10 + d.n
+}
+print(q, d.n)
+//> 11123 1
+=== a row that every round makes anew may be asked about all the same
+table A { n: int }
+var d = new A(1)
+var e = new A(9)
+for i in 0..2 {
+  if let x = d { print(x.n) }
+  print(d.n, if let y = e { y.n } else { -1 })
+  clear A
+  commit
+  d = new A(i)
+}
+if let x = d { print(x.n) }
+//> 1
+//> 1 9
+//> 0
+//> 0 -1
+//> 1
+=== one way through a round makes no new row
+table A { n: int }
+var d = new A(1)
+for i in 0..4 {
+  print(d.n)
+  delete first(A)!
+  commit
+  if i != 1 { d = new A(2) }
+}
+//! line 4:
+//! `d` may have been deleted by a `commit`
+=== `continue` before the new row
+table A { n: int }
+var d = new A(1)
+for i in 0..4 {
+  print(d.n)
+  clear A
+  commit
+  if i == 1 { continue }
+  d = new A(2)
+}
+//! line 4:
+//! `d` may have been deleted by a `commit`
+=== `break` before the new row, and the row is used after the loop
+table A { n: int }
+var d = new A(1)
+for i in 0..4 {
+  print(d.n)
+  clear A
+  commit
+  if i == 1 { break }
+  d = new A(2)
+}
+print(d.n)
+//! line 10:
+//! `d` may have been deleted by a `commit`
+//0 line 4:
+=== `while true` is left right after a commit
+table A { n: int }
+var d = new A(1)
+while true { clear A; commit; break }
+print(d.n)
+//! line 4:
+//! `d` may have been deleted by a `commit`
+=== another commit after the new row
+table A { n: int }
+var d = new A(1)
+for i in 0..4 {
+  print(d.n)
+  d = new A(2)
+  clear A
+  commit
+}
+//! line 4:
+//! `d` may have been deleted by a `commit`
+=== an old row comes back under another name
+table A { n: int }
+var d = new A(1)
+for i in 0..4 { let e = d; delete d; commit; d = e }
+//! `e` may have been deleted by a `commit`
+=== rows go from one variable to the next, round by round
+table A { n: int }
+var d = new A(1)
+var e = new A(2)
+var f = new A(3)
+for i in 0..4 {
+  print(d.n)
+  d = e
+  e = f
+  delete f
+  commit
+  f = new A(4)
+}
+//! `e` may have been deleted by a `commit`
+//! `d` may have been deleted by a `commit`
+//0 `f` may
+=== an old row comes back in a struct
+table A { n: int }
+struct S { a: A, k: int }
+var s = S(new A(1), 1)
+for i in 0..4 { let c = s; delete s.a; commit; s = c }
+//! `c` may have been deleted by a `commit`
+=== a new row for another variable of the same name
+table A { n: int }
+var d = new A(1)
+for i in 0..4 { print(d.n); clear A; commit; if i > 0 { var d = new A(3); d = new A(4) } }
+//! `d` may have been deleted by a `commit`
+=== each round makes one row anew, but not the other one
+table A { n: int }
+var d = new A(1)
+let e = new A(2)
+for i in 0..4 { print(d.n, e.n); clear A; commit; d = new A(3) }
+//! `e` may have been deleted by a `commit`
+//0 `d` may
+=== a part of a struct is handed back, but not its row
+table A { n: int }
+struct S { a: A, k: int }
+fn up(mut k: int) { clear A; commit; k += 1 }
+var s = S(new A(1), 1)
+for i in 0..4 { print(s.a.n); up(mut s.k) }
+//! `s` may have been deleted by a `commit`
+=== the row was gone before the loop
+table A { n: int }
+var d = new A(1)
+clear A
+commit
+for i in 0..2 { print(d.n); clear A; commit; d = new A(3) }
+//! line 5:
+//! `d` may have been deleted by a `commit`
+=== the row was gone before a loop that may have no rounds
+table A { n: int }
+var d = new A(1)
+clear A
+commit
+for i in 0..len(A) { clear A; commit; d = new A(3) }
+print(d.n)
+//! line 6:
+//! `d` may have been deleted by a `commit`
+=== an inner loop is left without the row
+table A { n: int }
+var d = new A(1)
+for i in 0..3 { print(d.n); while true { clear A; commit; if i == 1 { break }; d = new A(4) } }
+//! `d` may have been deleted by a `commit`
+=== an inner loop goes on without the row
+table A { n: int }
+var d = new A(1)
+for i in 0..3 { print(d.n); for j in 0..3 { clear A; commit; if i == j { continue }; d = new A(4) } }
+//! `d` may have been deleted by a `commit`
+=== the new row is in an inner loop that may have no rounds
+table A { n: int }
+var d = new A(1)
+for i in 0..3 { print(d.n); clear A; commit; for j in 0..i { d = new A(4) } }
+//! `d` may have been deleted by a `commit`
+=== the condition of a `while` commits, and then the loop ends
+table A { n: int }
+fn more(i: int) -> bool { delete a for a in A; commit; return i < 3 }
+var d = new A(1)
+var i = 0
+while more(i) { d = new A(i); i += 1 }
+print(d.n)
+//! line 6:
+//! `d` may have been deleted by a `commit`
+=== the condition of a `while` commits, and then a round begins
+table A { n: int }
+fn more(i: int) -> bool { delete a for a in A; commit; return i < 3 }
+var d = new A(1)
+var i = 0
+while more(i) {
+  print(d.n)
+  d = new A(i)
+  i += 1
+}
+//! line 6:
+//! `d` may have been deleted by a `commit`
+=== `while let` commits, and then the loop ends
+table A { n: int }
+fn next(i: int) -> int? { clear A; commit; return if i < 3 { i } else { none } }
+var d = new A(1)
+var i = 0
+while let x = next(i) { d = new A(x); i += 1 }
+print(d.n)
+//! line 6:
+//! `d` may have been deleted by a `commit`
+=== only the second condition of a `while` makes a new row
+table A { n: int }
+fn next(i: int) -> int? { clear A; commit; return if i < 3 { i } else { none } }
+var d = new A(1)
+var i = 0
+while let x = next(i) and if x > 1 { d = new A(4); true } else { d = new A(6); true } { print(d.n); i += 1 }
+print(d.n)
+//! line 6:
+//! `d` may have been deleted by a `commit`
+//0 line 5:
+=== a question commits, and asks for the row before it ends
+table A { n: int }
+var d = new A(1)
+for i in 0..3 { print(attempt { delete d; commit; reject d.n }); clear A; commit; d = new A(i) }
+//! `d` may have been deleted by a `commit`
+=== a loop in a question leaves its row gone
+table A { n: int }
+var d = new A(1)
+commit
+print(attempt { for i in 0..3 { clear A; commit; if i == 1 { d = new A(3) } }; reject d.n })
+//! `d` may have been deleted by a `commit`
+=== a loop in a question makes one row anew, but not the other one, and there was a commit before the question
+table A { n: int }
+var d = new A(1)
+var e = new A(2)
+commit
+print(attempt { var s = 0; for i in 0..3 { s += d.n + e.n; clear A; commit; e = new A(i) }; reject s })
+//! `d` may have been deleted by a `commit`
+//0 `e` may
+=== a function hands its row back out of the middle of a round
+table A { n: int }
+fn f(mut x: A) { for i in 0..3 { delete x; commit; if i == 2 { return }; x = new A(5) } }
+var d = new A(1)
+f(mut d)
+//! `x` may have been deleted by a commit, but it is handed back to the caller here
+=== a round without a new row, in a function without types
+table A { n: int }
+table B { n: int }
+fn go(mut x, y) { for i in 0..3 { print(x.n); clear A; commit; if i != 1 { x = y } } }
+var d = new B(1)
+go(mut d, new B(2))
+var e = new A(1)
+go(mut e, new A(2))
+//! may have been deleted by a `commit`
+//! `go` with `A`, `A`
+//0 `go` with `B`

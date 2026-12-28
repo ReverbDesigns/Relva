@@ -2984,6 +2984,10 @@ function slips(a, b) {
 // all is known only at the end. So if the program is refused, it is looked at again, and there a row that can't be gone
 // is an `A`. That begins with the deletions that are certain, and goes on until a look finds no other ones. What the
 // very first look accepts stays as it is
+//
+// If that is not enough, and a loop commits, it is looked at once more. Up to here every row was in doubt at the start of a
+// round. Now it is there, if it was there before the loop. Each look sees whether every way through a round brings it
+// back. If one doesn't, that goes into `lost`, and the next look knows it
 function checkFiles(files, js) {
   const look = again => {
       const ck = new Checker(files, again);
@@ -2995,19 +2999,23 @@ function checkFiles(files, js) {
     going = first.errors.length ? first.certain() : null;
   if (!going) return first;
   const tries = [];
-  for (const empties of first.empties.size ? [new Set(), first.empties] : [new Set()]) {
-    const known = { going: new Set(going), during: new Map(), empties };
-    let ck;
-    do ck = look(known);
-    while (ck.tell(known));
-    if (!ck.errors.length) return ck;
-    tries.push(ck);
-  }
+  for (const lost of [...(going.some ? [false] : []), ...(first.rounds ? [true] : [])])
+    for (const empties of first.empties.size ? [new Set(), first.empties] : [new Set()]) {
+      const known = { going: new Set(going.all), during: new Map(), empties, lost: lost ? new Map() : null };
+      let ck;
+      do ck = look(known);
+      while (ck.tell(known));
+      if (!ck.errors.length) return ck;
+      tries.push(ck);
+    }
   // It has mistakes either way. If one of them was only about a row that can't be gone, the second look knows better
   const [best] = tries.sort((a, b) => said(a).length - said(b).length),
     same = said(best);
   return said(first).every(e => same.includes(e)) ? first : best;
 }
+
+// stands with the `attempt`s in `fx.weak`, if there really was a `commit`, and not only a loop with one that begins a round
+const TAKEN = {};
 
 class Checker {
   constructor(files, again = null) {
@@ -3017,6 +3025,8 @@ class Checker {
     this.asks = new Set(); // the types of what may be gone after a `commit`, if this statement uses it
     this.stays = new Set(); // the same for all statements with a mistake
     this.handed = new Set(); // and the types of what a function has handed back
+    this.rounds = false; // does a loop bring back a row in every round, that is in doubt when a round begins?
+    this.lost = new Map(); // for each loop where variables stand that a round can leave without their row
     for (const m of files)
       Object.assign(m, { types: new Map(), variants: new Map(), fns: new Map(), consts: new Map() });
     this.mod = files[0];
@@ -3108,11 +3118,12 @@ class Checker {
     if (!this.stays.size) return null;
     const own = this.strikes.filter(s => s.fx.inst === this.main && !s.on.size && !s.table.lasting),
       gone = this.goAlong(new Set(own.map(s => s.table)), true);
-    return [...this.stays].some(t => this.handed.has(t) || !this.dies(t, gone)) ? [...gone].map(t => t.ast) : null;
+    const some = [...this.stays].some(t => this.handed.has(t) || !this.dies(t, gone));
+    return some || this.rounds ? { some, all: [...gone].map(t => t.ast) } : null;
   }
   // Adds to `known` which tables lose rows for good, and which ones only in questions: in what functions and `attempt`s
   // that can be. Is any of it new?
-  tell({ going, during }) {
+  tell({ going, during, lost }) {
     let news = false;
     const add = (set, x) => {
       if (set.has(x)) return;
@@ -3125,6 +3136,11 @@ class Checker {
       for (const i of fns) add(during.get(t.ast).fns, i.decl);
       for (const l of ls) add(during.get(t.ast).ls, l.at);
     }
+    if (lost)
+      for (const [at, vs] of this.lost) {
+        if (!lost.has(at)) lost.set(at, new Set());
+        for (const v of vs) add(lost.get(at), v);
+      }
     return news;
   }
   // In the second look: is the row in `v` surely there? `at` is where a `commit` could have taken it, see `fx.weak`
@@ -4050,7 +4066,7 @@ class Checker {
         );
     }
     const roots = this.liveVars().filter(v => this.ty.hasLink(v.t)),
-      at = this.here().on;
+      at = this.here().on.add(TAKEN);
     for (const v of roots)
       if (this.ty.fragile(v.t)) {
         this.fx.weak.set(v, at);
@@ -4075,9 +4091,11 @@ class Checker {
         v.weakPos ??= pos;
       }
   }
-  loop(info, asts, f, after) {
+  loop(info, at, asts, f, after) {
     // anything the loop might delete has to be treated as deleted from the first iteration on
-    if (this.mayCommit(asts)) {
+    const commits = this.mayCommit(asts),
+      was = this.save().weak;
+    if (commits) {
       if (info.walks) {
         let p = null;
         const look = x => {
@@ -4094,14 +4112,41 @@ class Checker {
         this.onCommit(p.pos, p.k === 'Commit' ? '`commit`' : `\`${p.f.n}\` commits, so it`);
       }
       this.weaken(asts[0]?.pos);
+      this.begins(at, was);
     }
     const s = this.save();
+    Object.assign(info, { breaks: [], nexts: [] });
     this.fx.loops.push(info);
     const r = f();
     this.fx.loops.pop();
-    this.load(s);
+    if (commits) this.ends(info, at, s);
+    else this.load(s);
     after?.(r);
     return r;
+  }
+  // When a round of a loop that commits begins, every row is in doubt. But if the look relies on rounds that bring their
+  // rows back, each is as sure as before the loop, or as one that a function has just handed back
+  begins(at, was) {
+    const lost = this.again?.lost;
+    for (const v of this.fx.weak.keys())
+      if (lost && !lost.get(at)?.has(v.pos)) this.fx.weak.set(v, was.get(v) ?? false);
+  }
+  // After such a loop: did each round bring back what was there when it began (`s`)? The loop is left where a round
+  // begins, in a `while` after its condition, and at each `break`
+  ends(info, at, s) {
+    const rounds = [...info.nexts, this.save()].filter(e => !e.dead),
+      ways = [info.out ?? s, ...info.breaks];
+    this.load(s);
+    for (const [v, on] of s.weak) {
+      const more = es => es.flatMap(e => [...(e.weak.get(v) || [])]).filter(x => !on || !on.has(x)),
+        gone = more(rounds);
+      if (gone.length) {
+        if (!this.lost.has(at)) this.lost.set(at, new Set());
+        this.lost.get(at).add(v.pos);
+      } else if (!this.again) this.rounds = true;
+      const all = [...gone, ...more(ways)];
+      if (all.length) this.fx.weak.set(v, new Set([...(on || []), ...all]));
+    }
   }
 
   // ---- blocks and statements
@@ -4303,12 +4348,16 @@ class Checker {
     });
   }
   sWhile(s) {
+    const info = {};
     return this.loop(
-      {},
+      info,
+      s,
       [...s.conds.map(c => c.e), s.body],
       () =>
         this.scoped(() => {
-          const conds = this.conds(s.conds, true);
+          const conds = this.conds(s.conds.slice(0, 1), true);
+          info.out = this.save(); // as for `if`
+          conds.push(...this.conds(s.conds.slice(1), false));
           return { s: 'While', conds, b: this.block(s.body, null, false) };
         }),
       r => {
@@ -4459,7 +4508,7 @@ class Checker {
     }
     const src = this.source(g, !s.par);
     src.down = !!g.down;
-    return this.loop({ walks: src.walks }, [g.where, s.body], () =>
+    return this.loop({ walks: src.walks }, s, [g.where, s.body], () =>
       this.scoped(() => {
         if (g.vars.length > 1) {
           src.iv = this.declare(g.vars[0], INT, g.pos);
@@ -4549,6 +4598,7 @@ class Checker {
         s.pos,
         l.answers ? 'its answer goes after `reject`, as in `reject 0`' : 'finish the block first, or `reject` it',
       );
+    l[k === 'Break' ? 'breaks' : 'nexts'].push(this.save());
     this.fx.dead = true;
     return { s: k, pos: s.pos };
   }
