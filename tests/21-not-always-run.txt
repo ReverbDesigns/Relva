@@ -1,0 +1,433 @@
+=== a part that may not run makes a row, and the row is checked afterwards
+table A { n: int }
+fn go(k: int) -> int {
+  var d = new A(1)
+  clear A
+  commit
+  var xs = [x for x in 0..k]
+  var s = 0
+  let a = k > 0 and (if k > 5 { d = new A(4); d.n > 9 } else { d = new A(6); d.n > 5 })
+  s = s * 10 + (if let x = d { x.n } else { 0 })
+  clear A
+  commit
+  let b = sum((if k > 5 { d = new A(4); d.n } else { d = new A(6); d.n }) for x in xs)
+  s = s * 10 + (d?.n ?? 1)
+  clear A
+  commit
+  let c = first(xs) ?? (if k > 5 { d = new A(4); d.n } else { d = new A(7); d.n })
+  s = s * 10 + (d?.n ?? 2)
+  clear A
+  commit
+  assert(k >= 0, "{(if k > 5 { d = new A(4); d.n } else { d = new A(6); d.n })}")
+  s = s * 10 + (d?.n ?? 3)
+  print(a, b, c)
+  return s
+}
+let zero = go(0)
+print(zero)
+let two = go(2)
+print(two)
+//> false 0 7
+//> 173
+//> true 12 0
+//> 6623
+=== a part that may not run makes a new row where one was already
+table A { n: int }
+var d = new A(1)
+let q = d.n > 5 and (if d.n > 7 { d = new A(4); true } else { d = new A(6); true })
+print(d.n)
+let r = d.n < 5 and (if d.n > 7 { d = new A(4); true } else { d = new A(6); true })
+print(d.n)
+clear A
+commit
+//> 1
+//> 6
+=== a part that may not run returns, and the function goes on
+fn f(x: int) -> int {
+  let q = x > 5 and (if x > 7 { return 1 } else { return 2 })
+  let r = x > 3 or (if x > 1 { return 3 } else { return 4 })
+  return 5
+}
+print(f(9), f(6), f(4), f(2), f(0))
+//> 1 2 5 3 4
+=== a part that may not run leaves the round, and the round goes on
+var s = 0
+for i in 0..6 {
+  let q = i == 1 and (if s > 100 { continue } else { continue })
+  let r = i < 4 or (if s > 100 { break } else { break })
+  s = s * 10 + i
+}
+print(s)
+//> 23
+=== a part that may not run leaves the round after a commit, with a new row or before one is gone
+table A { n: int }
+var d = new A(1)
+for i in 0..4 {
+  print(d.n)
+  let q = i == 0 and (if d.n > 5 { continue } else { continue })
+  clear A
+  commit
+  let r = i == 1 and (if i > 5 { d = new A(20); continue } else { d = new A(30); continue })
+  d = new A(i)
+}
+print(d.n)
+//> 1
+//> 1
+//> 30
+//> 2
+//> 3
+=== a part that may not run rejects, and so does the end
+table A { n: int }
+let z = new A(8)
+let q = attempt {
+  clear A
+  commit
+  let r = len(A) > 5 and (if len(A) > 9 { reject 1 } else { reject 2 })
+  reject 3
+}
+print(q, len(A), z.n)
+//> 3 1 8
+=== the right side runs first, and named values in the order of the parameters
+table A { n: int }
+fn two(a: int, b: int) -> int = a * 100 + b
+var l = [1, 2, 3]
+var d = new A(1)
+clear A
+commit
+l[(if l[0] > 0 { d = new A(4); 0 } else { d = new A(6); 0 })] += 5
+print(l, d.n)
+clear A
+commit
+print(two(a: (if l[0] > 0 { d = new A(7); 1 } else { d = new A(6); 1 }), b: d.n))
+clear A
+commit
+print(two(b: (if l[0] > 0 { d = new A(8); 1 } else { d = new A(6); 1 }), a: 3), d.n)
+//> [6, 2, 3] 4
+//> 107
+//> 301 8
+=== a part that may not run leaves a round with its row gone
+table A { n: int }
+var d = new A(1)
+for i in 0..4 {
+  print(d.n)
+  clear A
+  commit
+  let r = i == 1 and (if i > 5 { continue } else { continue })
+  d = new A(i)
+}
+//! line 4:
+//! `d` may have been deleted by a `commit`
+=== a part that may not run: behind `and`
+table A { n: int }
+var l = [1, 2, 3]
+var none_of: [int] = []
+var d = new A(1)
+clear A
+commit
+let q = l[0] > 5 and (if l[0] > 0 { d = new A(4); true } else { d = new A(6); true })
+print(d.n)
+//! line 8:
+//! `d` may have been deleted by a `commit`
+=== a part that may not run: behind `or`
+table A { n: int }
+var l = [1, 2, 3]
+var none_of: [int] = []
+var d = new A(1)
+clear A
+commit
+let q = l[0] > 0 or (if l[0] > 0 { d = new A(4); true } else { d = new A(6); true })
+print(d.n)
+//! line 8:
+//! `d` may have been deleted by a `commit`
+=== a part that may not run: behind `??`
+table A { n: int }
+var l = [1, 2, 3]
+var none_of: [int] = []
+var d = new A(1)
+clear A
+commit
+let q = first(l) ?? (if l[0] > 0 { d = new A(4); 2 } else { d = new A(6); 2 })
+print(d.n)
+//! line 8:
+//! `d` may have been deleted by a `commit`
+=== a part that may not run: in a list made from nothing
+table A { n: int }
+var l = [1, 2, 3]
+var none_of: [int] = []
+var d = new A(1)
+clear A
+commit
+let q = [(if l[0] > 0 { d = new A(4); 2 } else { d = new A(6); 2 }) for x in none_of]
+print(d.n)
+//! line 8:
+//! `d` may have been deleted by a `commit`
+=== a part that may not run: in a sum over nothing
+table A { n: int }
+var l = [1, 2, 3]
+var none_of: [int] = []
+var d = new A(1)
+clear A
+commit
+let q = sum((if l[0] > 0 { d = new A(4); 2 } else { d = new A(6); 2 }) for x in none_of)
+print(d.n)
+//! line 8:
+//! `d` may have been deleted by a `commit`
+=== a part that may not run: in the condition of a list
+table A { n: int }
+var l = [1, 2, 3]
+var none_of: [int] = []
+var d = new A(1)
+clear A
+commit
+let q = [x for x in none_of where (if l[0] > 0 { d = new A(4); true } else { d = new A(6); true })]
+print(d.n)
+//! line 8:
+//! `d` may have been deleted by a `commit`
+=== a part that may not run: in what a list is sorted by
+table A { n: int }
+var l = [1, 2, 3]
+var none_of: [int] = []
+var d = new A(1)
+clear A
+commit
+let q = [x for x in none_of order by (if l[0] > 0 { d = new A(4); 2 } else { d = new A(6); 2 })]
+print(d.n)
+//! line 8:
+//! `d` may have been deleted by a `commit`
+=== a part that may not run: in a list inside a list
+table A { n: int }
+var l = [1, 2, 3]
+var none_of: [int] = []
+var d = new A(1)
+clear A
+commit
+let q = [y for x in none_of for y in 0..(if l[0] > 0 { d = new A(4); 2 } else { d = new A(6); 2 })]
+print(d.n)
+//! line 8:
+//! `d` may have been deleted by a `commit`
+=== a part that may not run: in `any` over nothing
+table A { n: int }
+var l = [1, 2, 3]
+var none_of: [int] = []
+var d = new A(1)
+clear A
+commit
+let q = any((if l[0] > 0 { d = new A(4); true } else { d = new A(6); true }) for x in none_of)
+print(d.n)
+//! line 8:
+//! `d` may have been deleted by a `commit`
+=== a part that may not run: in the largest of nothing
+table A { n: int }
+var l = [1, 2, 3]
+var none_of: [int] = []
+var d = new A(1)
+clear A
+commit
+let q = max((if l[0] > 0 { d = new A(4); 2 } else { d = new A(6); 2 }) for x in none_of)
+print(d.n)
+//! line 8:
+//! `d` may have been deleted by a `commit`
+=== a part that may not run: in the first of nothing
+table A { n: int }
+var l = [1, 2, 3]
+var none_of: [int] = []
+var d = new A(1)
+clear A
+commit
+let q = first((if l[0] > 0 { d = new A(4); 2 } else { d = new A(6); 2 }) for x in none_of)
+print(d.n)
+//! line 8:
+//! `d` may have been deleted by a `commit`
+=== a part that may not run: in the message of an `assert`
+table A { n: int }
+var l = [1, 2, 3]
+var none_of: [int] = []
+var d = new A(1)
+clear A
+commit
+assert(l[0] > 0, "{(if l[0] > 0 { d = new A(4); 2 } else { d = new A(6); 2 })}")
+print(d.n)
+//! line 8:
+//! `d` may have been deleted by a `commit`
+=== a part that may not run: in what a loop is sorted by
+table A { n: int }
+var l = [1, 2, 3]
+var none_of: [int] = []
+var d = new A(1)
+clear A
+commit
+for x in none_of order by (if l[0] > 0 { d = new A(4); 2 } else { d = new A(6); 2 }) { print(x) }
+print(d.n)
+//! line 8:
+//! `d` may have been deleted by a `commit`
+=== a part that may not run: in the condition of a loop
+table A { n: int }
+var l = [1, 2, 3]
+var none_of: [int] = []
+var d = new A(1)
+clear A
+commit
+for x in none_of where (if l[0] > 0 { d = new A(4); true } else { d = new A(6); true }) { print(x) }
+print(d.n)
+//! line 8:
+//! `d` may have been deleted by a `commit`
+=== a part that may not run: in the condition of a `delete`
+table A { n: int }
+var l = [1, 2, 3]
+var none_of: [int] = []
+var d = new A(1)
+clear A
+commit
+delete a for a in A where (if l[0] > 0 { d = new A(4); true } else { d = new A(6); true })
+print(d.n)
+//! line 8:
+//! `d` may have been deleted by a `commit`
+=== a part that may not run: the only `return` stands behind `and`
+fn f(x: int) -> int {
+  let q = x > 5 and (if x > 1 { return 1 } else { return 2 })
+}
+print(f(3))
+//! `f` promises `int` but can reach the end without returning one
+=== a part that may not run: the only `return` stands behind `or`
+fn f(x: int) -> int {
+  let q = x > 0 or (if x > 1 { return 1 } else { return 2 })
+}
+print(f(3))
+//! `f` promises `int` but can reach the end without returning one
+=== a part that may not run: the only `return` stands behind `??`
+fn f(x: int) -> int {
+  let q = first([x]) ?? (if x > 1 { return 1 } else { return 2 })
+}
+print(f(3))
+//! `f` promises `int` but can reach the end without returning one
+=== a part that may not run: the only `return` stands in the condition of a list made from nothing
+fn f(x: int) -> int {
+  let q = [y for y in 0..0 where (if x > 1 { return 1 } else { return 2 })]
+}
+print(f(3))
+//! `f` promises `int` but can reach the end without returning one
+=== a part that may not run: the only `return` stands in the message of an `assert`
+fn f(x: int) -> int {
+  assert(x > 0, if x > 1 { return 1 } else { return 2 })
+  let y = x
+}
+print(f(3))
+//! `f` promises `int` but can reach the end without returning one
+=== a part that may not run: the only `reject` stands behind `and`, so the question may succeed
+table A { n: int }
+let z = new A(8)
+attempt {
+  clear A
+  commit
+  let q = len(A) > 5 and if len(A) > 9 { reject } else { reject }
+}
+print(len(A), z.n)
+//! `commit` can't run in an `attempt` that may succeed
+=== a part that may not run: the only `reject` stands behind `or`, so the question may succeed
+table A { n: int }
+let z = new A(8)
+attempt {
+  clear A
+  commit
+  let q = len(A) > 0 or if len(A) > 9 { reject } else { reject }
+}
+print(len(A), z.n)
+//! `commit` can't run in an `attempt` that may succeed
+=== a part that runs later: the place that `+=` changes
+table A { n: int }
+var l = [1, 2, 3]
+var none_of: [int] = []
+var d = new A(1)
+clear A
+commit
+l[if l[0] > 0 { d = new A(4); 0 } else { d = new A(6); 0 }] += d.n
+print(l)
+//! `d` may have been deleted by a `commit`
+=== a part that runs later: the list that `push` changes
+table A { n: int }
+var l = [1, 2, 3]
+var none_of: [int] = []
+var d = new A(1)
+clear A
+commit
+var ll = [[1], [2]]
+ll[if l[0] > 0 { d = new A(4); 0 } else { d = new A(6); 0 }].push(d.n)
+print(ll)
+//! `d` may have been deleted by a `commit`
+=== a part that runs later: the list that `insert` changes
+table A { n: int }
+var l = [1, 2, 3]
+var none_of: [int] = []
+var d = new A(1)
+clear A
+commit
+var ll = [[1], [2]]
+ll[if l[0] > 0 { d = new A(4); 0 } else { d = new A(6); 0 }].insert(0, d.n)
+print(ll)
+//! `d` may have been deleted by a `commit`
+=== a part that runs later: the list that `+=` makes longer
+table A { n: int }
+var l = [1, 2, 3]
+var none_of: [int] = []
+var d = new A(1)
+clear A
+commit
+var ll = [[1], [2]]
+ll[if l[0] > 0 { d = new A(4); 0 } else { d = new A(6); 0 }] += [d.n]
+print(ll)
+//! `d` may have been deleted by a `commit`
+=== a part that runs later: the row that `+=` changes
+table A { n: int }
+var l = [1, 2, 3]
+var none_of: [int] = []
+var d = new A(1)
+clear A
+commit
+table K { b: int }
+let k = new K(2)
+(if l[0] > 0 { d = new A(4); k } else { d = new A(5); k }).b += d.n
+print(k.b)
+//! `d` may have been deleted by a `commit`
+=== a part that runs later: a named value of a function
+fn two(a: int, b: int) -> int = a * 100 + b
+table A { n: int }
+var l = [1, 2, 3]
+var none_of: [int] = []
+var d = new A(1)
+clear A
+commit
+print(two(b: if l[0] > 0 { d = new A(4); 1 } else { d = new A(6); 1 }, a: d.n))
+//! `d` may have been deleted by a `commit`
+=== the place of an assignment is looked at after the right side, also inside a function without types
+table A { n: int }
+fn num(x) { return x.n }
+var l = [1, 2, 3]
+var d = new A(1)
+clear A
+commit
+l[num(d)] = if l[0] > 0 { d = new A(2); 10 } else { d = new A(1); 20 }
+print(l)
+clear A
+commit
+l[num(d)] += if l[0] > 1 { d = new A(2); 10 } else { d = new A(1); 20 }
+print(l)
+//> [1, 2, 10]
+//> [1, 22, 10]
+=== `contains` on a back list runs what it looks for first
+table T { n: int, kids: back K.t }
+table K { t: T, n: int }
+let t = new T(1)
+var k = new K(t, 5)
+delete k
+commit
+print(k.t.kids.contains((if len(K) == 0 { k = new K(t, 6); k } else { k = new K(t, 7); k })))
+//> true
+=== a part that runs later: the list that `contains` looks in, a back list
+table T { n: int, kids: back K.t }
+table K { t: T, n: int }
+let t = new T(1)
+var k = new K(t, 5)
+delete k
+commit
+print((if len(K) == 0 { k = new K(t, 6); t } else { k = new K(t, 7); t }).kids.contains(k))
+//! `k` may have been deleted by a `commit`
