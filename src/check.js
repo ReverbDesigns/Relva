@@ -152,6 +152,9 @@ export class Checker {
     this.enums = [];
     this.insts = new Map();
     this.errors = [];
+    this.doubts = []; // see insist
+    this.struck = new Set(); // the tables that a `delete` or a `clear` names
+    this.doing = null;
     this.fixed = new Map(); // the constants that are used: what each is, and which others it is made of
     this.fixing = null;
     this.taken = new Set(); // functions whose name somebody meant for a variable
@@ -225,6 +228,13 @@ export class Checker {
       e.silent = true;
     this.errors.push(e);
   }
+  // names the types that a function without written ones was used with
+  using(e, fx = this.fx) {
+    const d = fx.inst.decl;
+    if (d.params?.some(p => !p.type))
+      e.message += ` (while using \`${d.name}\` with ${fx.inst.params.map(p => '`' + tstr(p.t) + '`').join(', ')})`;
+    return e;
+  }
   // After a mistake, goes on with the next statement. What the broken one would have made is unknown from here on, and
   // nothing is said about where the program goes.
   recover(s, f) {
@@ -232,12 +242,11 @@ export class Checker {
       scopes = fx.scopes.length,
       loops = fx.loops.length,
       was = this.save();
+    this.doing = s;
     try {
       f();
     } catch (e) {
-      const d = fx.inst.decl;
-      if (e instanceof RelvaError && !e.silent && !e.whole && d.params?.some(p => !p.type))
-        e.message += ` (while using \`${d.name}\` with ${fx.inst.params.map(p => '`' + tstr(p.t) + '`').join(', ')})`;
+      if (e instanceof RelvaError && !e.silent && !e.whole) this.using(e, fx);
       this.keep(e);
       this.fx = fx;
       this.mod = mod;
@@ -494,6 +503,7 @@ export class Checker {
       this.guard(() => this.err('`frame` should look like `fn frame(t: float)`', this.frame.decl.pos));
     this.exports = [];
     this.leftOut = [];
+    this.settleDoubts();
     if (!this.errors.length) {
       this.effects();
       this.contracts();
@@ -852,11 +862,36 @@ export class Checker {
   mutsStrong(pos) {
     for (const v of this.fx.inst.params)
       if (v.mutParam && this.fx.weak.has(v))
-        this.err(
-          `\`${v.name}\` may have been deleted by a commit, but it is handed back to the caller here`,
-          pos,
-          `give \`${v.name}\` a fresh row before returning, or make the parameter optional`,
+        this.doubt(
+          v,
+          new RelvaError(
+            `\`${v.name}\` may have been deleted by a commit, but it is handed back to the caller here`,
+            pos,
+            `give \`${v.name}\` a fresh row before returning, or make the parameter optional`,
+          ),
         );
+  }
+  // A variable was used as if a `commit` had left its row alone. That is right if nothing in the whole program deletes
+  // such rows, which is known only at the end. Until then the mistake is a doubt. The program insists on the row all the
+  // same, so it would stop rather than go on with one that is gone
+  insist(x, pos, n = '') {
+    this.doubt(x.v, this.gone(x.v.name, pos, n));
+    return { h: 'Unwrap', e: x, t: x.t.of, pos };
+  }
+  gone(name, pos, n = '') {
+    return new RelvaError(
+      `\`${name}\` may have been deleted by a \`commit\``,
+      pos,
+      `check it first: \`if let ${name} = ${name} { ... }\`, or insist with \`${name}!${n}\``,
+    );
+  }
+  doubt(v, e) {
+    if (this.doubts.some(d => d.v === v && d.s === this.doing && this.doing)) return; // once for each statement will do
+    this.doubts.push({ v, e: this.using(e), s: this.doing });
+  }
+  settleDoubts() {
+    this.goAlong(this.struck);
+    for (const { v, e } of this.doubts) if (this.dies(v.t, this.struck)) this.keep(e);
   }
 
   // ---- scopes and flow
@@ -1389,7 +1424,9 @@ export class Checker {
   }
   sDelete(s) {
     const one = () => {
-      const e = this.ex(s.e);
+      const e = this.ex(s.e),
+        row = e.t.k === 'opt' ? e.t.of : e.t;
+      if (row.k === 'link') this.struck.add(row.table); // even if something else is wrong with it
       if (e.t.k !== 'link')
         this.err(
           `\`delete\` needs a row, but this is \`${tstr(e.t)}\``,
@@ -1413,6 +1450,7 @@ export class Checker {
   sClear(s) {
     const t = this.types.get(s.table);
     if (t?.k !== 'table') this.noTable(s.table, s.pos);
+    this.struck.add(t);
     return { s: 'Clear', table: t };
   }
   sCommit(s) {
@@ -1531,12 +1569,7 @@ export class Checker {
     }
     let hint;
     if (h.t.k === 'opt' && h.t.of === want) {
-      if (h.weak)
-        this.err(
-          `\`${h.v.name}\` may have been deleted by a \`commit\``,
-          pos,
-          `check it first: \`if let ${h.v.name} = ${h.v.name} { ... }\`, or insist with \`${h.v.name}!\``,
-        );
+      if (h.weak) return this.insist(h, pos);
       hint = 'it might be `none`: use `if let`, `??`, or `!`';
     } else if (isNum(h.t) && isNum(want)) hint = `convert it: \`${tstr(want)}(...)\``;
     else if (want === TEXT) hint = 'put it in text: `"{value}"`';
@@ -1965,14 +1998,9 @@ export class Checker {
     return this.member(x, e.n, e.pos);
   }
   member(x, n, pos) {
+    if (x.weak) x = this.insist(x, pos, '.' + n);
     const t = x.t;
     if (t.k === 'opt') {
-      if (x.weak)
-        this.err(
-          `\`${x.v.name}\` may have been deleted by a \`commit\``,
-          pos,
-          `check it first: \`if let ${x.v.name} = ${x.v.name} { ... }\`, or insist with \`${x.v.name}!.${n}\``,
-        );
       this.err(`this might be \`none\`, so it has no \`.${n}\` yet`, pos, 'use `?.`, `if let`, or `!`');
     }
     if (n === 'len' && (t.k === 'list' || t === TEXT || t.k === 'back' || t.k === 'tableref')) return this.len(x);
@@ -2274,9 +2302,11 @@ export class Checker {
   eMatch_(e, want, asStmt) {
     const open = this.fx.open === e;
     this.fx.okCall = e.e;
-    const x = this.ex(e.e);
+    let x = this.ex(e.e);
     if (x.t.k === 'back' || x.t.k === 'tableref' || x.t === UNIT || x.t === NONE)
       this.err("I can't match on this", e.e.pos);
+    const none = ['PNone', 'PSome', 'PWild', 'PBind'];
+    if (x.weak && !e.arms.some(a => a.pats.some(p => none.includes(p.k)))) x = this.insist(x, e.e.pos);
     const s0 = this.save(),
       arms = [],
       ends = [],
@@ -2427,25 +2457,30 @@ export class Checker {
     );
   }
   place(e) {
-    const h = this.ex(e);
+    const h = this.strong(this.ex(e), e.pos);
     let own = e; // the name that the place begins with
     while (own.e && ['Field', 'Index'].includes(own.k)) own = own.e;
-    this.checkPlace(h, e.pos, true, own);
+    this.checkPlace(h, e.pos, own);
     return h;
   }
-  checkPlace(h, pos, top, own) {
+  // A place in a variable that a `commit` may have emptied, as if its row were still there
+  strong(h, pos) {
+    if (h.h === 'Fld' || h.h === 'Idx') h.e = this.strong(h.e, pos);
+    const v = h.h === 'Var' && h.weak ? h.v : h.h === 'Unwrap' && h.e.weak ? h.e.v : null;
+    if (!v) return h;
+    if (h.h === 'Var') this.doubt(v, this.gone(v.name, pos)); // otherwise `insist` has done it
+    return { h: 'Var', v, weak: false, t: v.t };
+  }
+  checkPlace(h, pos, own) {
     if (h.h === 'Var') {
       this.canChange(h.v, pos);
-      if (h.weak) {
-        if (top) this.fit(h, h.v.t, pos);
-      }
       return;
     }
     if (h.h === 'Col') {
       if (h.f.key) this.err(`\`${h.f.name}\` is a key, so it can't change`, pos, 'delete the row and make a new one');
       return;
     }
-    if (h.h === 'Fld' || h.h === 'Idx') return this.checkPlace(h.e, pos, false, own);
+    if (h.h === 'Fld' || h.h === 'Idx') return this.checkPlace(h.e, pos, own);
     if (h.h === 'Back')
       this.err(
         `\`${h.f.name}\` keeps itself up to date`,
@@ -2466,6 +2501,15 @@ export class Checker {
   root(h) {
     while (h.h === 'Fld' || h.h === 'Idx') h = h.e;
     return h;
+  }
+  // the fields of a struct that lead to a place, such as `.a.b.`, up to the first index: nobody knows which entry that is
+  pathOf(h) {
+    const up = h.h === 'Fld' || h.h === 'Idx' ? this.pathOf(h.e) : '.';
+    return h.h === 'Fld' && !up.endsWith('[')
+      ? `${up}${h.f.name}.`
+      : h.h === 'Idx' && !up.endsWith('[')
+        ? up + '['
+        : up;
   }
 
   // ---- calls
@@ -2563,9 +2607,11 @@ export class Checker {
         const h = this.place(a.e);
         if (pt && h.t !== pt) this.err(`expected \`${tstr(pt)}\`, found \`${tstr(h.t)}\``, a.pos);
         const r = this.root(h),
-          id = r.h === 'Var' ? r.v : r.f;
-        if (roots.includes(id)) this.err("the same value can't be changed through two parameters at once", a.pos);
-        roots.push(id);
+          x = { of: r.h === 'Var' ? r.v : r.f, path: this.pathOf(h) };
+        // two different fields of one struct are fine
+        if (roots.some(y => y.of === x.of && (y.path.startsWith(x.path) || x.path.startsWith(y.path))))
+          this.err("the same value can't be changed through two parameters at once", a.pos);
+        roots.push(x);
         if (r.h === 'Col' && this.commits.get(d))
           this.err(
             `\`${d.name}\` commits, which could delete the row this value lives in`,
@@ -2804,7 +2850,7 @@ export class Checker {
         want,
       );
     }
-    const x0 = A.length ? this.ex(A[0]) : this.err(`\`${n}\` needs a value to work on`, pos);
+    let x0 = A.length ? this.ex(A[0]) : this.err(`\`${n}\` needs a value to work on`, pos);
     if (x0.t.k === 'opt')
       this.err(`this might be \`none\`, so \`.${n}()\` can't be used yet`, pos, 'use `if let`, `??` or `!`');
     if (n === 'first' && (x0.t.k === 'tableref' || x0.t.k === 'back')) {
@@ -2859,7 +2905,8 @@ export class Checker {
       }
       if (LISTMUT.hasOwnProperty(n)) {
         need(LISTMUT[n] + 1, n === 'pop' ? '`.remove(0)` takes out the first one' : undefined);
-        this.checkPlace(x0, A[0].pos, true);
+        x0 = this.strong(x0, A[0].pos);
+        this.checkPlace(x0, A[0].pos);
         const P = (as, r) => ({ h: 'B', f: n, place: x0, args: as, t: r, pos }),
           of = this.origin(this.root(x0)),
           item = (i, t) =>
@@ -2985,14 +3032,21 @@ export class Checker {
     // which tables can ever lose rows?
     this.mortal = new Set();
     for (const i of list) for (const t of i.eff.dels.keys()) this.mortal.add(t);
+    this.goAlong(this.mortal);
+    // `settleDoubts` relied on that
+    for (const t of this.mortal) if (!this.struck.has(t)) throw new Error(`rows of ${t.name} go, and nobody knew`);
+  }
+  // adds the tables whose rows go along when the ones in `gone` lose some
+  goAlong(gone) {
     for (let ch = true; ch;) {
       ch = false;
       for (const t of this.tables)
-        if (!this.mortal.has(t) && t.fields.some(f => !f.back && this.dies(f.t))) {
-          this.mortal.add(t);
+        if (!gone.has(t) && t.fields.some(f => !f.back && this.dies(f.t, gone))) {
+          gone.add(t);
           ch = true;
         }
     }
+    return gone;
   }
   // the tables that a `delete` or a `clear` somewhere in here names
   deletions(h, out = new Set()) {
@@ -3554,7 +3608,9 @@ export class Checker {
             this.err(
               `workers can't share \`${v.name}\``,
               x.pos,
-              `the only shared update allowed is \`${v.name} += ...\``,
+              ['min', 'max'].includes(x.e.f) && x.place.h === 'Var'
+                ? `without a loop it works: \`${v.name} = ${x.e.f}(${v.name}, ${x.e.f}(... for ... in ...) ?? ${v.name})\``
+                : `the only shared update allowed is \`${v.name} += ...\``,
             );
           red.set(v, '+');
           scan(x.e);

@@ -251,3 +251,48 @@ print(attempt { delete first(T)!; cascade(); reject "{[t for t in T where not do
 print(attempt { delete first(T)!; commit; delete first(T)!; cascade(); reject "{[t for t in T where not doomed(t)]}" })
 //> [T#1, T#2, T#3]
 //> [T#1, T#2]
+=== rows of a table that never loses any stay usable after a `commit`
+table Shop { name: text, limit: int }
+table Bin { shop: Shop, n: int }
+table Tag { shop: Shop?, bins: [Bin] }
+struct Visit { shop: Shop, day: int }
+enum Goal { Nowhere, At(shop: Shop) }
+fn tidy() { clear Bin; commit }
+fn sweep(s: Shop) -> Shop { delete b for b in Bin where b.shop == s; commit; print(s.name); return s }
+fn swap_to(mut s: Shop, other: Shop) { delete b for b in Bin where b.shop == s; commit; s = other }
+fn keep_it(mut s: Shop) { new Bin(s, 9); tidy(); s.limit += 1 }
+var corner = new Shop("Corner", 5)
+let plaza = new Shop("Plaza", 7)
+for i in 0..3 { new Bin(corner, i); new Bin(plaza, i) }
+let tag = new Tag(plaza, [b for b in Bin where b.shop == plaza])
+var visit = Visit(plaza, 3)
+let goal = At(corner)
+let swept = sweep(corner)
+print(swept.limit, len(Bin), tag.bins.len)
+tidy()
+print(corner.name, plaza.limit - corner.limit, visit.shop.name, visit.day, len(Bin), tag.bins.len, tag.shop?.name ?? "-")
+match goal { At(s) => print(s.name), Nowhere => print("nowhere") }
+visit.day += 1
+visit.shop.limit += 1
+print(visit)
+corner.limit = 11
+print(corner!.limit, corner == plaza)
+if let c = corner { print("still", c.name) }
+swap_to(mut corner, plaza)
+print(corner.name)
+keep_it(mut corner)
+print(corner.limit, plaza.limit)
+for round in 0..2 { new Bin(corner, round); print(corner.name, len(Bin)); tidy() }
+print(attempt { new Bin(plaza, 1); clear Bin; commit; reject plaza.limit + len(Bin) })
+//> Corner
+//> 5 3 3
+//> Corner 2 Plaza 3 0 0 Plaza
+//> Corner
+//> Visit(shop: Shop#1, day: 4)
+//> 11 false
+//> still Corner
+//> Plaza
+//> 9 9
+//> Plaza 1
+//> Plaza 1
+//> 9

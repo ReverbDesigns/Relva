@@ -77,7 +77,7 @@ sell(Property)
 
 A lease needs its property, so it goes too. A receipt may exist without a lease, so it stays. Had the field been `lease: Lease`, then `Receipt` would be listed under `with it`, and the record of the payment would be gone.
 
-After a `commit`, or a call that may commit, a link in a variable counts as possibly empty. `if let`, `??`, `?.` and `!` all deal with that.
+After a `commit`, or a call that may commit, a link in a variable counts as possibly empty. `if let`, `??`, `?.` and `!` all deal with that. If nothing in the whole program can delete a row of that table, not even along with another one, the row is surely still there, and you can go on using it.
 
 `commit` is refused where a row number could be in use: inside a loop over a table, inside `par`, and in the middle of an expression. Inside an `attempt` it works if the block always ends in `reject`. Then it is [only tried](#a-commit-that-is-only-tried).
 
@@ -602,7 +602,7 @@ A call takes 5 to 10 ns, reading a field 2 to 3 ns, and handing over 10,000 posi
 1. **There is nothing to misuse.** No expression names a memory address. Values are copied, and a link is a typed row number.
 2. **Rows are freed in one place**, `commit`. After `delete`, a row is still there.
 3. **`commit` sees everything.** The compiler lists every column, list, enum and live variable that can hold a link. `commit` first works out all the rows that must go, then repairs every link, then closes the gaps and renumbers.
-4. **You must look again.** After a `commit`, each link variable counts as possibly empty.
+4. **You must look again.** After a `commit`, each link variable counts as possibly empty, unless nothing in the program can delete such a row.
 5. **No surprise in the middle.** `commit` is refused wherever a row number could be in use.
 6. **Parallel loops** are accepted only if each turn changes nothing but its own row, reads no changing column of another row, and touches shared totals only with `+=`. It can't read the clock or draw random numbers either, because then the answer would depend on the timing.
 7. **What can't be known early** stops the program with a clear message.

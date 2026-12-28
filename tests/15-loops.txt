@@ -365,3 +365,30 @@ more.push(byte(n + 1))
 print(more, tiny.len)
 //> [65, 44, 255, 0] true [5, -294967296, -2, 2147483647] true [0.1, 2.0, -0.0] [2, -2, 9223372036854775807, 44] true [9007199254740992.0, 7.0, 0.10000000149011612]
 //> [65, 44, 255, 0, 45] 4
+=== two fields of one struct are changed through two parameters
+struct Sum { debit: int, credit: int, notes: [text], name: text }
+struct Pair { a: Sum, b: Sum }
+table Row { sum: Sum, k: int }
+fn settle(mut a: int, mut b: int) { let m = min(a, b); a -= m; b -= m }
+fn both(mut xs: [text], mut n: text) { xs.push(n); n = "{n}!" }
+fn move_all(mut a: Sum, mut b: Sum) { a.debit += b.debit; b.debit = 0; a.notes = a.notes + b.notes; b.notes.clear(); b.name = a.name }
+var s = Sum(30, 12, ["x"], "one")
+settle(mut s.debit, mut s.credit)
+settle(mut s.credit, mut s.debit)
+both(mut s.notes, mut s.name)
+print(s)
+var p = Pair(s, Sum(5, 6, ["y", "z"], "two"))
+move_all(mut p.a, mut p.b)
+settle(mut p.a.debit, mut p.b.credit)
+both(mut p.b.notes, mut p.a.name)
+print(p)
+let r = new Row(p.a, 1)
+settle(mut r.sum.debit, mut r.sum.credit)
+both(mut r.sum.notes, mut r.sum.name)
+print(r.sum, p.a.name)
+var kept = attempt { settle(mut r.sum.debit, mut r.sum.credit); both(mut r.sum.notes, mut r.sum.name); reject r.sum.notes.len }
+print(kept, r.sum)
+//> Sum(debit: 18, credit: 0, notes: ["x", "one"], name: "one!")
+//> Pair(a: Sum(debit: 17, credit: 0, notes: ["x", "one", "y", "z"], name: "one!!"), b: Sum(debit: 0, credit: 0, notes: ["one!"], name: "one!"))
+//> Sum(debit: 17, credit: 0, notes: ["x", "one", "y", "z", "one!!"], name: "one!!!") one!!
+//> 6 Sum(debit: 17, credit: 0, notes: ["x", "one", "y", "z", "one!!"], name: "one!!!")
