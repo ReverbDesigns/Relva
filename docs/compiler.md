@@ -15,6 +15,7 @@ program.rv
    │  follow.js      questions over a table that can follow a `back` list
    │  layout.js      which fields sit side by side in memory
    │  lower.js       typed tree → steps: tables, links, `commit`, `attempt`
+   │  shared.js      sums that many trials share
    ├─ emit_c.js      steps → C, which gcc or clang builds together with runtime/rt.c
    └─ emit_wasm.js   steps → WebAssembly, which runs next to runtime/rt.wasm
 ```
@@ -126,6 +127,7 @@ Deleting the flock takes the bird along, because `flock: Flock` has no `?`. Noth
 | A `commit` that is only tried shows what a real one would | `check.js`: `sCommit()` | `lower.js`: `genHide()`, `purge()` | `16-trial-commits.txt`, `trials.mjs` |
 | A `par for` gives the same answer on any number of cores | `check.js`: `independent()` | `lower.js`: `sFor()`, `apart()`; `split.js` | `parallel.mjs`, `along.mjs` |
 | A question gives the same answer, whether it asks every row or follows a `back` list | `follow.js`: `followLinks()`, `calm()`, `still()` | `lower.js`: `gen()` | `follow.mjs` |
+| Trials that share a sum give the same answers as trials that each work it out | `shared.js`: `asked()`, `ofTheRow()`, `leaves()` | `shared.js`: `share()`, `alone()`, `sumFn()` | `shared.mjs` |
 | Text and lists are freed exactly once | | `lower.js`: `take()`, `hold()`, `release()`, `drop()` | `run.mjs`, under memory detectors |
 | Where a field sits in memory never shows | | `layout.js`: `planLayout()` | `run.mjs`, `fuzz.mjs` |
 
@@ -182,6 +184,12 @@ It knows every place that can hold a link, because the types say so. This is why
 ### What an `attempt` does
 
 Just before the first change to a cell, `touch()` saves the 64 bytes around it (a text or a list by itself). Each such block is saved once per `attempt`. `reject` puts the blocks back and takes the new rows off the end of their tables. So the price is that of the changes, however large the tables are. A function that is called inside an `attempt` exists twice in the finished program: as it is, and with `$u` at the end of its name, where it saves before it writes.
+
+### Sums that trials share
+
+A loop that tries something for every row often asks for the same sum each time, such as `sum(g.late for g in Flight)`. The first trial goes through the table and notes what the sum would be without its own changes. The ones after it start from that number and look only at the rows they have changed: the undo log says which, and what was in them. This is in `shared.js`, which builds on `Lower`, and `lower.js` knows nothing of it.
+
+It is only for `count` and sums of whole numbers over fields of the row itself, and only while the loop changes nothing of that for good. With `--checked`, in small tables and after large changes, every trial goes through the table as before.
 
 ## Short names
 

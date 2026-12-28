@@ -131,6 +131,7 @@ const WORK = [
   [/^relva_cascade/, 'cascade'],
   [/^relva_doomed/, 'doomed'],
   [/^undo\$/, 'undo of an attempt'],
+  [/^sum\$/, 'sums that trials share'],
   [/^relva_fini/, 'the end of the program'],
   [/^rt_flush/, 'print'],
   [/^rt_(sort|sort_perm)/, 'sorting'],

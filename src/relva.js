@@ -4,6 +4,7 @@ import { Checker, describeEffects, effectText } from './check.js';
 import { wishes } from './follow.js';
 import { lower } from './lower.js';
 import { lowerTraced } from './trace_lower.js';
+import { lowerShared } from './shared.js';
 import { emitC } from './emit_c.js';
 import { emitWasm } from './emit_wasm.js';
 export { formatError, lineCol, describeEffects, effectText };
@@ -174,13 +175,14 @@ function translate(
     long,
     few,
     links,
+    shared = true, // may trials share a sum? With 'always' also if it takes longer, for tests. See shared.js
     lib,
     lines,
   },
 ) {
   if (lib) target = 'c';
-  const build = trace && target === 'wasm' ? lowerTraced : lower,
-    prog = build(ck, files, { ptr: target === 'c' ? 8 : 4, checked, leaks, sweeps, tidy, long, few, links });
+  const build = trace && target === 'wasm' ? lowerTraced : shared && !checked ? lowerShared : lower,
+    prog = build(ck, files, { ptr: target === 'c' ? 8 : 4, checked, leaks, sweeps, tidy, long, few, links, shared });
   if (lib) {
     if (!prog.js) return { prog, lib: null };
     const own = files.map(f => f.name.split(/[\\/]/).pop()),

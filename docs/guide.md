@@ -751,6 +751,7 @@ Whoever can put a program there decides what `relva run` starts. So the folder i
 | `src/show_profile.js`, `runtime/profile.h` | `relva profile`: the program notes where it is, and this finds the lines |
 | `src/follow.js` | questions over a table that follow a `back` list, and where one would help |
 | `src/lower.js`, `src/show_steps.js` | tables, links, `commit` and `attempt` as simple steps, and `relva steps`, which prints them |
+| `src/shared.js` | sums that many trials share, so that each looks only at what it has changed |
 | `src/emit_c.js`, `src/emit_wasm.js` | simple steps to C or WebAssembly |
 | `src/split.js`, `src/crew.js`, `runtime/split.h` | the workers of a `par for` that tries things: what they need, as WebAssembly, and natively |
 | `runtime/rt.c` | memory, text, numbers, sorting, drawing; `build-runtime.sh` makes the WebAssembly version with clang |
@@ -788,6 +789,7 @@ Whoever can put a program there decides what `relva run` starts. So the folder i
 | `tests/along.mjs` | random questions about what a deletion would take along, asked by every row of a `par for`, compared with a separate model, and under detectors |
 | `tests/trials.mjs` | what you try is what you get: random changes with a `commit` in an `attempt` and then for real, and nothing is left behind after `reject` |
 | `tests/follow.mjs` | random questions over tables, with and without the step that follows `back` lists: the same output, and the same mistakes in the same lines |
+| `tests/shared.mjs` | random trials that change, add, delete and relink rows, with and without shared sums: the same output, also with several workers and natively |
 | `tests/broken.mjs` | programs with one to three changed words: a clear error, or a program that runs, stops with a message of its own and leaks nothing. The debugger, `relva effects`, `relva layout` and the language server get them too |
 | `tests/errors.mjs` | how good the errors are: what people write who know another language, and how often the first error is in the line that was changed. After several mistakes, how many show up at once, and that nothing is said about lines that are right. Ten programs in the style of other languages, in `tests/foreign` |
 | `tests/fuzz.mjs` | random programs, compared with a separate model of the rules |

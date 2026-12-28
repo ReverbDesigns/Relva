@@ -105,7 +105,7 @@ n++;
 
 // the work of the threads of a `par for` with trials belongs to the lines that they run
 const threads = profile('threads.rv');
-assert.equal(threads.stdout, '282240240\n');
+assert.equal(threads.stdout, '282216480\n'); // it leaves out its own row, or the trials would share the sum and be done at once
 assert.ok(threads.share('line 5 ') > 80, threads.stderr);
 n++;
 

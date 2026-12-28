@@ -5,6 +5,7 @@ Versions count in hundredths now, because 0.6 sounded closer to finished than it
 ## After 0.18
 
 * **A row that a function handed back can be deleted right away.** After `f(mut d)`, `delete d` asked for a check first, although `d` is surely there.
+* **Trials that ask for the same sum share it.** `par for f in Flight { f.cost = minutes_lost(f, 80) }` in the README adds up `sum(f.late for f in Flight)` once for each flight. Now the first trial does that, and the others look only at the rows they have changed. With 6,000 flights in chains of six, a question took 845 ns and takes 25, natively on one core. It is for `count` and sums of whole numbers over fields of the row itself, without `--checked`.
 
 ## 0.18
 

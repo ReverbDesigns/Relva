@@ -41,6 +41,8 @@ jobs:
         run: node tests/stays.mjs $((GITHUB_RUN_NUMBER * 1000)) 400 40
       - name: The same answers with and without back lists, 1,000 random programs
         run: node tests/follow.mjs $((GITHUB_RUN_NUMBER * 1000)) 1000 50
+      - name: The same answers whether trials share sums or not, 600 random programs
+        run: node tests/shared.mjs $((GITHUB_RUN_NUMBER * 1000)) 600 60
   linux-calls:
     runs-on: ubuntu-latest
     timeout-minutes: 30
