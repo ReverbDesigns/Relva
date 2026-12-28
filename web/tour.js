@@ -78,7 +78,7 @@ pure fn over(t: Team, n: int) -> int =
 
 let red = new Team("Red", 36)
 print(over(red, 9), red.hours)` },
-  { t: 'Parallel, once proven safe', d: '`par for` is refused unless the compiler can show that no two workers touch the same data.', c: `table Cell { heat: float }
+  { t: 'Parallel, once proven safe', d: '`par for` is refused unless the compiler can show that no worker changes what another one uses.', c: `table Cell { heat: float }
 for i in 0..100_000 {
   new Cell(float(i % 8))
 }

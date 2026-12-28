@@ -57,7 +57,7 @@ nav{background:var(--deep);color:#e4f2ee;display:flex;flex-wrap:wrap;gap:0 .25re
   <div class="idea">
     <div>
       <h2>Delete anything, and every link to it is repaired</h2>
-      <p>Most memory bugs come from a pointer that outlives the thing it points at. C lets you follow it. Rust rules it out by limiting who may hold a reference, and that is why graphs, parent links and game worlds are hard work in Rust.</p>
+      <p>Many memory bugs come from a pointer that outlives the thing it points at. C lets you follow it. Rust rules it out by limiting who may hold a reference. So graphs, parent links and game worlds usually hold keys there, and every use has to look whether the key still fits.</p>
       <p>Relva has no memory addresses. Lasting data lives in tables, and a link names a row. The compiler knows every table, so it knows every link in the program, and a single <code>commit</code> repairs them all together.</p>
       <p>There is one rule. A dead link empties the smallest optional or list entry that holds it. If there is none, the row goes too.</p>
     </div>
@@ -85,7 +85,7 @@ nav{background:var(--deep);color:#e4f2ee;display:flex;flex-wrap:wrap;gap:0 .25re
 #out{font-size:1rem;line-height:1.42;white-space:pre-wrap;overflow-wrap:anywhere;max-height:26.25rem;overflow:auto;padding:.875rem 1rem;border-radius:1rem;box-shadow:inset 0 0 0 1.5px #2a4f48}
 #err{border-radius:1rem;background:#7a2f12;color:#fff;padding:1rem;margin:.75rem 0}#err p{margin:.375rem 0 0}#err p:first-child{margin-top:0}#err pre{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:.5rem;padding:.5rem .625rem;background:#0003;border-radius:.5rem}#err section+section{margin-top:1rem;padding-top:.875rem;border-top:1px solid #fff4}
 [hidden]{display:none!important}details{margin-top:.75rem;border-radius:1rem;box-shadow:inset 0 0 0 1.5px #2a4f48;padding:.25rem 1rem}summary{min-height:2.75rem;display:flex;align-items:center;cursor:pointer;font-weight:500}summary::before{content:"+";font:600 1.25rem/1 var(--mono);margin-right:.625rem;color:#ff9f6b}details[open] summary::before{content:"\2212"}
-#facts{padding-bottom:.875rem;font-size:.9375rem;line-height:1.5}#facts p{margin-top:.625rem}#facts dl{margin:.625rem 0 0;display:grid;gap:.625rem}#facts dt{font:600 1rem var(--mono);color:#7fe3cf;overflow-wrap:anywhere}#facts dd{margin:0;color:#c9ded8}#facts mark{display:inline-block;background:#184a43;color:#e4f2ee;border-radius:.375rem;padding:1px .5rem;margin:3px .3125rem 0 0;font:.9375rem var(--mono)}
+#facts{padding-bottom:.875rem;font-size:.9375rem;line-height:1.5}#facts p{margin-top:.625rem}#facts dl{margin:.625rem 0 0;display:grid;gap:.625rem}#facts dt{font:600 1rem var(--mono);color:#7fe3cf;overflow-wrap:anywhere}#facts dd{margin:0;color:#c9ded8}#facts mark{display:inline-block;max-width:100%;overflow-wrap:anywhere;background:#184a43;color:#e4f2ee;border-radius:.375rem;padding:1px .5rem;margin:3px .3125rem 0 0;font:.9375rem var(--mono)}
 #debug{background:#89deca;color:#082c26}
 #trace-line{background:#30bd9840;box-shadow:inset .25rem 0 #7fe3cf}
 #trace{margin-top:.75rem;border:1px solid #46766d;background:#082520;border-radius:1rem;padding:.75rem 1rem;font-size:.9375rem}
@@ -190,7 +190,7 @@ nav{background:var(--deep);color:#e4f2ee;display:flex;flex-wrap:wrap;gap:0 .25re
     <tr><td>Forgetting a case in a <code>match</code></td><td>Does not compile</td></tr>
     <tr><td>Deleting history by accident, if its table is <code>lasting</code></td><td>Does not compile</td></tr>
     <tr><td>Reading memory that was freed, or freeing it twice</td><td>Cannot be written</td></tr>
-    <tr><td>An index outside a list, or dividing by zero</td><td class="stop">Stops and names the line</td></tr>
+    <tr><td>An index outside a list, or dividing a whole number by zero</td><td class="stop">Stops and names the line</td></tr>
     <tr><td>A whole number too large for its type</td><td class="stop">Wraps, or stops with <code>--checked</code>, like Rust’s two build modes</td></tr>
     <tr><td>Rows you no longer need but never delete</td><td class="free">Not caught, they stay</td></tr>
   </tbody></table>
@@ -339,7 +339,7 @@ const facts = c => {
 };
 <!--DEBUGGER-->
 <!--SHARE-->
-const replay = debuggerPanel();
+const replay = debuggerPanel(() => { if (player.running) halt(); }); // nobody watches it any more
 let tracing = false;
 const player = Runner($('cv'), {
   replay: result => { tracing = false; replay.open(result); },
@@ -349,6 +349,7 @@ const player = Runner($('cv'), {
 });
 let speed = '';
 const show = () => { $('out').hidden = !printed; $('out').textContent = printed; };
+const halt = () => { player.stop(); idle(); $('note').textContent = 'Stopped.'; };
 const idle = () => { tracing = false; $('run').textContent = 'Run'; };
 const LONG = 8000; let patience = 0; // a program may take its time, but nobody should have to guess whether it ever ends
 const clear = () => { clearTimeout(patience); player.stop(); replay.close(); clearTimeout(waiting); printed = ''; $('err').hidden = true; mark(0); show(); };
@@ -373,8 +374,10 @@ const chips = () => { $('chips').innerHTML = programs().map(e => `<button type="
 };
 const write = () => { src.value = S.code[S.cur] ?? example().src; chips(); paint(); };
 const explain = (p, ran) => { $('letter').textContent = changed(p) ? 'This is a shared program with your changes. Start over shows it as it was sent.' : `Somebody shared this program.${ran ? '' : ' It only runs when you press Run.'}`; };
-let shown = '';
+let shown = '', undo = null; // `undo`: what Start over has just taken away
+const offer = text => { undo = text; $('reset').textContent = text === null ? 'Start over' : 'Undo'; };
 const pick = (id, text) => {
+  offer(null);
   change(() => { S.cur = id; if (text !== undefined) S.code[id] = text; }, id);
   const p = example(); shown = id; write(); $('ed').scrollTo(0, 0); $('byhand').hidden = true; $('letter').textContent = '';
   try { history.replaceState({ cur: id }, ''); } catch {}
@@ -424,15 +427,20 @@ $('chips').addEventListener('focusin', e => { // a key brings the whole button i
   const a = row.getBoundingClientRect(), c = b.getBoundingClientRect(); row.scrollLeft += c.left - a.left - Math.max(6, (a.width - c.width) / 2); });
 $('chips').addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (b) choose(b.dataset.id); });
 $('debug').addEventListener('click', () => go(true));
-$('run').addEventListener('click', () => { if (player.running) { player.stop(); idle(); $('note').textContent = 'Stopped.'; } else go(); });
-$('reset').addEventListener('click', () => { change(() => { delete S.code[S.cur]; }); pick(S.cur); });
+$('run').addEventListener('click', () => { if (player.running) halt(); else go(); });
+$('reset').addEventListener('click', () => {
+  if (undo !== null) return pick(S.cur, undo);
+  const was = changed(example()) ? src.value : null; change(() => { delete S.code[S.cur]; }); pick(S.cur);
+  if (was !== null) { offer(was); $('letter').textContent = 'Your changes are gone. Undo brings them back.'; }
+});
 $('copy').addEventListener('click', () => { navigator.clipboard.writeText(src.value).then(() => { $('note').textContent = 'Copied.'; }, () => { src.select(); $('note').textContent = 'Selected. Copy it from here.'; }); });
 // goes to the playground, and takes the focus along
 const visit = () => { $('try').scrollIntoView({ behavior: calm ? 'auto' : 'smooth' }); $('chips').querySelector('[aria-pressed=true]').focus({ preventScroll: true }); };
 $('pondcode').addEventListener('click', () => { choose('koi'); visit(); });
 let warned = false;
 src.addEventListener('input', () => {
-  if (tracing) { player.stop(); idle(); $('note').textContent = 'Stopped.'; }
+  if (tracing) halt();
+  if (undo !== null) { offer(null); $('letter').textContent = ''; }
   replay.close(); paint(); mark(0); $('byhand').hidden = true; change(() => { S.code[S.cur] = src.value; });
   if (safe) { leave(); if (example().shared) explain(example()); } else if (!warned) { warned = true; $('letter').textContent = 'This browser doesn’t keep your changes. Copy your program before you leave this page.'; addEventListener('beforeunload', e => { if (!safe) e.preventDefault(); }); } });
 src.addEventListener('keydown', e => {
