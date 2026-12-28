@@ -1182,21 +1182,83 @@ for t in Tag { delete t }
 //! `Bin.place` needs its `Shelf`, and `Pick.way` needs its `Bin`. With `way: Way?` the row stays, and `way` becomes `none`
 //! line 7:30
 //0 line 8
-=== rows of a `lasting` table can't be deleted, cleared or taken away in a trial
+=== rows of a `lasting` table can't be deleted or cleared, not even in a trial that may succeed
 lasting table Pay { sum: int }
 table Note { pay: Pay }
 fn drop(x) { delete x }
 let p = new Pay(3)
 drop(p)
-print(attempt { delete q for q in Pay where q.sum > 1; reject len(Pay) })
+attempt { delete q for q in Pay where q.sum > 1; if len(Pay) > 5 { reject } }
 clear Pay
 commit
 print(p.sum)
 //! rows of `Pay` can't be deleted, because it is `lasting` (while using `drop` with `Pay`)
 //! line 3:21
-//! line 6:24
+//! line 6:18
+//! Or let every way through the `attempt` end in `reject`, and it only asks
 //! line 7:1
 //0 line 9
+
+=== an entry of a list goes along with the struct that has the list, even if its own row stays
+table A { n: int }
+table B { n: int }
+struct S { a: A, l: [B], n: [[int]] }
+struct T { s: S, k: int }
+fn f(mut b: B) { commit; b = first(B)! }
+fn g(mut n: int) { commit; n += 1 }
+fn h(mut b: B) { b = first(B)! }
+fn make(a: A) -> S = S(a, [new B(1)], [[1]])
+fn one(a: A) { var l = make(a).l; f(mut l[0]) }
+fn two(a: A) { var s = make(a); f(mut s.l[0]) }
+fn three(a: A) { var s = make(a); g(mut s.n[0][0]) }
+fn four(a: A) { var t = T(make(a), 3); f(mut t.s.l[0]) }
+fn five(a: A) { var s = make(a); h(mut s.l[0]) }
+let a = new A(1)
+delete a
+//! `f` commits, which could take this value out of its list
+//! line 10:39
+//! `g` commits, which could take this value out of its list
+//! line 11:41
+//! line 12:46
+//0 line 9
+//0 line 13
+
+=== what a question may do to a `lasting` table, others may not: a function that both call, one that is `pub`, one that nobody calls
+table C { n: int }
+lasting table P { c: C }
+fn both(c: C) { delete c }
+pub fn door(c: C) { delete c }
+fn never(c: C) { delete c }
+fn only(c: C) { delete c }
+let c = new C(1)
+let p = new P(c)
+print(attempt { both(c); door(c); only(c); commit; reject len(P) })
+if len(C) > 5 { both(c) }
+//! deleting rows of `C` would take rows of `P` along, but `P` is `lasting`
+//! line 3:24
+//! line 4:28
+//! line 5:25
+//0 line 6
+
+=== in a question, a row that may be missing there has to be checked, although nothing ever takes it away for good
+table C { n: int }
+lasting table P { c: C, n: int }
+fn look(p: P) -> int { commit; return p.n }
+fn calm(p: P) -> int { commit; return p.n }
+let c = new C(1)
+let p = new P(c, 4)
+commit
+let a = attempt { delete c; let n = p.n; commit; reject n + p.n }
+let b = attempt { delete c; let n = look(p); reject n }
+let d = calm(p)
+print(a, b, d, p.n)
+//! `p` may have been deleted by a `commit`
+//! line 3:41
+//! line 8:63
+//! the question that deletes rows of `P` is in line 8
+//0 line 4
+//0 line 11
+
 === only a table can be `lasting`
 lasting struct A { x: int }
 //! only a table can be `lasting`
