@@ -315,7 +315,7 @@ without 1 Oak Ave: 20
 | `enum Shape { Circle(r: float), Dot }` | one of several shapes, taken apart with `match` |
 | `table T { a: int, b: U? }` | rows; `new T(1)` adds one |
 | `id: int key` | fast lookup: `T[5]` gives a `T?`. A key never changes, so a link in it can only be a `U?` if no row of `U` is ever deleted for good |
-| `kids: back Person.parent` | every row that links here, always up to date. A loop over `p.kids` can't change `parent`, because that would change the list it walks. Loop over a copy: `for k in [k for k in p.kids] { k.parent = none }` |
+| `kids: back Person.parent` | every row that links here, always up to date, with the newest link last. A loop over `p.kids` can't change `parent`, because that would change the list it walks. Loop over a copy: `for k in [k for k in p.kids] { k.parent = none }` |
 | `delete x`, `commit`, `clear T`, `doomed(x)` | mark a row, remove all marked rows, mark a whole table, ask whether a row is marked. In an `attempt` that always ends in `reject`, a `commit` is only tried |
 | `cascade()`, `doomed()` | mark every row that the next `commit` would take along; list how many rows of each table are marked, and in how many of the others a link to them would be emptied |
 | `if let`, `let ... else`, `while let`, `??`, `?.`, `!` | dealing with what may be missing |

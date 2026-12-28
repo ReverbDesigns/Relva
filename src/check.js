@@ -2850,6 +2850,32 @@ export class Checker {
       if (x.h !== 'Fld' && x.h !== 'Idx') return;
     }
   }
+  // A function that commits gets a field of a row to change. It works on a copy, which goes back into the row after the
+  // call. So the row has to be in its place then. And the field must hold nothing that a `commit` repairs or lets go,
+  // because it would find that twice: in the row and in the copy
+  rowStays(h, r, pos, d) {
+    const direct = x => x === r || (x.h === 'Fld' && direct(x.e)),
+      bare = t =>
+        isNum(t) ||
+        t === BOOL ||
+        (t.k === 'opt' && bare(t.of)) ||
+        (t.k === 'struct' && t.d.fields.every(f => bare(f.t))) ||
+        (t.k === 'enum' && t.d.variants.every(v => v.fields.every(f => bare(f.t))));
+    if (!direct(h) || !bare(h.t))
+      this.err(
+        `\`${d.name}\` commits, so it can't change a text, a list or a link right in a row`,
+        pos,
+        'copy the value to a `var`, call, and store it back',
+      );
+    this.doubt(
+      { t: this.ty.link(r.f.owner) },
+      new RelvaError(
+        `\`${d.name}\` commits, which could delete the row this value lives in`,
+        pos,
+        'copy the value to a `var` first',
+      ),
+    );
+  }
   // the fields of a struct that lead to a place, such as `.a.b.`, up to the first index: nobody knows which entry that is
   pathOf(h) {
     const up = h.h === 'Fld' || h.h === 'Idx' ? this.pathOf(h.e) : '.';
@@ -2963,12 +2989,7 @@ export class Checker {
         if (roots.some(y => y.of === x.of && (y.path.startsWith(x.path) || x.path.startsWith(y.path))))
           this.err("the same value can't be changed through two parameters at once", a.pos);
         roots.push(x);
-        if (r.h === 'Col' && this.commits.get(d))
-          this.err(
-            `\`${d.name}\` commits, which could delete the row this value lives in`,
-            a.pos,
-            'copy the value to a `var` first',
-          );
+        if (r.h === 'Col' && this.commits.get(d)) this.rowStays(h, r, a.pos, d);
         if (this.commits.get(d)) this.staysPut(h, a.pos, d);
         out[j] = { arg: 1, mut: true, e: h };
         ts[j] = h.t;

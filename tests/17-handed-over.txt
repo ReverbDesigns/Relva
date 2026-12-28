@@ -319,3 +319,86 @@ print([c.takes for c in C], last.p.cents, len(P))
 //> 800 500 1300 [500, 700]
 //> -1 32 500 Ann
 //> [1, 2] 500 3
+=== a function that commits may change a number in a row, if nothing takes such rows away
+struct V { x: int, y: float }
+enum Mood { Calm, Loud(n: int) }
+lasting table Fund { cash: int, at: V = V(1, 0.5), left: int? = none, mood: Mood = Calm, open: bool = true }
+table Expense { price: int, by: Fund }
+fn pay(mut cash: int, price: int) {
+  cash -= price
+  new Expense(price, first(Fund)!)
+  for i in 0..9 { new Fund(i) }
+  delete first(Expense)!
+  commit
+  cash += 2
+}
+fn twice(mut cash: int) { pay(mut cash, 1); commit; pay(mut cash, 2) }
+fn step(mut v: V) { commit; v = V(v.x + 1, v.y + 1.0) }
+fn lose(mut n: int?) { commit; n = if let k = n { k - 1 } else { 9 } }
+fn shout(mut m: Mood, mut open: bool) { commit; m = match m { Calm => Loud(1), Loud(n) => Loud(n * 2) }; open = not open }
+let f = new Fund(90)
+new Expense(5, f)
+pay(mut f.cash, 7)
+twice(mut f.cash)
+print(f.cash, len(Fund), len(Expense))
+for i in 0..3 { step(mut f.at); lose(mut f.left); shout(mut f.mood, mut f.open); pay(mut f.at.x, i) }
+print(f.at, f.left, f.mood, f.open, f.cash)
+let q = attempt { twice(mut f.cash); lose(mut f.left); clear Expense; commit; reject "{f.cash} {f.left} {len(Fund)}" }
+print(q, f.cash, f.left, len(Fund))
+//> 86 28 1
+//> V(x: 7, y: 3.5) 7 Loud(4) false 86
+//> 87 6 73 86 7 55
+=== but not if they may be gone afterwards
+table Fund { cash: int }
+fn add(mut n: int) { commit; n += 1 }
+let f = new Fund(0)
+let g = new Fund(5)
+delete f
+add(mut g.cash)
+//! line 6
+//! `add` commits, which could delete the row this value lives in
+//! copy the value to a `var` first
+=== or go along with others
+table Owner { n: int }
+table Fund { cash: int, of: Owner }
+fn add(mut n: int) { delete first(Owner)!; commit; n += 1 }
+let f = new Fund(0, new Owner(1))
+add(mut f.cash)
+//! `add` commits, which could delete the row this value lives in
+=== in a question that takes rows away, their fields can't be handed over, but elsewhere they can
+lasting table Fund { cash: int }
+fn add(mut n: int) { commit; n += 1 }
+let f = new Fund(3)
+let g = new Fund(4)
+add(mut f.cash)
+let q = attempt { delete f; add(mut g.cash); reject g.cash }
+//! line 6
+//! `add` commits, which could delete the row this value lives in
+=== and the same without the mistake
+lasting table Fund { cash: int }
+fn add(mut n: int) { commit; n += 1 }
+fn total() -> int = sum(f.cash for f in Fund)
+let f = new Fund(3)
+new Fund(4)
+add(mut f.cash)
+let q = attempt { delete f; commit; reject total() }
+add(mut f.cash)
+print(q, total())
+//> 4 9
+=== a text, a list or a link in a row can't be handed over to a function that commits
+lasting table Fund { name: text, sums: [int], next: Fund? }
+fn a(mut t: text) { commit; t = t + "!" }
+fn b(mut l: [int]) { commit; l.push(1) }
+fn c(mut n: int) { commit; n += 1 }
+fn d(mut f: Fund?) { commit; f = none }
+let f = new Fund("A", [1], none)
+a(mut f.name)
+b(mut f.sums)
+c(mut f.sums[0])
+d(mut f.next)
+//! line 7
+//! `a` commits, so it can't change a text, a list or a link right in a row
+//! copy the value to a `var`, call, and store it back
+//! line 8
+//! line 9
+//! line 10
