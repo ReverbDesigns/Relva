@@ -1,0 +1,638 @@
+=== a list gets shorter while one of its entries waits to be `mut`
+fn f(mut x: int, k: int) { x += k }
+var l = [1, 2, 3]
+f(mut l[2], (if true { l.pop(); 5 } else { 0 }))
+print(l)
+//x index 2 is outside a list of length 2
+=== a list is replaced while one of its entries waits to be `mut`
+fn f(mut x: [int], k: int) { x.push(k) }
+var l = [[1], [2], [3]]
+f(mut l[2], (if true { l = [[7]]; 5 } else { 0 }))
+print(l)
+//x index 2 is outside a list of length 1
+=== a list in a row is replaced while it waits to be `mut`
+table A { n: int, l: [int], t: text }
+let a = new A(1, [1, 2, 3], "x" + "y")
+fn f(mut l: [int], k: int) { l.push(k) }
+f(mut a.l, (if true { a.l = [9]; 5 } else { 0 }))
+print(a.l)
+//> [9, 5]
+=== a table grows while one of its lists waits to be `mut`
+table A { n: int, l: [int], t: text }
+let a = new A(1, [1, 2, 3], "x" + "y")
+fn f(mut l: [int], k: int) { l.push(k) }
+f(mut a.l, (if true { for i in 0..5000 { new A(i, [], "") }; 5 } else { 0 }))
+print(a.l, len(A))
+//> [1, 2, 3, 5] 5001
+=== the index of the second `mut` shortens the list of the first
+fn f(mut x: [int], mut y: [int]) { x.push(1); y.push(2) }
+var l = [[1], [2], [3]]
+f(mut l[0], mut l[(if true { l.pop(); 1 } else { 0 })])
+print(l)
+//! line 3:17
+//! the same value can't be changed through two parameters at once
+=== another row takes the variable while its list waits to be `mut`
+table A { n: int, l: [int] }
+fn f(mut x: [int], k: int) { x.push(k) }
+var a = new A(1, [1])
+let b = new A(2, [2])
+f(mut a.l, (if true { a = b; 5 } else { 0 }))
+print(a.l, first(A)!.l, b.l)
+a = first(A)!
+a.l.push((if true { a = b; 6 } else { 0 }))
+print(first(A)!.l, b.l)
+a = first(A)!
+a.n = (if true { a = b; 77 } else { 0 })
+print(first(A)!.n, b.n)
+//> [2] [1, 5] [2]
+//> [1, 5] [2, 6]
+//> 1 77
+=== the same `mut` in the argument of the same call
+fn f(mut x: int, k: int) -> int { x += k; return x }
+var i = 1
+print(f(mut i, f(mut i, (if true { i = 10; 1 } else { 0 }))), i)
+//> 22 22
+=== a question about what waits to be `mut`
+table A { n: int, l: [int] }
+fn f(mut x: [int], k: int) { x.push(k) }
+let a = new A(1, [1])
+f(mut a.l, attempt { a.l = [4, 4, 4]; a.n = 9; reject a.l.len })
+print(a.l, a.n)
+var l = [1]
+f(mut l, attempt { l = [4, 4, 4]; reject l.len })
+print(l)
+//> [1, 3] 1
+//> [1, 3]
+=== the index of the second `mut` replaces the list of the first, in a row
+table A { l: [int], m: [int] }
+fn f(mut x: int, mut y: int) { x += 100; y += 200 }
+let a = new A([1, 2, 3], [4, 5])
+f(mut a.l[2], mut a.m[(if true { a.l = [0]; 1 } else { 0 })])
+print(a.l, a.m)
+//x index 2 is outside a list of length 1
+=== a list becomes `none` while one of its entries waits to be `mut`
+table A { l: [int]? }
+fn f(mut x: int, k: int) { x += k }
+let a = new A([1, 2])
+f(mut a.l![1], (if true { a.l = none; 5 } else { 0 }))
+print(a.l)
+//! line 4:11
+//! this can't be changed
+=== `par for`: `where` writes to another row
+table A { n: int, m: int, next: A? }
+for i in 0..200 { new A(i, i * 2, none) }
+for a in A { a.next = first(A) }
+par for a in A where (if a.n > 1 { a.next!.n = 3; true } else { true }) { a.m = 1 }
+print(sum(a.n for a in A), sum(a.m for a in A))
+//! line 4:1
+//! this loop can't run in parallel: it changes `A.n` on rows other than `a`
+=== `par for`: an `if` picks the row that is written
+table A { n: int, m: int, next: A? }
+for i in 0..200 { new A(i, i * 2, none) }
+for a in A { a.next = first(A) }
+par for a in A { let x = if a.n > 1 { a.next! } else { a }; x.n = 5 }
+print(sum(a.n for a in A), sum(a.m for a in A))
+//! line 4:1
+//! this loop can't run in parallel: it changes `A.n` on rows other than `a`
+=== `par for`: a block gives the name another row
+table A { n: int, m: int, next: A? }
+for i in 0..200 { new A(i, i * 2, none) }
+for a in A { a.next = first(A) }
+par for a in A { var x = a; let z = if a.n > 1 { x = a.next!; 1 } else { 0 }; x.n = z }
+print(sum(a.n for a in A), sum(a.m for a in A))
+//! line 4:1
+//! this loop can't run in parallel: it changes `A.n` on rows other than `a`
+=== `par for`: `if let` reads another row
+table A { n: int, m: int, next: A? }
+for i in 0..200 { new A(i, i * 2, none) }
+for a in A { a.next = first(A) }
+par for a in A { a.n = (if let x = a.next { x.n } else { 0 }) }
+print(sum(a.n for a in A), sum(a.m for a in A))
+//! line 4:47
+//! this loop can't run in parallel: it changes `A.n` while also reading it from other rows
+=== `par for`: `match` reads another row
+table A { n: int, m: int, next: A? }
+for i in 0..200 { new A(i, i * 2, none) }
+for a in A { a.next = first(A) }
+par for a in A { a.n = match a.next { none => 0; some(x) => x.n } }
+print(sum(a.n for a in A), sum(a.m for a in A))
+//! line 4:63
+//! this loop can't run in parallel: it changes `A.n` while also reading it from other rows
+=== `par for`: a list hides another row
+table A { n: int, m: int, next: A? }
+for i in 0..200 { new A(i, i * 2, none) }
+for a in A { a.next = first(A) }
+par for a in A { a.n = [a, a.next!][1].n }
+print(sum(a.n for a in A), sum(a.m for a in A))
+//! line 4:40
+//! this loop can't run in parallel: it changes `A.n` while also reading it from other rows
+=== `par for`: a struct hides another row
+struct S { a: A }
+table A { n: int, m: int, next: A? }
+for i in 0..200 { new A(i, i * 2, none) }
+for a in A { a.next = first(A) }
+par for a in A { let s = S(a.next!); a.n = s.a.n }
+print(sum(a.n for a in A), sum(a.m for a in A))
+//! line 5:48
+//! this loop can't run in parallel: it changes `A.n` while also reading it from other rows
+=== `par for`: a block reads the sum that it adds to
+table A { n: int, m: int, next: A? }
+for i in 0..200 { new A(i, i * 2, none) }
+for a in A { a.next = first(A) }
+var s = 0
+par for a in A { a.m = (if a.n > 3 { s += 1; s } else { 3 }) }
+print(s)
+print(sum(a.n for a in A), sum(a.m for a in A))
+//! line 5:1
+//! workers can't read `s` while they are adding to it
+=== `par for`: one sum reads another one
+table A { n: int, m: int, next: A? }
+for i in 0..200 { new A(i, i * 2, none) }
+for a in A { a.next = first(A) }
+var s = 0
+var r = 0
+par for a in A { s += (if a.n > 3 { r += s; 2 } else { 3 }) }
+print(s, r)
+print(sum(a.n for a in A), sum(a.m for a in A))
+//! line 6:1
+//! workers can't read `s` while they are adding to it
+=== `par for`: `where` sets a variable outside
+table A { n: int, m: int, next: A? }
+for i in 0..200 { new A(i, i * 2, none) }
+for a in A { a.next = first(A) }
+var s = 0
+par for a in A where (if a.n > 3 { s = a.n; true } else { false }) { a.m = 1 }
+print(s)
+print(sum(a.n for a in A), sum(a.m for a in A))
+//! line 5:36
+//! workers can't share `s`
+=== `par for`: a sum is set in what is added to it
+table A { n: int, m: int, next: A? }
+for i in 0..200 { new A(i, i * 2, none) }
+for a in A { a.next = first(A) }
+var s = 0
+par for a in A { s += (if a.n > 3 { s = 1; 2 } else { 3 }) }
+print(s)
+print(sum(a.n for a in A), sum(a.m for a in A))
+//! line 5:37
+//! workers can't share `s`
+=== `par for`: a block leaves the loop
+table A { n: int, m: int, next: A? }
+for i in 0..200 { new A(i, i * 2, none) }
+for a in A { a.next = first(A) }
+par for a in A { let z = if a.n > 3 { break; 2 } else { 3 }; a.m = z }
+print(sum(a.n for a in A), sum(a.m for a in A))
+//! line 4:46
+//! this line can never run
+=== `par for`: a block makes a row
+table A { n: int, m: int, next: A? }
+for i in 0..200 { new A(i, i * 2, none) }
+for a in A { a.next = first(A) }
+par for a in A { a.m = (if a.n == 3 { new A(1, 1, none).n } else { 3 }) }
+print(sum(a.n for a in A), sum(a.m for a in A))
+//! line 4:1
+//! this loop can't run in parallel: it adds rows to `A`
+=== `par for`: a block deletes a row
+table A { n: int, m: int, next: A? }
+for i in 0..200 { new A(i, i * 2, none) }
+for a in A { a.next = first(A) }
+par for a in A { a.m = (if a.n == 3 { delete a.next!; 1 } else { 3 }) }
+print(sum(a.n for a in A), sum(a.m for a in A))
+//! line 4:1
+//! this loop can't run in parallel: it deletes rows other than `a`
+=== `par for`: a sum in it writes to another row
+table A { n: int, m: int, next: A? }
+for i in 0..200 { new A(i, i * 2, none) }
+for a in A { a.next = first(A) }
+par for a in A { a.m = sum((if x > 1 { a.next!.n = x; 1 } else { 3 }) for x in 0..3) }
+print(sum(a.n for a in A), sum(a.m for a in A))
+//! line 4:1
+//! this loop can't run in parallel: it changes `A.n` on rows other than `a`
+=== `par for`: `where let` finds another row, and a block writes to it
+table A { n: int, m: int, next: A? }
+for i in 0..200 { new A(i, i * 2, none) }
+for a in A { a.next = first(A) }
+par for a in A where let x = a.next { a.m = (if x.n > 1 { x.n = 1; 3 } else { 4 }) }
+print(sum(a.n for a in A), sum(a.m for a in A))
+//! line 4:1
+//! this loop can't run in parallel: it changes `A.n` on rows other than `a`
+=== `par for`: an `if` picks the row for a function that writes
+table A { n: int, m: int, next: A? }
+for i in 0..200 { new A(i, i * 2, none) }
+for a in A { a.next = first(A) }
+fn put(x: A, k: int) -> int { x.n = k; return k }
+par for a in A { a.m = put((if a.n > 3 { a.next! } else { a }), 4) }
+print(sum(a.n for a in A), sum(a.m for a in A))
+//! line 5:1
+//! this loop can't run in parallel: it changes `A.n` on rows other than `a`
+=== `par for`: a question writes to another row
+table A { n: int, m: int, next: A? }
+for i in 0..200 { new A(i, i * 2, none) }
+for a in A { a.next = first(A) }
+var s = 0
+par for a in A { a.m = attempt { s += 1; a.next!.n = 4; reject a.next!.n } }
+print(s)
+print(sum(a.n for a in A), sum(a.m for a in A))
+//> 0
+//> 19900 800
+=== `par for`: blocks may add to the sum everywhere
+table A { n: int, m: int, next: A? }
+for i in 0..200 { new A(i, i * 2, none) }
+for a in A { a.next = first(A) }
+var s = 0
+par for a in A { s += (if a.n > 3 { s += 1; 2 } else { 3 }) }
+print(s)
+print(sum(a.n for a in A), sum(a.m for a in A))
+//> 600
+//> 19900 39800
+=== `par for`: `where` may add to a sum
+table A { n: int, m: int, next: A? }
+for i in 0..200 { new A(i, i * 2, none) }
+for a in A { a.next = first(A) }
+var s = 0
+par for a in A where (if a.n > 3 { s += 1; true } else { false }) { a.m = 1 }
+print(s)
+print(sum(a.n for a in A), sum(a.m for a in A))
+//> 196
+//> 19900 208
+=== a loop that follows a list of links, and `where` moves the next row
+table P { n: int, kids: back K.up }
+table K { k: int, up: P?, m: int }
+let p = new P(1); let q = new P(2)
+for i in 0..6 { new K(i, p, 0) }
+for i in 10..13 { new K(i, q, 0) }
+fn away(k: int, to: P) -> bool { for x in K { if x.k == k + 1 and k < 10 { x.up = to } }; return true }
+for k in K where k.up == p and away(k.k, q) { print(k.k) }
+print([k.k for k in p.kids], [k.k for k in q.kids])
+//> 0
+//> 2
+//> 4
+//> [0, 2, 4] [10, 11, 12, 1, 3, 5]
+=== the value of a list moves the next row
+table P { n: int, kids: back K.up }
+table K { k: int, up: P?, m: int }
+let p = new P(1); let q = new P(2)
+for i in 0..6 { new K(i, p, 0) }
+for i in 10..13 { new K(i, q, 0) }
+fn away(k: int, to: P) -> bool { for x in K { if x.k == k + 1 and k < 10 { x.up = to } }; return true }
+print([(if away(k.k, q) { k.k } else { 0 }) for k in K where k.up == p])
+print([k.k for k in p.kids], [k.k for k in q.kids])
+//> [0, 2, 4]
+//> [0, 2, 4] [10, 11, 12, 1, 3, 5]
+=== the row that the links are compared with changes in the loop
+table P { n: int, kids: back K.up }
+table K { k: int, up: P?, m: int }
+let p = new P(1); let q = new P(2)
+for i in 0..6 { new K(i, p, 0) }
+for i in 10..13 { new K(i, q, 0) }
+fn away(k: int, to: P) -> bool { for x in K { if x.k == k + 1 and k < 10 { x.up = to } }; return true }
+var o = p
+for k in K where k.up == o { o = q; print(k.k) }
+//> 0
+//> 10
+//> 11
+//> 12
+=== what the links are compared with has an effect of its own
+table P { n: int, kids: back K.up }
+table K { k: int, up: P?, m: int }
+let p = new P(1); let q = new P(2)
+for i in 0..6 { new K(i, p, 0) }
+for i in 10..13 { new K(i, q, 0) }
+fn away(k: int, to: P) -> bool { for x in K { if x.k == k + 1 and k < 10 { x.up = to } }; return true }
+var n = 0
+for k in K where k.up == (if true { n += 1; p } else { q }) { print(k.k) }
+print(n)
+//> 0
+//> 1
+//> 2
+//> 3
+//> 4
+//> 5
+//> 9
+=== a sum makes rows that it would add up
+table P { n: int, kids: back K.up }
+table K { k: int, up: P?, m: int }
+let p = new P(1); let q = new P(2)
+for i in 0..6 { new K(i, p, 0) }
+for i in 10..13 { new K(i, q, 0) }
+fn away(k: int, to: P) -> bool { for x in K { if x.k == k + 1 and k < 10 { x.up = to } }; return true }
+print(sum((if true { new K(k.k + 100, p, 1).k } else { 0 }) for k in K where k.up == p))
+print(len(K))
+//> 615
+//> 15
+=== a question moves the next row, and then it is back
+table P { n: int, kids: back K.up }
+table K { k: int, up: P?, m: int }
+let p = new P(1); let q = new P(2)
+for i in 0..6 { new K(i, p, 0) }
+for i in 10..13 { new K(i, q, 0) }
+fn away(k: int, to: P) -> bool { for x in K { if x.k == k + 1 and k < 10 { x.up = to } }; return true }
+for k in K where k.up == p { let z = attempt { away(k.k, q); reject len(q.kids) }; print(k.k, z) }
+print([k.k for k in p.kids], [k.k for k in q.kids])
+//> 0 4
+//> 1 4
+//> 2 4
+//> 3 4
+//> 4 4
+//> 5 3
+//> [0, 1, 2, 3, 4, 5] [10, 11, 12]
+=== what the key is compared with changes in the loop
+table A { k: int key, m: int }
+for i in 0..5 { new A(i, i * 10) }
+var n = 0
+for a in A where a.k == (if true { n += 1; 3 } else { 0 }) { print(a.m) }
+print(n)
+print([a.m for a in A where a.k == (if true { n += 1; 3 } else { 0 })], n)
+var k = 2
+for a in A where a.k == k { k = 4; print(a.m) }
+print(k)
+//> 30
+//> 5
+//> [30] 10
+//> 20
+//> 40
+//> 4
+=== a `commit` in a block in the middle of a line
+table A { n: int }
+var d = new A(1)
+var e = new A(2)
+fn go(mut x: A) -> int { delete x; commit; x = new A(7); return 5 }
+fn wipe() -> int { clear A; commit; return 3 }
+let z = d.n + (if true { clear A; commit; 1 } else { 2 })
+print(z)
+//! line 6:35
+//! `commit` can't run in the middle of an expression
+=== a `commit` in a block that is an argument
+table A { n: int }
+var d = new A(1)
+var e = new A(2)
+fn go(mut x: A) -> int { delete x; commit; x = new A(7); return 5 }
+fn wipe() -> int { clear A; commit; return 3 }
+fn two(a: int, b: int) -> int = a + b
+print(two(d.n, (if true { clear A; commit; 1 } else { 2 })))
+//! line 7:36
+//! `commit` can't run in the middle of an expression
+=== a `commit` in a block for a new row
+table A { n: int }
+var d = new A(1)
+var e = new A(2)
+fn go(mut x: A) -> int { delete x; commit; x = new A(7); return 5 }
+fn wipe() -> int { clear A; commit; return 3 }
+let x = new A((if true { clear A; commit; 1 } else { 2 }))
+print(x.n)
+//! line 6:35
+//! `commit` can't run in the middle of an expression
+=== a `commit` in a block in a text
+table A { n: int }
+var d = new A(1)
+var e = new A(2)
+fn go(mut x: A) -> int { delete x; commit; x = new A(7); return 5 }
+fn wipe() -> int { clear A; commit; return 3 }
+print("{d.n} {(if true { clear A; commit; 1 } else { 2 })} {d.n}")
+//! line 6:35
+//! `commit` can't run in the middle of an expression
+=== a `commit` in the second half of a condition
+table A { n: int }
+var d = new A(1)
+var e = new A(2)
+fn go(mut x: A) -> int { delete x; commit; x = new A(7); return 5 }
+fn wipe() -> int { clear A; commit; return 3 }
+if d.n == 1 and (if true { clear A; commit; true } else { false }) { print(d.n) }
+//! line 6:37
+//! `commit` can't run in the middle of an expression
+=== a `commit` in a block in `where`
+table A { n: int }
+var d = new A(1)
+var e = new A(2)
+fn go(mut x: A) -> int { delete x; commit; x = new A(7); return 5 }
+fn wipe() -> int { clear A; commit; return 3 }
+for a in A where (if true { clear A; commit; true } else { false }) { print(a.n) }
+//! line 6:38
+//! `commit` can't run while looping over `A`
+=== a `commit` in a block that is an index
+table A { n: int }
+var d = new A(1)
+var e = new A(2)
+fn go(mut x: A) -> int { delete x; commit; x = new A(7); return 5 }
+fn wipe() -> int { clear A; commit; return 3 }
+var l = [d, e]
+l[(if true { clear A; commit; 0 } else { 1 })] = new A(5)
+print(len(l))
+//! line 7:23
+//! `commit` can't run in the middle of an expression
+=== a block commits and gives a row that may be gone
+table A { n: int }
+fn f(d: A) -> A { return if d.n > 0 { clear A; commit; d } else { d } }
+let r = f(new A(3))
+print(r.n)
+//! line 2:56
+//! `d` may have been deleted by a `commit`
+=== the same with `let`
+table A { n: int }
+let d = new A(1)
+let r = if d.n > 0 { let q = d; clear A; commit; q } else { d }
+print(r.n)
+//! line 4:9
+//! this might be `none`, so it has no `.n` yet
+=== a block commits and gives a new row
+table A { n: int }
+var d = new A(1)
+let r = if d.n > 0 { clear A; commit; d = new A(6); d } else { d }
+print(r.n, d.n)
+//> 6 6
+=== a block on the right commits, and the list on the left gets shorter
+table A { n: int }
+let d = new A(1); let e = new A(2); let f = new A(3)
+var l = [d, e, f]
+l[1] = if true { delete d; commit; new A(9) } else { f }
+print([x.n for x in l])
+//> [2, 9]
+=== the same with a number in a row of the list
+table A { n: int }
+let d = new A(1)
+var l = [d, new A(2)]
+l[1].n = if true { delete d; commit; 5 } else { 6 }
+print([x.n for x in l])
+//x index 1 is outside a list of length 1
+=== the same with a struct that loses its row
+table A { n: int }
+struct S { a: A, k: int }
+let d = new A(1)
+var s = S(d, 1)
+s.k = if true { delete d; commit; 5 } else { 6 }
+print(s.k)
+//! line 5:3
+//! `s` may have been deleted by a `commit`
+//! line 6:9
+//! `s` may have been deleted by a `commit`
+=== the same with a list in a list
+table A { n: int }
+let d = new A(1)
+var l = [[d], [new A(2)]]
+l[0][0] = if true { delete d; commit; new A(7) } else { d }
+print([[x.n for x in y] for y in l])
+//x index 0 is outside a list of length 0
+=== `pure`: a block makes a row
+table A { n: int }
+pure fn f(k: int) -> int = k + (if k > 1 { new A(1); 1 } else { 0 })
+print(f(3))
+//! line 2:9
+//! `f` is marked `pure`, but it adds to `A`
+=== `pure`: `where` writes
+table A { n: int }
+new A(1)
+pure fn f(k: int) -> int = sum(a.n for a in A where (if k > 1 { a.n = 5; true } else { false }))
+print(f(3))
+//! line 3:9
+//! `f` is marked `pure`, but it changes `A.n`
+=== `pure`: a condition in `match` prints
+table A { n: int }
+new A(1)
+pure fn f(k: int) -> int = match k { 3 if (if true { print(k); true } else { false }) => 1; _ => 2 }
+print(f(3))
+//! line 3:9
+//! `f` is marked `pure`, but it prints
+=== `lasting`: a block deletes
+lasting table A { n: int }
+let a = new A(1)
+let z = 1 + (if true { delete a; 1 } else { 2 })
+print(z)
+//! line 3:31
+//! rows of `A` can't be deleted, because it is `lasting`
+=== `lasting`: a question deletes, and always ends in `reject`
+lasting table A { n: int }
+let a = new A(1)
+let z = attempt { if a.n > 5 { reject 1 }; reject (if true { delete a; 2 } else { 3 }) }
+print(z, len(A))
+//> 2 1
+=== `lasting`: an `attempt` that may succeed deletes
+lasting table A { n: int }
+let a = new A(1)
+attempt { let z = (if true { delete a; 2 } else { 3 }); if z > 9 { reject } }
+commit
+print(len(A))
+//! line 3:37
+//! rows of `A` can't be deleted, because it is `lasting`
+=== a constant list is copied before a block changes the copy
+const cl = [1, 2, 3]
+var l = cl
+l.push((if true { l[0] = 9; 4 } else { 5 }))
+print(cl, l)
+//> [1, 2, 3] [9, 2, 3, 4]
+=== a constant whose block makes a row
+table A { n: int }
+const cn = (if true { new A(1); 6 } else { 4 })
+print(cn, len(A))
+//! line 2:7
+//! constant `cn` adds to the table `A`
+=== a question leaves nothing of what its blocks did
+table A { n: int }
+var v = 1
+var l = [1]
+let z = attempt { v = 5; l.push((if true { l = [7]; v = 6; 8 } else { 9 })); new A(1); reject l.len + (if true { new A(2); len(A) } else { 0 }) }
+print(z, v, l, len(A))
+//> 4 1 [1] 0
+=== questions in the middle of a line
+var v = 1
+let z = v + attempt { v = 10; reject v } + v
+print(z, v)
+let y = [v, attempt { v = 20; reject v + attempt { v = 30; reject v } }, v]
+print(y, v)
+//> 12 1
+//> [1, 50, 1] 1
+=== the index on the left replaces the list
+var l = [1, 2, 3]
+l[(if true { l = [9]; 2 } else { 0 })] = 5
+print(l)
+//x index 2 is outside a list of length 1
+=== both sides of `+=` replace the list
+var l = [1, 2, 3]
+l[(if true { l = [9]; 0 } else { 0 })] += (if true { l = [4, 4]; 5 } else { 0 })
+print(l)
+l[1] += (if true { l = [4]; 5 } else { 0 })
+print(l)
+//x index 1 is outside a list of length 1
+//> [14]
+=== the borders of a slice replace what is cut
+var l = [1, 2, 3, 4]
+print(l[(if true { l = [9]; 1 } else { 0 })..3], l)
+var t = "abcdef"
+print(t[1..(if true { t = "x"; 4 } else { 0 })], t)
+//> [2, 3] [9]
+//> bcd x
+=== an index replaces the list of lists
+var l = [[1], [2]]
+l[1][(if true { l = [[5], [6], [7]]; 0 } else { 0 })] = 9
+print(l)
+l[2][0] = (if true { l = [[1]]; 0 } else { 0 })
+print(l)
+//x index 2 is outside a list of length 1
+//> [[5], [9], [7]]
+=== an index replaces the list in a row
+table A { l: [text] }
+let a = new A(["a" + "b", "c" + "d"])
+print(a.l[(if true { a.l = []; 1 } else { 0 })] + "!", a.l)
+a.l = ["q" + "r"]
+a.l[0] += (if true { a.l = ["new"]; "z" } else { "y" })
+print(a.l)
+//x index 1 is outside a list of length 0
+=== a sum over a table makes rows
+table A { n: int, m: int }
+for i in 0..5 { new A(i, 0) }
+print(sum((if true { new A(a.n + 100, 0); a.n } else { 0 }) for a in A), len(A))
+print(sum((if a.n < 5 { new A(a.n + 200, 0).n } else { 0 }) for a in A), len(A))
+//> 10 10
+//> 1010 15
+=== `where` deletes the next row
+table A { n: int, m: int }
+for i in 0..5 { new A(i, 0) }
+fn cut(k: int) -> bool { for x in A { if x.n == k + 1 { delete x } }; return true }
+print([a.n for a in A where cut(a.n)], len(A))
+commit
+print([a.n for a in A])
+//> [0, 1, 2, 3, 4] 5
+//> [0]
+=== a sum changes the rows that come later
+table A { n: int, m: int }
+for i in 0..5 { new A(i, 0) }
+fn up(k: int) -> int { for x in A { if x.n > k { x.m += 1 } }; return 1 }
+print(sum(up(a.n) * a.m for a in A), [a.m for a in A])
+for a in A { a.m = 0 }
+print(sum(a.m * up(a.n) for a in A), [a.m for a in A])
+//> 10 [0, 1, 2, 3, 4]
+//> 10 [0, 1, 2, 3, 4]
+=== the key of a new row comes from a row with the same key
+table A { k: int key, m: int }
+let a = new A((if true { new A(5, 1); 5 } else { 3 }), 7)
+print(len(A), a.m)
+//x a row with this key already exists
+=== a new row makes room for itself
+table A { k: int key, m: int }
+let a = new A(5, 1)
+let b = new A(5, (if true { delete a; commit; 2 } else { 3 }))
+print(b.m)
+//! line 3:39
+//! `commit` can't run in the middle of an expression
+=== `cascade` in the middle of a line
+table P { n: int, kids: back K.up }
+table K { k: int, up: P }
+let p = new P(1); let q = new P(2)
+for i in 0..4 { new K(i, p) }
+for i in 10..12 { new K(i, q) }
+let z = len(p.kids) + (if true { delete p; cascade(); len(p.kids) } else { 0 }) + len(K)
+print(z)
+commit
+print(len(K), len(P))
+//> 14
+//> 2 1
+=== a list deletes the next one of the rows it follows
+table P { n: int, kids: back K.up }
+table K { k: int, up: P }
+let p = new P(1); let q = new P(2)
+for i in 0..4 { new K(i, p) }
+for i in 10..12 { new K(i, q) }
+print([(if k.k == 1 { for x in K { if x.k == 2 { delete x } }; k.k } else { k.k }) for k in p.kids], len(p.kids))
+commit
+print([k.k for k in p.kids])
+//> [0, 1, 2, 3] 4
+//> [0, 1, 3]
