@@ -428,7 +428,7 @@ const BROKEN = [
 ];
 for (const [broken, right] of BROKEN) stays(ROWS + broken + '\n', ROWS + right + '\n');
 
-// ---- thousands of mistakes, and nobody has to wait
+// ---- thousands of mistakes, and nobody has to wait. This counts computing time, so it doesn't matter what else is running
 const LONG = {
   'signs from elsewhere': i => `x${i}++`,
   functions: i => `function f${i}(a) {\n  return a && b\n}`,
@@ -443,12 +443,13 @@ const LONG = {
 };
 for (const [what, line] of Object.entries(LONG)) {
   const src = Array.from({ length: 10_000 }, (_, i) => line(i)).join(what.endsWith('one line') ? '' : '\n'),
-    t = performance.now(),
+    t = process.cpuUsage(),
     { errors } = check(src),
     [some, more] = few(errors, 20);
   some.map(e => formatError(src, e));
-  const ms = performance.now() - t;
-  if (ms > 5000) say(`10,000 ${what} take ${ms.toFixed(0)} ms`, src.slice(0, 200), '');
+  const used = process.cpuUsage(t),
+    ms = (used.user + used.system) / 1000;
+  if (ms > 5000) say(`10,000 ${what} take ${ms.toFixed(0)} ms of computing time`, src.slice(0, 200), '');
   if (errors.length > 21 ? some.length !== 20 || more !== `and ${errors.length - 20} more mistakes` : some !== errors || more)
     say(`10,000 ${what}: wrong end`, '', `${some.length} of ${errors.length}, ${more}`);
 }
