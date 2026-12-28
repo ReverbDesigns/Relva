@@ -14,6 +14,7 @@ Versions count in hundredths now, because 0.6 sounded closer to finished than it
 * **Fewer correct programs are refused.** After a `commit`, you no longer have to check a row whose table never loses any. `print(shop.name)` just works if nothing in the program can delete a shop, not even along with something else. And a function can change two different fields of one struct, as in `settle(mut s.debit, mut s.credit)`.
 * **A wrong answer is gone.** `f(mut q, q.b)` could lose the row in `q.b`, and even crash as a native program, if `f` runs a `commit`. This was so in 0.17 and before.
 * **A part of a struct can go to a function that commits.** After `f(mut q.n)`, `q` counted as still there even if the `commit` in `f` had just deleted it, and the program read memory that wasn't its own. Now it is gone, as it should be. An entry of a list, as in `f(mut l[1].n)`, is refused if the commit could take it out of the list. This was so in 0.17 and before.
+* **One mistake leads to fewer others.** After a mistake in a line that commits, the lines after it no longer get a false message about `none`.
 * **The playground works better with a keyboard and with large text.** Esc in the editor goes on to Run, and Esc closes the debugger. The focus no longer gets lost when you delete something in the drawing or open an example. Long lines in an error wrap, and with large text on a phone nothing is cut off any more.
 * **An error in a very long line shows only what is around it.** With a list of a thousand numbers, the message used to print them all.
 
