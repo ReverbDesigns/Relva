@@ -906,11 +906,12 @@ export class Checker {
     this.goAlong(this.struck);
     for (const { v, e } of this.doubts) if (this.dies(v.t, this.struck)) this.keep(e);
   }
-  // The tables that lose rows when `table` does, each with the shortest way there: which field needs which table
+  // The tables that lose rows when `table` does, each with the shortest way there: which field needs which table. Not
+  // past a `lasting` one: once its rows stay, so do all that need them
   waysFrom(table) {
     const ways = new Map([[table, []]]);
     for (const [from, way] of ways)
-      for (const t of this.tables) {
+      for (const t of from.lasting ? [] : this.tables) {
         const f = !ways.has(t) && t.fields.find(f => !f.back && this.dies(f.t, new Set([from])));
         if (f) ways.set(t, [...way, { t, f, from }]);
       }
@@ -923,7 +924,7 @@ export class Checker {
         ? new RelvaError(
             `deleting rows of \`${way[0].from.name}\` would take rows of \`${t.name}\` along, but \`${t.name}\` is \`lasting\``,
             pos,
-            `${needs}. With \`${f.name}: ${tstr(f.t)}?\` the row stays, and \`${f.name}\` becomes \`none\``,
+            `${needs}. With \`${f.name}: ${tstr(f.t)}?\` the row stays, and \`${f.name}\` becomes \`none\`. If it still has to say which one, keep its name as text`,
           )
         : new RelvaError(
             `rows of \`${t.name}\` can't be deleted, because it is \`lasting\``,

@@ -275,3 +275,22 @@ print(len(A))
 //> true 1
 //> 0 0 true
 //> 0
+=== only the first `lasting` table on the way is named
+table Shelf { code: text }
+table Box { on: Shelf }
+lasting table Pick { from: Box, units: int }
+lasting table Bill { pick: Pick, sum: int }
+lasting table Note { bill: Bill, shelf: Shelf? }
+let s = new Shelf("A")
+delete s
+//! deleting rows of `Shelf` would take rows of `Pick` along, but `Pick` is `lasting`
+//! With `from: Box?` the row stays, and `from` becomes `none`. If it still has to say which one, keep its name as text
+//0 Bill
+//0 Note
+=== the same if a lasting row is deleted itself
+lasting table Pick { units: int }
+lasting table Bill { pick: Pick, sum: int }
+let p = new Pick(1)
+delete p
+//! rows of `Pick` can't be deleted, because it is `lasting`
+//0 Bill

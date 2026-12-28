@@ -100,7 +100,7 @@ error: deleting rows of `Shelf` would take rows of `Pick` along, but `Pick` is `
   --> line 5:10
  5 |   delete s
    |          ^
-   = try: `Pick.source` needs its `Shelf`. With `source: Shelf?` the row stays, and `source` becomes `none`
+   = try: `Pick.source` needs its `Shelf`. With `source: Shelf?` the row stays, and `source` becomes `none`. If it still has to say which one, keep its name as text
    = see: `Pick` is in line 2
 ```
 

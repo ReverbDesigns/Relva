@@ -22,7 +22,7 @@ async function inC(name, src, opt, want) {
 // Is it right that `lasting` stands in the way? The table has to be marked, and something has to delete its rows, or rows that they need. Then the hint names the shortest way there
 function lasts(p, e) {
   const own = e.message.match(/^rows of `(\w+)` can't be deleted/), way = e.message.match(/^deleting rows of `(\w+)` would take rows of `(\w+)` along, but `(\w+)` is `lasting`/), last = own?.[1] ?? way?.[2], needs = new Map(p.needs.map(([t, fs]) => [t, new Map(fs)])); if (!p.lasts.includes(last) || !p.doomed.includes(last)) return false; if (own) return true;
-  const steps = [...e.hint.matchAll(/`(\w+)\.(\w+)` needs its `(\w+)`/g)].map(m => m.slice(1)), far = new Map([[way[1], 0]]); for (const [from, n] of far) for (const [t, fs] of needs) if (!far.has(t) && [...fs.values()].some(ts => ts.includes(from))) far.set(t, n + 1);
+  const steps = [...e.hint.matchAll(/`(\w+)\.(\w+)` needs its `(\w+)`/g)].map(m => m.slice(1)), far = new Map([[way[1], 0]]); for (const [from, n] of far) for (const [t, fs] of p.lasts.includes(from) ? [] : needs) if (!far.has(t) && [...fs.values()].some(ts => ts.includes(from))) far.set(t, n + 1);
   return way[2] === way[3] && steps.length === far.get(last) && steps[0][2] === way[1] && steps.at(-1)[0] === last && steps.every(([t, f, to], i) => needs.get(t).get(f)?.includes(to) && (!i || steps[i - 1][0] === to)) && e.hint.includes(`With \`${steps.at(-1)[1]}: `);
 }
 // ---- random programs
