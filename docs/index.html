@@ -2999,7 +2999,9 @@ function checkFiles(files, js) {
     going = first.errors.length ? first.certain() : null;
   if (!going) return first;
   const tries = [];
-  for (const lost of [...(going.some ? [false] : []), ...(first.rounds ? [true] : [])])
+  for (const lost of going.some ? [false, true] : [true]) {
+    // what the first look could not make sense of, it left out, and there can be loops in it
+    if (lost && ![first, ...tries].some(ck => ck.rounds)) break;
     for (const empties of first.empties.size ? [new Set(), first.empties] : [new Set()]) {
       const known = { going: new Set(going.all), during: new Map(), empties, lost: lost ? new Map() : null };
       let ck;
@@ -3008,8 +3010,10 @@ function checkFiles(files, js) {
       if (!ck.errors.length) return ck;
       tries.push(ck);
     }
-  // It has mistakes either way. If one of them was only about a row that can't be gone, the second look knows better
-  const [best] = tries.sort((a, b) => said(a).length - said(b).length),
+  }
+  // It has mistakes either way. If one of them was only about a row that can't be gone, the second look knows better, and
+  // if it was about one that each round brings back, the one after that
+  const [best] = tries.sort((a, b) => said(a).length - said(b).length || !a.again.lost - !b.again.lost),
     same = said(best);
   return said(first).every(e => same.includes(e)) ? first : best;
 }
@@ -4134,7 +4138,8 @@ class Checker {
   // After such a loop: did each round bring back what was there when it began (`s`)? The loop is left where a round
   // begins, in a `while` after its condition, and at each `break`
   ends(info, at, s) {
-    const rounds = [...info.nexts, this.save()].filter(e => !e.dead),
+    const lost = this.again?.lost,
+      rounds = [...info.nexts, this.save()].filter(e => !e.dead),
       ways = [info.out ?? s, ...info.breaks];
     this.load(s);
     for (const [v, on] of s.weak) {
@@ -4143,7 +4148,7 @@ class Checker {
       if (gone.length) {
         if (!this.lost.has(at)) this.lost.set(at, new Set());
         this.lost.get(at).add(v.pos);
-      } else if (!this.again) this.rounds = true;
+      } else if (!lost) this.rounds = true;
       const all = [...gone, ...more(ways)];
       if (all.length) this.fx.weak.set(v, new Set([...(on || []), ...all]));
     }

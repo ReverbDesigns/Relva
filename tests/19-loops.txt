@@ -126,6 +126,19 @@ print(d.n)
 //> 1
 //> 6
 //> 11
+=== a loop behind a condition that looks wrong until it is clear which rows stay
+table A { n: int }
+table B { n: int }
+fn num(x) { return x.n }
+var d = new A(0)
+let b = new B(3)
+commit
+d = new A(1)
+if num(b) == 3 {
+  for i in 0..3 { let k = num(d); delete d; commit; d = new A(k + num(b)) }
+  print(d.n, num(d))
+}
+//> 10 10
 === a struct with the row in it is made anew in every round
 table A { n: int }
 struct S { a: A, k: int }
@@ -275,6 +288,18 @@ let e = new A(2)
 for i in 0..4 { print(d.n, e.n); clear A; commit; d = new A(3) }
 //! `e` may have been deleted by a `commit`
 //0 `d` may
+=== the message is about the row that is gone, not about the one that comes back
+table A { n: int }
+table B { n: int }
+fn num(x) { return x.n }
+let b = new B(3)
+commit
+print(num(b))
+var d = new A(1)
+let e = new A(2)
+for i in 0..4 { let k = num(d) + e.n; clear A; commit; d = new A(k) }
+//! `e` may have been deleted by a `commit`
+//0 might be `none`
 === a part of a struct is handed back, but not its row
 table A { n: int }
 struct S { a: A, k: int }
