@@ -53,6 +53,8 @@ jobs:
         run: node tests/lib.mjs $((GITHUB_RUN_NUMBER * 1000)) 60
       - name: Programs called from JavaScript, and 300 random ones
         run: node tests/js.mjs $((GITHUB_RUN_NUMBER * 1000)) 300
+      - name: 150 random programs asked from JavaScript, from C and on the command line
+        run: node tests/ways.mjs $((GITHUB_RUN_NUMBER * 1000)) 150 10
       - name: Programs in a link, there and back, and links that are damaged
         run: node tests/share.mjs
       - name: A festival planner, next to the same rules in JavaScript
