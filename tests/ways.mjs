@@ -1,7 +1,7 @@
 // The same calls from JavaScript, from C and in a program of its own give the same answers, and those of a model.   node tests/ways.mjs [first seed] [how many programs] [every n-th also from C, and a quarter of those also as a native program and with `relva run`]
 // The programs ask "what if?", questions inside questions, and hand values on through several functions, with a `commit` in the last one. After each call, everything is compared: the rows and their order, back lists in the order in which the rows were linked, texts and sums.
 // JavaScript and C hold rows meanwhile. They have to be there afterwards if a change was only tried, and gone if it lasted. The numbers go up to the edges, beyond what JavaScript can hold, and the texts have accents and emoji. The programs and the model are made in tests/random/ways.mjs.
-import fs from 'node:fs'; import path from 'node:path'; import assert from 'node:assert/strict'; import { fileURLToPath } from 'node:url';
+import fs from 'node:fs'; import path from 'node:path'; import assert from 'node:assert/strict'; import { Worker } from 'node:worker_threads'; import { fileURLToPath } from 'node:url';
 import { compile, formatError } from '../src/relva.js'; import { instantiate } from '../src/host.js'; import { gccOptions } from '../src/emit_c.js'; import { need, root, sh, twin, windows } from './twin.mjs'; import { INTS, TEXTS, lit, makeWays, say } from './random/ways.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url)), load = f => new WebAssembly.Module(fs.readFileSync(path.join(here, f))), RUNTIMES = [load('../runtime/rt.wasm'), load('rt-check.wasm')];
 const from = +(process.argv[2] || 1), many = +(process.argv[3] || 60), every = +(process.argv[4] ?? 6), plant = process.env.PLANT; let calls = 0, asked = 0, lasting = 0, far = 0, inC = 0, native = 0, bad = 0;
@@ -48,6 +48,9 @@ async function one(seed) {
     need(await sh('gcc', [...gccOptions(true), '-O0', '-o', 'own', 'own.c', '-lm'], { cwd: dir })); same('native, under memory detectors', need(await sh(path.join(dir, windows ? 'own.exe' : 'own'), [], { cwd: dir }))); same('relva run', need(await sh('node', [path.join(here, '../bin/relva.js'), 'run', file], { cwd: dir }))); native++; fs.rmSync(dir, { recursive: true, maxRetries: 9 });
   }
 }
-const seeds = Array.from({ length: many }, (_, k) => from + k), work = async () => { for (let s; (s = seeds.shift()) !== undefined && bad < 5;) try { await one(s); } catch (e) { bad++; console.log(`FAIL seed ${s}\n${e.stack.slice(0, 3500)}\n`); } };
-await Promise.all([work(), work()]);
+// A program that never ends would hold up this thread, so another one watches: if nothing moves for a minute, it names the seeds and stops the test
+const beat = new Int32Array(new SharedArrayBuffer(12)); setInterval(() => beat[0]++, 500).unref();
+new Worker(`const { workerData: b } = require('node:worker_threads'), fs = require('node:fs'); let was = -1, still = 0; setInterval(() => { still = b[0] === was ? still + 1 : 0; was = b[0]; if (still > 11) { fs.writeSync(1, 'FAIL seed ' + b[1] + ' or ' + b[2] + ': a program does not end\\n'); process.kill(process.pid, 'SIGKILL'); } }, 5000);`, { eval: true, workerData: beat }).unref();
+const seeds = Array.from({ length: many }, (_, k) => from + k), work = async i => { for (let s; (s = seeds.shift()) !== undefined && bad < 5;) try { beat[i] = s; await one(s); } catch (e) { bad++; console.log(`FAIL seed ${s}\n${e.stack.slice(0, 3500)}\n`); } };
+await Promise.all([work(1), work(2)]);
 console.log(`${many - bad} of ${many} random programs give the same answers from JavaScript and on the command line, ${inC} of them also from C, and those of the model: ${calls} calls, ${asked} of them questions that leave nothing behind, and ${lasting} changes that last. ${far} numbers are too large for JavaScript, which says so. ${native} programs also native${bad ? `; ${bad} problems` : ''}`); process.exit(bad ? 1 : 0);
