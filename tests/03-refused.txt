@@ -1219,3 +1219,14 @@ print(b.v, s.n)
 //! line 10:9
 //! line 11:7
 //! line 12:14
+=== handed back in one branch, taken by a `commit` in the other or right after
+table A { v: int }
+fn f(mut a: A) { delete a; commit; a = new A(2) }
+var a = new A(1)
+if a.v > 0 { f(mut a) } else { delete a; commit }
+print(a.v)
+f(mut a!)
+commit
+print(a.v)
+//! line 5:9
+//! line 8:9

@@ -226,3 +226,33 @@ print(o, q.note, q.one.n)
 //> 5409 55
 //> 55 5715 58 new 55 new 1
 //> there there 56
+=== what was handed back whole can be checked, but it does not have to be
+table Team { name: text }
+table Player { team: Team, n: int }
+struct Pair { one: Player, n: int }
+fn renew(mut p: Player) -> int { let was = p.n; delete p.team; commit; p = new Player(new Team("new"), was + 1); return was }
+fn redo(mut q: Pair) { delete q.one; commit; q = Pair(new Player(new Team("pair"), 7), q?.n ?? 20) }
+fn after(mut p: Player) { let a = renew(mut p); if let x = p { print("in", x.n, a) } }
+var p = new Player(new Team("old"), 1)
+let a = renew(mut p)
+if let x = p { print("checked", x.n) } else { print("gone") }
+if let p = p { print(p.n) }
+print(p.n, p!.n, p?.n ?? 0, p.team.name, p == first(Player)!)
+var q = Pair(p, 3)
+redo(mut q)
+if let z = q { print(z.one.n, z.n) }
+print(q.one.n, q.n, len(Player))
+p = q.one
+after(mut p)
+if p.n > 5 { let b = renew(mut p); print(b) } else { print("small") }
+print(p.n)
+match p { some(x) => print("some", x.n), none => print("none") }
+//> checked 2
+//> 2
+//> 2 2 2 new true
+//> 7 20
+//> 7 20 1
+//> in 8 7
+//> 8
+//> 9
+//> some 9

@@ -748,7 +748,7 @@ export class Checker {
       inst,
       scopes: [new Map()],
       gone: new Map(),
-      weak: new Set(),
+      weak: new Map(), // variables whose rows a `commit` may have taken: false if a function has handed them back since
       dead: false,
       loops: [],
       old,
@@ -888,6 +888,7 @@ export class Checker {
     );
   }
   doubt(v, e) {
+    if (this.fx.weak.get(v) === false) return;
     if (this.doubts.some(d => d.v === v && d.s === this.doing && this.doing)) return; // once for each statement will do
     this.doubts.push({ v, e: this.using(e), s: this.doing });
   }
@@ -955,16 +956,17 @@ export class Checker {
     return r;
   }
   save() {
-    return { weak: new Set(this.fx.weak), dead: this.fx.dead };
+    return { weak: new Map(this.fx.weak), dead: this.fx.dead };
   }
   load(s) {
-    this.fx.weak = new Set(s.weak);
+    this.fx.weak = new Map(s.weak);
     this.fx.dead = s.dead;
   }
   join(a, b) {
     if (a.dead) return this.load(b);
     if (b.dead) return this.load(a);
-    this.fx.weak = new Set([...a.weak, ...b.weak]);
+    this.fx.weak = new Map(a.weak);
+    for (const [v, gone] of b.weak) this.fx.weak.set(v, gone || !!a.weak.get(v));
     this.fx.dead = false;
   }
   liveVars() {
@@ -993,7 +995,7 @@ export class Checker {
     const roots = this.liveVars().filter(v => this.ty.hasLink(v.t));
     for (const v of roots)
       if (this.ty.fragile(v.t)) {
-        this.fx.weak.add(v);
+        this.fx.weak.set(v, true);
         v.everWeak = true;
         v.weakPos = pos;
       }
@@ -1019,7 +1021,7 @@ export class Checker {
       }
       for (const v of this.liveVars())
         if (this.ty.fragile(v.t)) {
-          this.fx.weak.add(v);
+          this.fx.weak.set(v, true);
           v.everWeak = true;
           v.weakPos ??= asts[0]?.pos;
         }
@@ -2712,8 +2714,8 @@ export class Checker {
           `\`let x = ${d.name}(...)\` first, then use \`x\``,
         );
       h.roots = this.onCommit(e.pos, `\`${d.name}\` commits, so it`);
-      // what the function had to hand back whole is there again
-      for (const a of out) if (a.mut && a.e.h === 'Var') this.fx.weak.delete(a.e.v);
+      // What the function had to hand back whole is there again. Checking it stays allowed, as it was needed up to 0.17
+      for (const a of out) if (a.mut && a.e.h === 'Var' && this.fx.weak.has(a.e.v)) this.fx.weak.set(a.e.v, false);
     }
     return h;
   }
