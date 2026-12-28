@@ -2,7 +2,7 @@
 
 Versions count in hundredths now, because 0.6 sounded closer to finished than it is. What was called 0.1 to 0.6 is 0.01 to 0.06 here. Older commits and branches keep the old names. npm allows no zero in front of a number, so there 0.06 is written 0.0.6.
 
-## After 0.17
+## 0.18
 
 * **A table can promise that its rows stay.** Write `lasting table Payment { ... }`, and the compiler refuses every `delete` that could take a payment along, also through other tables. It names the link that leads there.
 * **A value that a function had to hand back counts as there.** After `f(mut d)`, you no longer have to check `d`, even if `f` runs a `commit`. You still can, so older programs stay right.
