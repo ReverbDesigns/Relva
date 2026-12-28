@@ -2309,13 +2309,18 @@ export class Checker {
         t,
       };
     }
-    return this.member(x, e.n, e.pos);
+    return this.member(x, e.n, e.pos, this.aims?.has(e));
   }
-  member(x, n, pos) {
+  member(x, n, pos, aimed) {
     if (x.weak) x = this.insist(x, pos, '.' + n);
     const t = x.t;
     if (t.k === 'opt') {
-      this.err(`this might be \`none\`, so it has no \`.${n}\` yet`, pos, 'use `?.`, `if let`, or `!`');
+      const hint = !aimed
+        ? 'use `?.`, `if let`, or `!`'
+        : t.of.k === 'struct'
+          ? 'change a copy, and store that: `if let a = x { var b = a; b.n = 1; x = b }`'
+          : 'use `if let`, or `!`: `?.` only reads';
+      this.err(`this might be \`none\`, so it has no \`.${n}\` yet`, pos, hint);
     }
     if (n === 'len' && (t.k === 'list' || t === TEXT || t.k === 'back' || t.k === 'tableref')) return this.len(x);
     if (t.k === 'link' || t.k === 'struct') {
@@ -2777,9 +2782,14 @@ export class Checker {
     );
   }
   place(e) {
-    const h = this.strong(this.ex(e), e.pos);
     let own = e; // the name that the place begins with
-    while (own.e && ['Field', 'Index'].includes(own.k)) own = own.e;
+    this.aims ??= new WeakSet(); // the fields on the way, for better hints
+    while (own.e && ['Field', 'Index'].includes(own.k)) {
+      this.aims.add(own);
+      if (own.opt) this.err('`?.` only reads, so nothing can be stored there', own.pos, 'use `if let`, or `!`');
+      own = own.e;
+    }
+    const h = this.strong(this.ex(e), e.pos);
     this.checkPlace(h, e.pos, own);
     return h;
   }

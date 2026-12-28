@@ -312,7 +312,7 @@ function buildJs() {
   const own = /\.js$/.test(out) && kindOf(path.dirname(out));
   if (own?.type === 'commonjs')
     console.log(
-      `Node won't load it as it is, because ${path.relative('.', own.at)} says "type": "commonjs". Make it "module" there, or build with \`-o ${path.basename(out, '.js')}.mjs\`. Web pages don't mind`,
+      `Node won't load it as it is, because ${path.relative('.', own.at)} says "type": "commonjs". Make it "module" there, or build with \`-o ${path.basename(out, '.js')}.mjs\` and give the file that imports it the ending .mjs too. Web pages don't mind`,
     );
 }
 // what the nearest package.json says about files that end in `.js`

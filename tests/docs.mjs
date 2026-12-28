@@ -12,7 +12,7 @@
 // A block with several files starts each one with a line such as `// shapes.rv`; the first is the main file.
 // `node tests/docs.mjs --show` prints what really happened, for writing new examples.
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import { spawnSync } from 'node:child_process'; import { fileURLToPath } from 'node:url';
-import { compile, formatError, describeEffects, effectText } from '../src/relva.js'; import { explainLayout, layoutText } from '../src/show_layout.js'; import { stepsText } from '../src/show_steps.js'; import { instantiate } from '../src/host.js';
+import { BUILTINS } from '../src/check.js'; import { compile, formatError, describeEffects, effectText } from '../src/relva.js'; import { explainLayout, layoutText } from '../src/show_layout.js'; import { stepsText } from '../src/show_steps.js'; import { instantiate } from '../src/host.js';
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), rt = new WebAssembly.Module(fs.readFileSync(path.join(root, 'runtime/rt.wasm'))), show = process.argv.includes('--show'); let n = 0, bad = 0;
 function happens(src, refused) {
   const ps = src.split(/^\/\/ ([\w/]+\.rv)\n/m), more = new Map(); for (let i = 3; i < ps.length; i += 2) more.set(ps[i], ps[i + 1]); if (ps.length > 1) src = ps[2];
@@ -32,6 +32,10 @@ for (const f of ['README.md', 'docs/guide.md', 'docs/compiler.md']) {
     for (const [k, text] of blocks.slice(i + 1, blocks.findIndex(([k], j) => j > i && k.startsWith('rust relva')) >>> 0)) if (k === 'text layout') { n++; const r = compile(src, { target: 'c' }), says = layoutText(explainLayout(r.prog, r.files)) + '\n'; if (says !== text) { bad++; console.log(`${f}, block ${n}: expected\n${text}\nbut \`relva layout\` says\n${says}\n`); } }
     if (k2 === (refused ? 'text says' : 'text prints') && want.trimEnd() === got) return; bad++; console.log(`${f}, block ${n}: expected\n${want ?? '(no block)'}\nbut got\n${got}\n`);
   });
+}
+{ // the guide names everything that is built in
+  const guide = fs.readFileSync(path.join(root, 'docs/guide.md'), 'utf8'), code = [...guide.matchAll(/`[^`\n]+`/g)].join(' '), gone = [...BUILTINS].filter(b => !new RegExp(`(?<!\\w)${b}(?!\\w)`).test(code)); n++;
+  if (gone.length) { bad++; console.log(`docs/guide.md doesn't say what is built in: ${gone.join(', ')}`); }
 }
 { // what docs/compiler.md shows of the compiler's own work
   const text = fs.readFileSync(path.join(root, 'docs/compiler.md'), 'utf8'), all = fs.readdirSync(path.join(root, 'src')).filter(f => f !== 'runtime.js').map(f => fs.readFileSync(path.join(root, 'src', f), 'utf8')).join('\n'), wrong = m => { bad++; console.log(`docs/compiler.md: ${m}`); }; let src = '';

@@ -335,6 +335,57 @@ without 1 Oak Ave: 20
 | `use area from "shapes.rv"`, `pub fn` | bring in a name from another file, share one |
 | `read_file write_file append_file args` | files, and the words the program was started with |
 
+### What is built in
+
+`and`, `or` and `not` join conditions. `while c { }` repeats as long as `c` is true, `break` leaves a loop, and `continue` goes on with the next round.
+
+| | |
+|---|---|
+| `xs.push(x)`, `xs.insert(0, x)`, `xs.extend(ys)` | add to a list: at the end, before a place, or a whole list. `xs + ys` makes a new one |
+| `xs.pop()`, `xs.remove(0)`, `xs.clear()` | take out the last one (`none` if the list is empty), the one at a place, or all |
+| `xs.sort()`, `xs.reverse()`, `xs.swap(0, 1)` | change the order in place. For rows and structs, `[x for x in xs order by x.n]` makes a sorted list |
+| `xs[0]`, `xs[1..3]`, `len(xs)`, `xs.contains(x)`, `xs.first()`, `xs.last()` | read a list. The first and the last may be missing |
+| `xs.join(", ")` | one text from many |
+| `t.trim()`, `t.lower()`, `t.upper()`, `t.replace("a", "b")`, `t.repeat(3)` | a new text. No text changes in place, and `+` puts two together |
+| `t.split(",")`, `t.lines()`, `t.words()`, `t.chars()` | a list of texts |
+| `t.contains("a")`, `t.starts_with("a")`, `t.ends_with("a")`, `t.find("a")`, `t[0..3]` | look into a text. `find` gives the place, or `none`. Places and `len(t)` count bytes, and `t.chars()` gives the letters |
+| `t.to_int()`, `t.to_float()` | a number, or `none` if the text isn't one |
+| `abs min max clamp(x, low, high) floor ceil round sqrt pow exp ln sin cos tan atan2` | numbers. The first four take either kind, and the others give a `float`. `pow(x, y)` and `atan2(y, x)` take two |
+| `dot(a, b)` | the dot product of two structs of numbers |
+| `rand()`, `rand_int(6)` | luck: from 0.0 up to 1.0, or from 0 to 5. The numbers are the same in every run. `seed(2)` picks others, and `seed(int(clock() * 1000000.0))` new ones each time |
+| `print(a, b)`, `input()`, `clock()` | write a line with both, read a line that was typed (`""` at the end), and the time in seconds, to measure with |
+| `assert(c, "why")`, `fail("why")` | stop the program with a message, if `c` is false or always |
+
+This program uses the ones for lists and text:
+
+```rust relva
+var xs = [3, 1, 2]
+xs.push(5)
+xs.insert(0, 7)
+print(xs, xs.pop(), xs.remove(0))
+xs.sort()
+print(xs, xs[1..3], xs.contains(9), xs.last() ?? 0)
+
+let line = "  Ada, 36 "
+let parts = line.trim().split(", ")
+print(parts, parts[1].to_int() ?? 0, parts.join(" is "))
+```
+
+```text prints
+[7, 3, 1, 2, 5] 5 7
+[1, 2, 3] [2, 3] false 3
+["Ada", "36"] 36 Ada is 36
+```
+
+The playground can draw too, on a screen that is `screen_w()` wide and `screen_h()` high. If the program has a `fn frame(t: float)`, it is called for every picture, with the seconds since the start. Colours are written as `0xFF8800`. `touching()` says whether a finger or the mouse button is down, at `touch_x()` and `touch_y()`.
+
+| | |
+|---|---|
+| `draw_clear(color)`, `draw_fade(0.9)` | paint over everything, or let the last picture fade: 0.9 keeps nine tenths of its light |
+| `draw_dot(x, y, color)`, `draw_circle(x, y, r, color)` | a small dot, a filled circle |
+| `draw_glow(x, y, r, color, 0.5)`, `draw_ring(x, y, r, color, 0.5)` | a soft light, a ring. The last number says how strong it is, from 0 to 1 |
+| `draw_line(x1, y1, x2, y2, color)` | a line |
+
 ### A longer example
 
 With keys, optionals and formatting:
@@ -545,7 +596,7 @@ error: `save` writes a file, so it can't run inside `attempt`
 
 `relva build game.rv --js` writes `game.js`, a module for web pages and Node, and `game.d.ts`, which describes it to editors and TypeScript. JavaScript can call every function of `game.rv` that is marked `pub`, except one that changes a variable of its caller (`mut`).
 
-Node wants to know that the file is a module. Write `"type": "module"` into your `package.json`, or give the file another ending: `relva build game.rv --js -o game.mjs`. Some versions of `npm init -y` write `"type": "commonjs"`, and then Node refuses `game.js`. Web pages take both.
+Node wants to know that the file is a module. Write `"type": "module"` into your `package.json`, or give the file another ending: `relva build game.rv --js -o game.mjs`. The file that imports it needs `.mjs` too then. Some versions of `npm init -y` write `"type": "commonjs"`, and then Node refuses `game.js`. Web pages take both.
 
 ```rust relva
 pub table Player { name: text, x: float = 0.0 }
@@ -585,7 +636,7 @@ shoot: `p`: this Player is gone
 * **Only the program changes its rows.** JavaScript can read the fields if the table is `pub`. To remember something about a row, use a `Map` with the row as the key.
 * **Each `start()` makes a world of its own.** It takes options: `print` is a function that gets every line, `files` is a `Map` from names to texts, and there are `seed`, `args` and `input`.
 * **`start({ workers: 4 })` lets a `par for` that [asks what if](#what-if) use four threads.** Without it, its rows take turns. All worlds of a file share these threads. The call still gives its answer when it returns, so the page waits that long. In a browser the page has to be cross-origin isolated, or it gets no memory that threads can share: its server sends `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`. Without that, a line in the console says so, and the rows take turns.
-* **If the program stops with an error, that world is over.** The call throws `Stopped`, and so does every later one. Other worlds go on.
+* **If the program stops with an error, that world is over.** The call throws `Stopped`, and so does every later one. Other worlds go on. So look before you add something that a person typed: `if Player[name] != none { return none }` stands before `new Player(name)` if the name is a `key`, because a second row with the same key stops the program. [What else stops it](#what-stops-a-running-program) is a short list.
 * **Calls go one way.** The program can't call JavaScript. Let a function return what the page needs to know. What `draw_...` draws isn't shown either.
 
 A call with plain values takes a few hundredths of a microsecond, and handing over 10,000 positions as a list about a tenth of a millisecond. The file starts at about 100 KB, or 40 KB as a server sends it. A page has to come from a web server, because browsers don't load modules from a folder. Node before 20.19 wants another name for a module: add `-o game.mjs`. [`examples/drones`](../examples/drones) is a small page to start from. [`examples/rota`](../examples/rota) is one that asks "what if?" about every person while you hold a card.

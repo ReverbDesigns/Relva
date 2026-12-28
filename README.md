@@ -361,16 +361,16 @@ The server is shared, so times vary, and small differences mean little. With the
 
 You need [Node](https://nodejs.org) 20 or newer. With `gcc`, on Linux, Windows or a Mac, programs become fast native ones. Without it, they run as WebAssembly. On Windows, `winget install BrechtSanders.WinLibs.POSIX.UCRT` brings a `gcc` that fits, and on a Mac `xcode-select --install` does.
 
-To use it in a project of your own, save the program from [In a web page](#in-a-web-page) as `game.rv`, or any other:
+To use it in a project of your own, save `print("It works")` as `hello.rv`, and the program from [In a web page](#in-a-web-page) as `game.rv`:
 
 ```sh
 npm install --save-dev relva
-npx relva run game.rv
+npx relva run hello.rv
 npx relva build game.rv --js
 npx relva build game.rv --lib
 ```
 
-`game.rv` only waits for a page to call it, so `run` prints nothing. For Node, `npx relva build game.rv --js -o game.mjs` is the safe choice, because Node takes a file that ends in `.mjs` as a module in every project. Then import from `./game.mjs`.
+The last two make files for JavaScript and for C. For Node, `npx relva build game.rv --js -o game.mjs` is the safe choice. Import it from `./game.mjs`, and give your own file the ending `.mjs` too, such as `main.mjs`. Node takes both as modules then, whatever `package.json` says.
 
 If you'd rather use Python, `pip` brings the same compiler. It needs Python 3.9 or newer, and Node all the same:
 
@@ -378,10 +378,10 @@ If you'd rather use Python, `pip` brings the same compiler. It needs Python 3.9 
 python3 -m venv .venv
 . .venv/bin/activate
 pip install relva
-relva run game.rv
+relva run hello.rv
 ```
 
-On Windows, the second line is `.venv\Scripts\activate`. `relva` then takes everything that stands after `npx relva` here, and [`relva.run`](python/README.md) starts it from a Python program.
+On Windows, the second line is `.venv\Scripts\activate`. `relva` then takes everything that stands after `npx relva` here, and `relva.run("run", "hello.rv")` does the same [from a Python program](python/README.md). Python can't call single functions of a Relva program yet, as JavaScript and C can.
 
 To look around and try the examples:
 

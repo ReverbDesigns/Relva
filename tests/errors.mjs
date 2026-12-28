@@ -15,6 +15,10 @@ const LIST = 'let xs = [3, 1, 2]\n',
   POINT = 'struct Point { x: int, y: int }\n';
 // what somebody writes, words from the error or its hint, and how it is done
 const HABITS = [
+  // and in 0.19: `?.` reads, it can't store
+  ['table A { n: int }\nlet m = first(A)\nm.n = 1', '`?.` only reads', 'table A { n: int }\nlet m = first(A)\nif let a = m { a.n = 1 }'],
+  ['table A { n: int }\nlet m = first(A)\nm?.n += 1', 'nothing can be stored there', 'table A { n: int }\nnew A(1)\nlet m = first(A)\nm!.n += 1'],
+  ['struct V { n: int }\nvar v: V? = V(1)\nv.n = 2', 'change a copy, and store that', 'struct V { n: int }\nvar v: V? = V(1)\nif let a = v { var b = a; b.n = 2; v = b }'],
   // hints that sent an outside tester the wrong way in 0.16
   ['let a: int? = 3\nif a is not None { print(a!) }', '`!=` in place of `is not`', 'let a: int? = 3\nif a != none { print(a!) }'],
   ['struct S { int score; }', '`score: int`', 'struct S { score: int }'],

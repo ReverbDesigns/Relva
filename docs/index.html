@@ -7,6 +7,7 @@
 <meta name="description" content="Relva is a small programming language for games, simulations and what-if questions. Undo a whole block with one word, delete rows without dangling references, and run as native code or WebAssembly. Try it in your browser.">
 <meta property="og:title" content="Relva: code that can change its mind"><meta property="og:description" content="A programming language with undo built in. The whole compiler runs in your browser.">
 <meta property="og:type" content="website"><meta property="og:url" content="https://reverbdesigns.github.io/Relva/"><meta property="og:image" content="https://reverbdesigns.github.io/Relva/card.jpg"><meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230c2f2b'/%3E%3Cpath d='M23.5 9.5A10 10 0 1 0 26 16' fill='none' stroke='%23a9dacd' stroke-width='3.6' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='16' r='4.4' fill='%23f0935f'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600&family=Inconsolata:wght@400;600&family=Marcellus&display=swap">
 <style>
 /* Copper and the green layer that protects it: pond green leads, white supports, copper marks what matters. */
@@ -42,7 +43,7 @@ nav{background:var(--deep);color:#e4f2ee;display:flex;flex-wrap:wrap;gap:0 .25re
     <footer><span>This pond is a 101-line Relva program, compiled on your device just now. Touch the water to feed the koi.</span><button id="pondcode" type="button">Open its code</button></footer>
   </div>
 </header>
-<nav aria-label="Sections"><a href="#idea">The idea</a><a href="#try">Try it</a><a href="rota/">What if? A bakery’s week</a><a href="#speed">Against Rust</a><a href="#tour">On one page</a><a href="#safety">What it catches</a><a href="#limits">Limits</a><a href="https://github.com/ReverbDesigns/Relva">Source code</a></nav>
+<nav aria-label="Sections"><a href="#idea">The idea</a><a href="#try">Try it</a><a href="rota/">What if? A bakery’s week</a><a href="#speed">Against Rust</a><a href="#tour">On one page</a><a href="#safety">What it catches</a><a href="#limits">Limits</a><a href="https://github.com/ReverbDesigns/Relva/blob/main/docs/guide.md">The guide</a><a href="https://github.com/ReverbDesigns/Relva">Source code</a></nav>
 
 <style>
 .idea{display:grid;gap:1.75rem clamp(1.75rem,5vw,4.5rem)}@media(min-width:53.75em){.idea{grid-template-columns:1fr 1fr;align-items:center}}
@@ -179,7 +180,7 @@ nav{background:var(--deep);color:#e4f2ee;display:flex;flex-wrap:wrap;gap:0 .25re
 </style>
 <section class="band" id="tour">
   <h2>The language on one page</h2>
-  <p>Each snippet is a whole program, with what it prints underneath.</p>
+  <p>Each snippet is a whole program, with what it prints underneath. <a href="https://github.com/ReverbDesigns/Relva/blob/main/docs/guide.md">The guide</a> has the rest, such as everything that lists and text can do. To use Relva on your computer, <a href="https://github.com/ReverbDesigns/Relva#run-it-on-your-computer">install it</a> with <code>npm install --save-dev relva</code> or <code>pip install relva</code>.</p>
   <div class="cards" id="cards"><article><h3>Values are copies</h3><p>Nothing is shared behind your back. A struct of numbers can be added and scaled without extra code.</p><pre><span class=k>struct</span> <span class=t>V</span> { x: float, y: float }
 
 <span class=k>var</span> a = <span class=t>V</span>(<span class=n>1</span>, <span class=n>2</span>)
@@ -5150,13 +5151,18 @@ class Checker {
         t,
       };
     }
-    return this.member(x, e.n, e.pos);
+    return this.member(x, e.n, e.pos, this.aims?.has(e));
   }
-  member(x, n, pos) {
+  member(x, n, pos, aimed) {
     if (x.weak) x = this.insist(x, pos, '.' + n);
     const t = x.t;
     if (t.k === 'opt') {
-      this.err(`this might be \`none\`, so it has no \`.${n}\` yet`, pos, 'use `?.`, `if let`, or `!`');
+      const hint = !aimed
+        ? 'use `?.`, `if let`, or `!`'
+        : t.of.k === 'struct'
+          ? 'change a copy, and store that: `if let a = x { var b = a; b.n = 1; x = b }`'
+          : 'use `if let`, or `!`: `?.` only reads';
+      this.err(`this might be \`none\`, so it has no \`.${n}\` yet`, pos, hint);
     }
     if (n === 'len' && (t.k === 'list' || t === TEXT || t.k === 'back' || t.k === 'tableref')) return this.len(x);
     if (t.k === 'link' || t.k === 'struct') {
@@ -5618,9 +5624,14 @@ class Checker {
     );
   }
   place(e) {
-    const h = this.strong(this.ex(e), e.pos);
     let own = e; // the name that the place begins with
-    while (own.e && ['Field', 'Index'].includes(own.k)) own = own.e;
+    this.aims ??= new WeakSet(); // the fields on the way, for better hints
+    while (own.e && ['Field', 'Index'].includes(own.k)) {
+      this.aims.add(own);
+      if (own.opt) this.err('`?.` only reads, so nothing can be stored there', own.pos, 'use `if let`, or `!`');
+      own = own.e;
+    }
+    const h = this.strong(this.ex(e), e.pos);
     this.checkPlace(h, e.pos, own);
     return h;
   }
