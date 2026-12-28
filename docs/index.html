@@ -6932,6 +6932,23 @@ const HK = 0xd6e8feb86659fd93n,
   HS = 0x9e3779b97f4a7c15n,
   s64 = v => BigInt.asIntN(64, v);
 
+// What becomes of the fixed number v of type a as a b, as `eCast` does it while the program runs. The answer is null if
+// that isn't clear from here: a large int is rounded only once on its way to an f32
+function cast(v, a, b) {
+  if (isFloat(b)) {
+    const x = Number(v);
+    if (b === FLOAT) return [C('f64', x)];
+    return Math.abs(x) <= 2 ** 53 || isFloat(a) ? [C('f32', Math.fround(x))] : null;
+  }
+  let n = v;
+  if (isFloat(a)) {
+    const [lo, hi] =
+      b === INT ? [-(2n ** 63n), 2n ** 63n - 1n] : b === BYTE ? [0n, 255n] : [-(2n ** 31n), 2n ** 31n - 1n];
+    n = v !== v ? 0n : v >= Number(hi) ? hi : v <= Number(lo) ? lo : BigInt(Math.trunc(v));
+  } else n = BigInt(v);
+  return b === INT ? [C('i64', n)] : [C('i32', Number(b === BYTE ? n & 255n : BigInt.asIntN(32, n)))];
+}
+
 class Lower {
   constructor(ck, files, opt) {
     this.ck = ck;
@@ -9673,9 +9690,8 @@ class Lower {
         return isFloat(h.t) ? [C(l[0].t, -v)] : null;
       }
       case 'Cast': {
-        const l = h.e.t === INT && isFloat(h.t) ? this.known(h.e) : null,
-          v = l && Number(l[0].v);
-        return l && Math.abs(v) <= 2 ** 53 ? [C(h.t === F32 ? 'f32' : 'f64', h.t === F32 ? Math.fround(v) : v)] : null;
+        const l = isNum(h.e.t) || h.e.t === BOOL ? this.known(h.e) : null;
+        return l && cast(l[0].v, h.e.t, h.t);
       }
       case 'Struct':
         return all(h.vals)?.flat() ?? null;

@@ -11,7 +11,7 @@ const here = path.dirname(fileURLToPath(import.meta.url)), load = f => new WebAs
 const kind = seed => [null, makeLinks, makeUndo, makeValues][seed % 8] || makeLoops, program = seed => { for (let k = 0; ; k++) try { return kind(seed)(seed + k * 1e7); } catch (e) { if (!(e instanceof TooBig)) throw e; } };
 const from = +(process.argv[2] || 1), n = +(process.argv[3] || 500), every = +(process.argv[4] || 0), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'relva-f-')), jobs = []; let ok = 0, bad = 0, nat = 0, lines = 0, stops = 0;
 const opt = seed => ({ leaks: true, sweeps: seed & 8 ? 1 : undefined, tidy: seed & 16 ? 0 : undefined, long: seed & 32 ? 4 : undefined, few: seed & 64 ? 0 : undefined }), made = new Map(), nth = f => { const k = made.get(f) || 0; made.set(f, k + 1); return k; };
-const sh = (c, a, env) => new Promise(r => { const p = spawn(c, a, { env: { ...process.env, ...env } }); let out = '', err = ''; p.stdout.on('data', d => out += d); p.stderr.on('data', d => err += d); p.on('close', (code, sig) => r({ out, err, code: sig || code })); });
+const sh = (c, a, env) => new Promise(r => { const p = spawn(c, a, { env: { ...process.env, ...env } }); let out = '', err = ''; for (const s of [p.stdout, p.stderr]) s.setEncoding('utf8'); p.stdout.on('data', d => out += d); p.stderr.on('data', d => err += d); p.on('close', (code, sig) => r({ out, err, code: sig || code })); });
 const report = (seed, how, p, msg) => { if (bad++ < 5) { fs.writeFileSync(`/tmp/fuzz-${seed}.rv`, p.src); console.log(`seed ${seed} [${how}] /tmp/fuzz-${seed}.rv\n  ${msg}`); } return false; };
 // the output has to match, and the program has to end the way the model says
 function judge(seed, how, p, out, stop) {

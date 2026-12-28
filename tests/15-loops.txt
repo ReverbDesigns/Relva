@@ -351,3 +351,17 @@ const all_of_them = total(squares) + max(3, 4)
 fn word(i: int) -> text = words[i]
 print(word(1), squares, all_of_them, files.len)
 //> b [0, 1, 4, 9, 16] 34 0
+=== fixed values lie in the program too if they are turned into another type first
+const tiny = [byte(65), byte(300), byte(-1), byte(0.9)]
+const small = [i32(5), i32(4000000000), i32(-2.7), i32(1e10)]
+const half = [f32(0.1), f32(2), f32(-0.0)]
+const whole = [int(2.7), int(-2.7), int(1e19), int(byte(300))]
+const wide = [float(9007199254740993), float(byte(7)), float(f32(0.1))]
+var n = 300
+var x = -2.7
+print(tiny, tiny[1] == byte(n), small, small[2] == i32(x), half, whole, whole[1] == int(x), wide)
+var more = tiny
+more.push(byte(n + 1))
+print(more, tiny.len)
+//> [65, 44, 255, 0] true [5, -294967296, -2, 2147483647] true [0.1, 2.0, -0.0] [2, -2, 9223372036854775807, 44] true [9007199254740992.0, 7.0, 0.10000000149011612]
+//> [65, 44, 255, 0, 45] 4

@@ -741,6 +741,7 @@ Whoever can put a program there decides what `relva run` starts. So the folder i
 | `tests/run.mjs` | every program in `tests/*.txt`, four ways: as WebAssembly, with overflow checks, as native code, and as native code under memory detectors |
 | `tests/disk.mjs` | the `relva` command with real files, full disks, links and deep recursion |
 | `tests/kept.mjs` | a kept program starts without gcc, and any change makes it anew |
+| `tests/still.mjs` | constant lists that lie in the program stay as they are, whatever random programs do with copies of them, also as a library called from JavaScript and C |
 | `tests/cost.mjs` | costs follow the size of a change and not the size of the tables, and a busy loop is as fast in the main program as in a function |
 | `tests/lsp.mjs` | the language server, as an editor talks to it; every test program that has to be refused shows the same mistakes as `relva check` |
 | `tests/layout.mjs` | `relva layout`: the C that was made has the same groups, and the reasons are true |

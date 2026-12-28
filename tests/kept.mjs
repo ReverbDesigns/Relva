@@ -229,6 +229,7 @@ const all = await Promise.all(
       new Promise(done => {
         const p = spawn(process.execPath, [path.join(root, 'bin/relva.js'), 'run', 'two.rv'], { env: env(), cwd: dir });
         let o = '';
+        for (const s of [p.stdout, p.stderr]) s.setEncoding('utf8');
         p.stdout.on('data', x => (o += x));
         p.stderr.on('data', x => (o += x));
         p.on('close', code => done(`${code} ${o.trim()}`));

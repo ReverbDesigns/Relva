@@ -26,6 +26,7 @@ const run = (exe, args, threads = 1) =>
     let out = '';
     let err = '';
     const p = spawn(exe, args, { env: { ...process.env, OMP_NUM_THREADS: String(threads), OMP_DYNAMIC: 'FALSE' } });
+    for (const s of [p.stdout, p.stderr]) s.setEncoding('utf8');
     p.stdout.on('data', d => (out += d));
     p.stderr.on('data', d => (err += d));
     p.on('close', () => done(answer(out, err)));
