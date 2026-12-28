@@ -296,3 +296,47 @@ print(attempt { new Bin(plaza, 1); clear Bin; commit; reject plaza.limit + len(B
 //> Plaza 1
 //> Plaza 1
 //> 9
+=== `mut q` next to a part of q, in a function that commits
+table A { num: int }
+table Log { n: int }
+struct B { b: A, k: int }
+struct C { a: A, more: [A], xs: [int], name: text, maybe: A?, k: int }
+fn swap(mut p: B, c: A) -> int { let x = c.num; commit; p = B(first(A)!, 2); return x }
+fn after(c: A, mut p: B) -> int { let x = c.num; commit; p.k += 1; return x + p.b.num }
+fn tell(mut p: C, n: int, m: int) -> text { commit; p.k += n; return "{n} {m} {p.a.num} {p.more.len}" }
+fn lists(mut p: C, l: [A], o: A?, t: text) -> text { let s = "{l.len} {o?.num ?? -1} {t} {sum(a.num for a in l)}"; commit; p.more.push(first(A)!); return "{s} {p.more.len}" }
+fn whole(mut p: C, q: C) -> text { let s = "{q.a.num} {q.more.len} {q.xs} {q.name}"; commit; p.name = "changed"; return "{s} {p.name} {q.name}" }
+let r = new A(13)
+let r2 = new A(4)
+var q = B(r, 1)
+let v1 = swap(mut q, q.b)
+print(v1, q.k)
+let v2 = after(q.b, mut q)
+print(v2, q.k)
+var c = C(r2, [r, r2], [5, 6, 7], "me {q.k}", r2, 0)
+let v3 = tell(mut c, c.xs.len, c.a.num)
+print(v3, c.k)
+let v4 = tell(mut c, c.more.len, c.more[0].num + c.k)
+print(v4, c.k)
+let v5 = lists(mut c, c.more, c.maybe, c.name)
+print(v5, c.more.len)
+let v6 = whole(mut c, c)
+print(v6, c.name)
+fn inside() -> int {
+  var w = B(last_one(), 5)
+  let one = swap(mut w, w.b)
+  let two = after(w.b, mut w)
+  return one * 100 + two + w.k
+}
+fn last_one() -> A { var a = first(A)!; for x in A { a = x }; return a }
+let v7 = inside()
+print(v7)
+print(attempt { var w = B(r2, 5); new Log(1); let one = swap(mut w, w.b); let two = after(w.b, mut w); reject one * 100 + two }, len(Log))
+//> 13 2
+//> 26 3
+//> 3 4 4 2 3
+//> 2 16 4 2 5
+//> 2 4 me 3 17 3 3
+//> 4 3 [5, 6, 7] me 3 changed me 3 changed
+//> 429
+//> 426 0

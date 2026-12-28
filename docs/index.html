@@ -10116,6 +10116,8 @@ class Lower {
       vs[i] = this.ev(a.e);
       this.hazard = s;
     });
+    // `mut q` empties q before the call if the function commits, so what the other arguments take from q is read first
+    if (f.commits && h.args.some(a => a.mut)) vs.forEach(v => (v.l = v.l.map(e => this.tmp(e))));
     const args = [],
       back = [],
       changed = new Set(

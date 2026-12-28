@@ -10,6 +10,7 @@ Versions count in hundredths now, because 0.6 sounded closer to finished than it
 * **The compiler keeps up with very long programs.** For every line it wanted to name, it counted the lines from the beginning, and it compared each type with all the others. 8,000 functions took 12 seconds, and now they take less than one.
 * **Trying what happens without a team is quick, however many members the others have.** With optional links, such as `team: Team?`, a tried `commit` and `doomed()` follow the `back` lists only if few rows go. They counted the teams for that and not their members, so taking away one of eight teams went through all players. With a million of them it took 0.6 ms, and now it takes 0.00005 ms. `doomed()` also finds a row at the end of a large table at once.
 * **Fewer correct programs are refused.** After a `commit`, you no longer have to check a row whose table never loses any. `print(shop.name)` just works if nothing in the program can delete a shop, not even along with something else. And a function can change two different fields of one struct, as in `settle(mut s.debit, mut s.credit)`.
+* **A wrong answer is gone.** `f(mut q, q.b)` could lose the row in `q.b`, and even crash as a native program, if `f` runs a `commit`. This was so in 0.17 and before.
 * **An error in a very long line shows only what is around it.** With a list of a thousand numbers, the message used to print them all.
 
 ## 0.17

@@ -27,6 +27,7 @@ async function one(c, i) {
   }
   if (ok) pass++;
 }
+const known = JSON.parse(fs.readFileSync(path.join(here, 'results.json'), 'utf8')).cases; if (cases.length < known) bad({ name: 'all cases are there' }, 'count', `there were ${known} cases, now there are only ${cases.length}. Did a file lose some?`);
 const q = cases.map((c, i) => [c, i]).filter(([c]) => !only || c.name.includes(only)); n = q.length;
 await Promise.all([0, 1].map(async () => { while (q.length) { const [c, i] = q.shift(); try { await one(c, i); } catch (e) { bad(c, 'crash', e.stack.split('\n').slice(0, 5).join('\n')); } } })); fs.rmSync(tmp, { recursive: true, maxRetries: 9 });
 console.log(`${pass} of ${n} cases pass`); process.exit(fail ? 1 : 0);
