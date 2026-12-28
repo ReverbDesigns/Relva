@@ -233,6 +233,8 @@ error: this loop can't run in parallel: it changes `Cell.heat` on rows other tha
    = try: two workers could write the same row: change only `c`, or use a plain `for`
 ```
 
+A table can also promise that its history stays. If it is a `lasting table`, no deletion compiles that could take one of its rows along, not even through other tables.
+
 Also refused: using a value that may be missing, forgetting a case in a `match`, breaking a `pure fn` promise, and a `commit` in the middle of a loop over a table.
 
 ## A short tour

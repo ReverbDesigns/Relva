@@ -81,6 +81,33 @@ After a `commit`, or a call that may commit, a link in a variable counts as poss
 
 `commit` is refused where a row number could be in use: inside a loop over a table, inside `par`, and in the middle of an expression. Inside an `attempt` it works if the block always ends in `reject`. Then it is [only tried](#a-commit-that-is-only-tried).
 
+### Rows that are never deleted
+
+Some rows say what has happened: payments, shipments, entries in a log. They shouldn't disappear because something else does. Mark their table as `lasting`, and the compiler refuses every `delete` and `clear` in the whole program that could take one of its rows along:
+
+```rust relva refused
+table Shelf { code: text }
+lasting table Pick { source: Shelf, units: int }
+
+fn retire(s: Shelf) {
+  delete s
+  commit
+}
+```
+
+```text says
+error: deleting rows of `Shelf` would take rows of `Pick` along, but `Pick` is `lasting`
+  --> line 5:10
+ 5 |   delete s
+   |          ^
+   = try: `Pick.source` needs its `Shelf`. With `source: Shelf?` the row stays, and `source` becomes `none`
+   = see: `Pick` is in line 2
+```
+
+Now it is your decision. With `source: Shelf?` the pick stays and only loses its shelf. Or it keeps the shelf's code as text. Or the shelf isn't deleted at all.
+
+The fields of such a row can still change. A row that was added in an `attempt` goes when the attempt is taken back, because then it was never there. And a deletion that is only tried counts like any other.
+
 ## All or nothing
 
 An `attempt` tries something. If it gets to its end, all of it happened. If it meets a `reject`, none of it did, and the `else` block runs.
@@ -272,6 +299,7 @@ without 1 Oak Ave: 20
 | `first(T)`, `len(T)` | the first row of a table, or `none`, and how many rows it has |
 | `fn f(a: int) -> int { }`, `fn f(a: int) -> int = a + 1` | functions; leave the types out and it works for any type that fits |
 | `fn f(mut a: int)`, called as `f(mut x)` | the function may change your variable, and both sides say so |
+| `lasting table T { ... }` | [none of its rows is ever deleted](#rows-that-are-never-deleted), and the compiler checks it. With other files it is `pub lasting table` |
 | `pure fn` | promises to change nothing, and the compiler checks it. What it only tries and takes back is fine |
 | `par for x in T { }` | runs on all processors, if the compiler can prove that is safe; the answer is the same on any number of them. It may [ask what if](#what-if) for every row. Its rows can't add to one list. Keep each answer in a field of the row, and collect them after the loop |
 | `attempt { ... reject ... } else { ... }` | all of the block happens, or none of it |

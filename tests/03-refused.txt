@@ -1128,6 +1128,8 @@ fn f(mut a: A) { delete a; commit }
 fn g(mut a: A) { a.v += 1 }
 var a = new A(1)
 f(mut a)
+delete a
+commit
 g(mut a)
 //! `a` may have been deleted by a commit, but it is handed back to the caller here
 //! `a` may have been deleted by a `commit`
@@ -1165,3 +1167,55 @@ var low = 10
 par for t in T { low = min(low, t.x) }
 //! workers can't share `low`
 //! low = min(low, min(... for ... in ...) ?? low)
+=== a deletion can't take a row of a `lasting` table along, not even through others
+table Shelf { code: text key, room: int }
+table Bin { place: Shelf, units: int }
+struct Way { from: Bin, note: text }
+lasting table Pick { way: Way, units: int }
+pub lasting table Move { shelf: Shelf, n: int }
+table Tag { shelf: Shelf? }
+fn retire(s: Shelf) { delete s; commit }
+for t in Tag { delete t }
+//! deleting rows of `Shelf` would take rows of `Move` along, but `Move` is `lasting`
+//! `Move.shelf` needs its `Shelf`. With `shelf: Shelf?` the row stays, and `shelf` becomes `none`
+//! deleting rows of `Shelf` would take rows of `Pick` along, but `Pick` is `lasting`
+//! `Bin.place` needs its `Shelf`, and `Pick.way` needs its `Bin`. With `way: Way?` the row stays, and `way` becomes `none`
+//! line 7:30
+//0 line 8
+=== rows of a `lasting` table can't be deleted, cleared or taken away in a trial
+lasting table Pay { sum: int }
+table Note { pay: Pay }
+fn drop(x) { delete x }
+let p = new Pay(3)
+drop(p)
+print(attempt { delete q for q in Pay where q.sum > 1; reject len(Pay) })
+clear Pay
+commit
+print(p.sum)
+//! rows of `Pay` can't be deleted, because it is `lasting` (while using `drop` with `Pay`)
+//! line 3:21
+//! line 6:24
+//! line 7:1
+//0 line 9
+=== only a table can be `lasting`
+lasting struct A { x: int }
+//! only a table can be `lasting`
+=== `pub` comes before `lasting`
+lasting pub table A { x: int }
+//! write `pub lasting table`
+=== only a part was handed back, so the rest may be gone
+table A { v: int }
+struct S { a: A, n: int }
+fn f(mut n: int) { commit; n += 1 }
+fn g(mut a: A) { commit; a = new A(2) }
+let a = new A(1)
+var s = S(a, 1)
+var b = a
+delete a
+f(mut s.n)
+print(s.n)
+g(mut b)
+print(b.v, s.n)
+//! line 10:9
+//! line 11:7
+//! line 12:14

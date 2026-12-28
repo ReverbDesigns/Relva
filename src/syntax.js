@@ -649,7 +649,7 @@ class Parser {
   skip(s, arm) {
     const { t } = this,
       from = this.column(t[s]).indent,
-      kind = t[t[s].v === 'pub' ? s + 1 : s].k;
+      kind = this.declared(s).k;
     let holds = this.holds(s);
     if (holds) this.holder = from;
     let round = 0,
@@ -782,8 +782,12 @@ class Parser {
   }
   // does a declaration begin here?
   top() {
-    const t = this.word('pub') ? this.t[this.i + 1] : this.p;
-    return /^(fn|table|struct|enum)$/.test(t.k);
+    return /^(fn|table|struct|enum)$/.test(this.declared(this.i).k);
+  }
+  // the word that says what a declaration makes, behind `pub` and `lasting`
+  declared(i) {
+    if (this.t[i].v === 'pub') i++;
+    return this.t[i]?.v === 'lasting' && this.t[i + 1]?.k === 'table' ? this.t[i + 1] : this.t[i];
   }
   // Whether the block of `open` ends here. A `}` that stands further to the left than the line of its `{` was meant for
   // another one, and this one was forgotten
@@ -846,13 +850,17 @@ class Parser {
           this.word('pub') &&
           !this.t[this.i + 1].nl &&
           (['table', 'struct', 'enum', 'fn', 'const'].includes(this.t[this.i + 1].k) ||
-            (this.t[this.i + 1].v === 'pure' && this.t[this.i + 2].k === 'fn'))
+            (this.t[this.i + 1].v === 'pure' && this.t[this.i + 2].k === 'fn') ||
+            (this.t[this.i + 1].v === 'lasting' && !this.t[this.i + 2].nl))
             ? this.t[this.i++]
             : null,
         t = this.p,
         had = items.length;
       if (this.at('table')) items.push(this.record('Table'));
-      else if (this.at('struct')) items.push(this.record('Struct'));
+      else if (this.word('lasting') && this.lasts()) {
+        this.i++;
+        items.push({ ...this.record('Table'), lasting: true });
+      } else if (this.at('struct')) items.push(this.record('Struct'));
       else if (this.at('enum')) items.push(this.enum());
       else if (this.at('fn') || (this.word('pure') && this.t[this.i + 1].k === 'fn')) items.push(this.fn());
       else if (this.at('const')) {
@@ -884,6 +892,16 @@ class Parser {
     if (f.parts.some(p => typeof p !== 'string')) this.fail('a file name has to be plain text', undefined, f);
     this.end();
     return { k: 'Use', names, path: f.parts.join(''), pathPos: f.pos, pos };
+  }
+  // Does this `lasting` belong to a table? Otherwise it is only a name, unless something else is declared behind it
+  lasts() {
+    const [, a, b] = [0, 1, 2].map(n => this.t[this.i + n] ?? {});
+    if (a.nl) return false;
+    if (a.k === 'table') return true;
+    if (a.v === 'pub' && b.k === 'table') this.fail('`pub` comes before `lasting`', 'write `pub lasting table`');
+    if (['struct', 'enum', 'fn'].includes(a.k) || (a.v === 'pub' && b.k !== undefined && !b.nl))
+      this.fail('only a table can be `lasting`', 'it promises that no row of the table is ever deleted');
+    return false;
   }
   record(kind) {
     this.i++;

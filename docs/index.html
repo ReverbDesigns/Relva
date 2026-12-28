@@ -289,6 +289,7 @@ print(total)</pre><pre>175000.0</pre><button class="quiet" type="button" data-n=
     <tr><td>Two processors changing the same data at once</td><td>Does not compile</td></tr>
     <tr><td>Forgetting that a value can be missing</td><td>Does not compile</td></tr>
     <tr><td>Forgetting a case in a <code>match</code></td><td>Does not compile</td></tr>
+    <tr><td>Deleting history by accident, if its table is <code>lasting</code></td><td>Does not compile</td></tr>
     <tr><td>Reading memory that was freed, or freeing it twice</td><td>Cannot be written</td></tr>
     <tr><td>An index outside a list, or dividing by zero</td><td class="stop">Stops and names the line</td></tr>
     <tr><td>A whole number too large for its type</td><td class="stop">Wraps, or stops with <code>--checked</code>, like Rust’s two build modes</td></tr>
@@ -1622,7 +1623,7 @@ class Parser {
   skip(s, arm) {
     const { t } = this,
       from = this.column(t[s]).indent,
-      kind = t[t[s].v === 'pub' ? s + 1 : s].k;
+      kind = this.declared(s).k;
     let holds = this.holds(s);
     if (holds) this.holder = from;
     let round = 0,
@@ -1755,8 +1756,12 @@ class Parser {
   }
   // does a declaration begin here?
   top() {
-    const t = this.word('pub') ? this.t[this.i + 1] : this.p;
-    return /^(fn|table|struct|enum)$/.test(t.k);
+    return /^(fn|table|struct|enum)$/.test(this.declared(this.i).k);
+  }
+  // the word that says what a declaration makes, behind `pub` and `lasting`
+  declared(i) {
+    if (this.t[i].v === 'pub') i++;
+    return this.t[i]?.v === 'lasting' && this.t[i + 1]?.k === 'table' ? this.t[i + 1] : this.t[i];
   }
   // Whether the block of `open` ends here. A `}` that stands further to the left than the line of its `{` was meant for
   // another one, and this one was forgotten
@@ -1819,13 +1824,17 @@ class Parser {
           this.word('pub') &&
           !this.t[this.i + 1].nl &&
           (['table', 'struct', 'enum', 'fn', 'const'].includes(this.t[this.i + 1].k) ||
-            (this.t[this.i + 1].v === 'pure' && this.t[this.i + 2].k === 'fn'))
+            (this.t[this.i + 1].v === 'pure' && this.t[this.i + 2].k === 'fn') ||
+            (this.t[this.i + 1].v === 'lasting' && !this.t[this.i + 2].nl))
             ? this.t[this.i++]
             : null,
         t = this.p,
         had = items.length;
       if (this.at('table')) items.push(this.record('Table'));
-      else if (this.at('struct')) items.push(this.record('Struct'));
+      else if (this.word('lasting') && this.lasts()) {
+        this.i++;
+        items.push({ ...this.record('Table'), lasting: true });
+      } else if (this.at('struct')) items.push(this.record('Struct'));
       else if (this.at('enum')) items.push(this.enum());
       else if (this.at('fn') || (this.word('pure') && this.t[this.i + 1].k === 'fn')) items.push(this.fn());
       else if (this.at('const')) {
@@ -1857,6 +1866,16 @@ class Parser {
     if (f.parts.some(p => typeof p !== 'string')) this.fail('a file name has to be plain text', undefined, f);
     this.end();
     return { k: 'Use', names, path: f.parts.join(''), pathPos: f.pos, pos };
+  }
+  // Does this `lasting` belong to a table? Otherwise it is only a name, unless something else is declared behind it
+  lasts() {
+    const [, a, b] = [0, 1, 2].map(n => this.t[this.i + n] ?? {});
+    if (a.nl) return false;
+    if (a.k === 'table') return true;
+    if (a.v === 'pub' && b.k === 'table') this.fail('`pub` comes before `lasting`', 'write `pub lasting table`');
+    if (['struct', 'enum', 'fn'].includes(a.k) || (a.v === 'pub' && b.k !== undefined && !b.nl))
+      this.fail('only a table can be `lasting`', 'it promises that no row of the table is ever deleted');
+    return false;
   }
   record(kind) {
     this.i++;
@@ -2976,6 +2995,7 @@ class Checker {
     this.errors = [];
     this.doubts = []; // see insist
     this.struck = new Set(); // the tables that a `delete` or a `clear` names
+    this.strikes = []; // and where it does
     this.doing = null;
     this.fixed = new Map(); // the constants that are used: what each is, and which others it is made of
     this.fixing = null;
@@ -3169,6 +3189,7 @@ class Checker {
               mod: m,
               pos: d.pos,
               ast: d,
+              lasting: !!d.lasting, // no row of this table is ever deleted
               fields: [],
               variants: [],
               keys: [],
@@ -3325,7 +3346,7 @@ class Checker {
       this.guard(() => this.err('`frame` should look like `fn frame(t: float)`', this.frame.decl.pos));
     this.exports = [];
     this.leftOut = [];
-    this.settleDoubts();
+    this.settleDeletions();
     if (!this.errors.length) {
       this.effects();
       this.contracts();
@@ -3711,9 +3732,39 @@ class Checker {
     if (this.doubts.some(d => d.v === v && d.s === this.doing && this.doing)) return; // once for each statement will do
     this.doubts.push({ v, e: this.using(e), s: this.doing });
   }
-  settleDoubts() {
+  // Every `delete` and `clear` is known now, and so is what goes along with their rows
+  settleDeletions() {
+    for (const { table, pos, fx } of this.strikes)
+      for (const [t, way] of this.waysFrom(table)) if (t.lasting) this.keep(this.using(this.mustLast(t, way, pos), fx));
+    for (const t of this.struck) if (t.lasting) this.struck.delete(t); // that has been said
     this.goAlong(this.struck);
     for (const { v, e } of this.doubts) if (this.dies(v.t, this.struck)) this.keep(e);
+  }
+  // The tables that lose rows when `table` does, each with the shortest way there: which field needs which table
+  waysFrom(table) {
+    const ways = new Map([[table, []]]);
+    for (const [from, way] of ways)
+      for (const t of this.tables) {
+        const f = !ways.has(t) && t.fields.find(f => !f.back && this.dies(f.t, new Set([from])));
+        if (f) ways.set(t, [...way, { t, f, from }]);
+      }
+    return ways;
+  }
+  mustLast(t, way, pos) {
+    const { f } = way.at(-1) ?? {},
+      needs = way.map(w => `\`${w.t.name}.${w.f.name}\` needs its \`${w.from.name}\``).join(', and '),
+      e = f
+        ? new RelvaError(
+            `deleting rows of \`${way[0].from.name}\` would take rows of \`${t.name}\` along, but \`${t.name}\` is \`lasting\``,
+            pos,
+            `${needs}. With \`${f.name}: ${tstr(f.t)}?\` the row stays, and \`${f.name}\` becomes \`none\``,
+          )
+        : new RelvaError(
+            `rows of \`${t.name}\` can't be deleted, because it is \`lasting\``,
+            pos,
+            'leave the row and mark it in a field, or take out `lasting`',
+          );
+    return Object.assign(e, { see: [this.placeOf(t)] });
   }
 
   // ---- scopes and flow
@@ -4258,6 +4309,7 @@ class Checker {
             : 'other values clean up after themselves',
           this.placeOf(e.t.d),
         );
+      this.strikes.push({ table: e.t.table, pos: s.e.pos, fx: this.fx });
       return { s: 'Delete', e };
     };
     if (!s.gens.length) return one();
@@ -4273,6 +4325,7 @@ class Checker {
     const t = this.types.get(s.table);
     if (t?.k !== 'table') this.noTable(s.table, s.pos);
     this.struck.add(t);
+    this.strikes.push({ table: t, pos: s.pos, fx: this.fx });
     return { s: 'Clear', table: t };
   }
   sCommit(s) {
@@ -5500,6 +5553,8 @@ class Checker {
           `\`let x = ${d.name}(...)\` first, then use \`x\``,
         );
       h.roots = this.onCommit(e.pos, `\`${d.name}\` commits, so it`);
+      // what the function had to hand back whole is there again
+      for (const a of out) if (a.mut && a.e.h === 'Var') this.fx.weak.delete(a.e.v);
     }
     return h;
   }
@@ -5876,7 +5931,7 @@ class Checker {
     this.mortal = new Set();
     for (const i of list) for (const t of i.eff.dels.keys()) this.mortal.add(t);
     this.goAlong(this.mortal);
-    // `settleDoubts` relied on that
+    // `settleDeletions` relied on that
     for (const t of this.mortal) if (!this.struck.has(t)) throw new Error(`rows of ${t.name} go, and nobody knew`);
   }
   // adds the tables whose rows go along when the ones in `gone` lose some
@@ -5884,7 +5939,7 @@ class Checker {
     for (let ch = true; ch;) {
       ch = false;
       for (const t of this.tables)
-        if (!gone.has(t) && t.fields.some(f => !f.back && this.dies(f.t, gone))) {
+        if (!gone.has(t) && !t.lasting && t.fields.some(f => !f.back && this.dies(f.t, gone))) {
           gone.add(t);
           ch = true;
         }
@@ -14859,7 +14914,7 @@ return { check, compile, describeEffects, describeLayout, effectText, few, forma
 return relva$;
 })();</script>
 <script>// Colours Relva code. Used by the page while you type and by the build for the fixed snippets.
-const WORDS = 'use|from|as|pub|table|struct|enum|fn|pure|let|var|const|new|delete|commit|for|in|where|order|by|desc|par|while|if|else|match|return|break|continue|attempt|reject|back|key|mut|clear|and|or|not|none|some|true|false';
+const WORDS = 'use|from|as|pub|table|struct|enum|fn|pure|lasting|let|var|const|new|delete|commit|for|in|where|order|by|desc|par|while|if|else|match|return|break|continue|attempt|reject|back|key|mut|clear|and|or|not|none|some|true|false';
 const esc = s => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 function textEnd(s, i) { // a text can hold {expressions} that hold texts: `d` is odd in a text, and even in an expression
   for (let d = 1; ++i < s.length;) {

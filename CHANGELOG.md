@@ -4,6 +4,8 @@ Versions count in hundredths now, because 0.6 sounded closer to finished than it
 
 ## After 0.17
 
+* **A table can promise that its rows stay.** Write `lasting table Payment { ... }`, and the compiler refuses every `delete` that could take a payment along, also through other tables. It names the link that leads there.
+* **A value that a function had to hand back counts as there.** After `f(mut d)`, you no longer have to check `d`, even if `f` runs a `commit`.
 * **A constant list costs nothing to use.** A `const` with a list was built again at every use. With 10,000 numbers, looking one of them up took 5 microseconds, and now it takes a nanosecond. Such a list lies in the program the way a text does. The same goes for a list of fixed values anywhere else, such as `let days = ["Mo", "Tu"]` in a function, and for values like `byte(65)`. Whoever changes one still gets a copy.
 * **A constant really stays the same.** `const r = rand()` was worked out anew at every use, so `print(r, r)` showed two numbers. Now Relva refuses constants that depend on random numbers, the time, input, files or tables, or that print something, and says what to write instead. `"a b c".split(" ")` and functions that only calculate are still fine.
 * **Long lists in a program work in WebAssembly.** One with 60,000 numbers didn't start at all, and in the playground the browser complained about "local count too large". Now 200,000 are no problem.

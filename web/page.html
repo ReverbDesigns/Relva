@@ -188,6 +188,7 @@ nav{background:var(--deep);color:#e4f2ee;display:flex;flex-wrap:wrap;gap:0 .25re
     <tr><td>Two processors changing the same data at once</td><td>Does not compile</td></tr>
     <tr><td>Forgetting that a value can be missing</td><td>Does not compile</td></tr>
     <tr><td>Forgetting a case in a <code>match</code></td><td>Does not compile</td></tr>
+    <tr><td>Deleting history by accident, if its table is <code>lasting</code></td><td>Does not compile</td></tr>
     <tr><td>Reading memory that was freed, or freeing it twice</td><td>Cannot be written</td></tr>
     <tr><td>An index outside a list, or dividing by zero</td><td class="stop">Stops and names the line</td></tr>
     <tr><td>A whole number too large for its type</td><td class="stop">Wraps, or stops with <code>--checked</code>, like Rust’s two build modes</td></tr>

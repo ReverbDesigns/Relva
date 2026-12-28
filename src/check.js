@@ -154,6 +154,7 @@ export class Checker {
     this.errors = [];
     this.doubts = []; // see insist
     this.struck = new Set(); // the tables that a `delete` or a `clear` names
+    this.strikes = []; // and where it does
     this.doing = null;
     this.fixed = new Map(); // the constants that are used: what each is, and which others it is made of
     this.fixing = null;
@@ -347,6 +348,7 @@ export class Checker {
               mod: m,
               pos: d.pos,
               ast: d,
+              lasting: !!d.lasting, // no row of this table is ever deleted
               fields: [],
               variants: [],
               keys: [],
@@ -503,7 +505,7 @@ export class Checker {
       this.guard(() => this.err('`frame` should look like `fn frame(t: float)`', this.frame.decl.pos));
     this.exports = [];
     this.leftOut = [];
-    this.settleDoubts();
+    this.settleDeletions();
     if (!this.errors.length) {
       this.effects();
       this.contracts();
@@ -889,9 +891,39 @@ export class Checker {
     if (this.doubts.some(d => d.v === v && d.s === this.doing && this.doing)) return; // once for each statement will do
     this.doubts.push({ v, e: this.using(e), s: this.doing });
   }
-  settleDoubts() {
+  // Every `delete` and `clear` is known now, and so is what goes along with their rows
+  settleDeletions() {
+    for (const { table, pos, fx } of this.strikes)
+      for (const [t, way] of this.waysFrom(table)) if (t.lasting) this.keep(this.using(this.mustLast(t, way, pos), fx));
+    for (const t of this.struck) if (t.lasting) this.struck.delete(t); // that has been said
     this.goAlong(this.struck);
     for (const { v, e } of this.doubts) if (this.dies(v.t, this.struck)) this.keep(e);
+  }
+  // The tables that lose rows when `table` does, each with the shortest way there: which field needs which table
+  waysFrom(table) {
+    const ways = new Map([[table, []]]);
+    for (const [from, way] of ways)
+      for (const t of this.tables) {
+        const f = !ways.has(t) && t.fields.find(f => !f.back && this.dies(f.t, new Set([from])));
+        if (f) ways.set(t, [...way, { t, f, from }]);
+      }
+    return ways;
+  }
+  mustLast(t, way, pos) {
+    const { f } = way.at(-1) ?? {},
+      needs = way.map(w => `\`${w.t.name}.${w.f.name}\` needs its \`${w.from.name}\``).join(', and '),
+      e = f
+        ? new RelvaError(
+            `deleting rows of \`${way[0].from.name}\` would take rows of \`${t.name}\` along, but \`${t.name}\` is \`lasting\``,
+            pos,
+            `${needs}. With \`${f.name}: ${tstr(f.t)}?\` the row stays, and \`${f.name}\` becomes \`none\``,
+          )
+        : new RelvaError(
+            `rows of \`${t.name}\` can't be deleted, because it is \`lasting\``,
+            pos,
+            'leave the row and mark it in a field, or take out `lasting`',
+          );
+    return Object.assign(e, { see: [this.placeOf(t)] });
   }
 
   // ---- scopes and flow
@@ -1436,6 +1468,7 @@ export class Checker {
             : 'other values clean up after themselves',
           this.placeOf(e.t.d),
         );
+      this.strikes.push({ table: e.t.table, pos: s.e.pos, fx: this.fx });
       return { s: 'Delete', e };
     };
     if (!s.gens.length) return one();
@@ -1451,6 +1484,7 @@ export class Checker {
     const t = this.types.get(s.table);
     if (t?.k !== 'table') this.noTable(s.table, s.pos);
     this.struck.add(t);
+    this.strikes.push({ table: t, pos: s.pos, fx: this.fx });
     return { s: 'Clear', table: t };
   }
   sCommit(s) {
@@ -2678,6 +2712,8 @@ export class Checker {
           `\`let x = ${d.name}(...)\` first, then use \`x\``,
         );
       h.roots = this.onCommit(e.pos, `\`${d.name}\` commits, so it`);
+      // what the function had to hand back whole is there again
+      for (const a of out) if (a.mut && a.e.h === 'Var') this.fx.weak.delete(a.e.v);
     }
     return h;
   }
@@ -3054,7 +3090,7 @@ export class Checker {
     this.mortal = new Set();
     for (const i of list) for (const t of i.eff.dels.keys()) this.mortal.add(t);
     this.goAlong(this.mortal);
-    // `settleDoubts` relied on that
+    // `settleDeletions` relied on that
     for (const t of this.mortal) if (!this.struck.has(t)) throw new Error(`rows of ${t.name} go, and nobody knew`);
   }
   // adds the tables whose rows go along when the ones in `gone` lose some
@@ -3062,7 +3098,7 @@ export class Checker {
     for (let ch = true; ch;) {
       ch = false;
       for (const t of this.tables)
-        if (!gone.has(t) && t.fields.some(f => !f.back && this.dies(f.t, gone))) {
+        if (!gone.has(t) && !t.lasting && t.fields.some(f => !f.back && this.dies(f.t, gone))) {
           gone.add(t);
           ch = true;
         }

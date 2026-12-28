@@ -166,3 +166,63 @@ var q = [B(a, [1, 2])]
 delete a
 up(mut q[0].l[1])
 //! `up` commits, which could take this value out of its list
+=== a `lasting` table keeps its rows, and `lasting` is still a name
+table Shelf { code: text key, room: int }
+pub lasting table Pick { source: Shelf?, code: text, units: int }
+let lasting = 3
+let a = new Shelf("A", 5)
+let p = new Pick(a, a.code, 3)
+print(lasting, attempt { new Pick(none, "try", 1); reject len(Pick) })
+delete a
+commit
+p.units += 1
+print(p.code, p.units, p.source == none, len(Pick), len(Shelf))
+fn redo(mut s: Shelf) { commit; s = new Shelf("new", 1) }
+var s = new Shelf("B", 2)
+redo(mut s)
+print(s.code)
+//> 3 2
+//> A 4 true 1 0
+//> new
+=== what a function hands back whole is there, although rows go
+table Team { name: text }
+table Player { team: Team, n: int }
+struct Pair { one: Player, two: Player?, note: text }
+fn renew(mut p: Player) -> int {
+  let was = p.n
+  delete p.team
+  commit
+  p = new Player(new Team("new"), was + 1)
+  return was
+}
+fn renew_pair(mut q: Pair, mut p: Player) {
+  delete q.one
+  delete p
+  commit
+  p = new Player(new Team("pair"), 50)
+  q = Pair(p, first(x for x in Player where x.n > 50), "{len(Player)} left")
+}
+fn twice(mut p: Player) -> int { let a = renew(mut p); let b = renew(mut p); return a * 100 + b + p.n }
+var p = new Player(new Team("old"), 1)
+let was = renew(mut p)
+print(was, p.n, p.team.name, len(Player), len(Team))
+var q = Pair(p, p, "first")
+renew_pair(mut q, mut p)
+print(q.one.n, q.two == none, q.note, p.n, p.team.name, q.one == p)
+for i in 0..3 { let was = renew(mut p!); print(i, was, p.n, len(Player)) }
+let t = twice(mut p!)
+print(t, p.n)
+let v = attempt { let a = renew(mut p); let b = twice(mut p); reject "{a} {b} {p.n} {p.team.name}" }
+print(v, p.n, p.team.name, len(Player))
+fn outer(mut q: Pair) -> text { renew(mut q.one); let k = if let z = q { "there" } else { "gone" }; q = Pair(first(Player)!, none, k); return k }
+q = Pair(p, none, "z")
+let o = outer(mut q)
+print(o, q.note, q.one.n)
+//> 1 2 new 1 1
+//> 50 true 1 left 50 pair true
+//> 0 50 51 1
+//> 1 51 52 1
+//> 2 52 53 1
+//> 5409 55
+//> 55 5715 58 new 55 new 1
+//> there there 56
