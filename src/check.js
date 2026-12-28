@@ -1475,8 +1475,9 @@ export class Checker {
   }
   sDelete(s) {
     const one = () => {
-      const e = this.ex(s.e),
-        row = e.t.k === 'opt' ? e.t.of : e.t;
+      let e = this.ex(s.e);
+      if (e.weak && this.fx.weak.get(e.v) === false) e = this.insist(e, s.e.pos); // a function has handed it back
+      const row = e.t.k === 'opt' ? e.t.of : e.t;
       if (row.k === 'link') this.struck.add(row.table); // even if something else is wrong with it
       if (e.t.k !== 'link')
         this.err(

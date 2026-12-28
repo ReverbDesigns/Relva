@@ -256,3 +256,22 @@ match p { some(x) => print("some", x.n), none => print("none") }
 //> 8
 //> 9
 //> some 9
+=== a row that was handed back can be deleted right away
+table A { n: int, os: back O.a }
+table O { a: A }
+fn f(mut d: A) { delete d; commit; d = new A(d?.n ?? 2) }
+var d = new A(1)
+f(mut d)
+print(attempt { delete d; reject doomed(d) }, len(A))
+new O(d)
+delete d
+commit
+print(len(A), len(O), d == none)
+d = new A(5)
+f(mut d)
+if d.n > 0 { delete d }
+commit
+print(len(A))
+//> true 1
+//> 0 0 true
+//> 0

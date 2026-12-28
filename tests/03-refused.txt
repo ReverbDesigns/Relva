@@ -1230,3 +1230,16 @@ commit
 print(a.v)
 //! line 5:9
 //! line 8:9
+=== after another `commit`, or after its own deletion, a row that was handed back has to be checked again
+table A { n: int }
+fn f(mut d: A) { delete d; commit; d = new A(2) }
+var d = new A(1)
+f(mut d)
+commit
+delete d
+f(mut d!)
+delete d
+commit
+print(d.n)
+//! line 6:8
+//! line 10:9
