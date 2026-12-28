@@ -2595,8 +2595,10 @@ export class Checker {
     let conds, then;
     if (!asStmt && !e.els) this.err('an `if` used as a value needs an `else`', e.pos);
     this.fx.scopes.push(new Map());
-    conds = this.conds(e.conds, true);
+    // only the first condition can commit, so nothing is in more doubt than after it
+    conds = this.conds(e.conds.slice(0, 1), true);
     const sc = this.save();
+    conds.push(...this.conds(e.conds.slice(1), false));
     then = this.block(e.then, asStmt ? null : want, !asStmt);
     this.fx.scopes.pop();
     const s1 = this.save();

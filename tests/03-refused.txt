@@ -38,6 +38,22 @@ let a = new N(1)
 for i in 0..3 { print(a.v); commit }
 fn gone() { clear N }
 //! may have been deleted
+=== the first condition of an `if` commits, and only the second one makes a new row
+table A { n: int }
+fn next(i: int) -> int? { clear A; commit; return if i < 3 { i } else { none } }
+var d = new A(1)
+if let x = next(7) and if x > 1 { d = new A(4); true } else { d = new A(6); true } { print(d.n) } else { print(2) }
+print(d.n)
+//! line 5:
+//! `d` may have been deleted by a `commit`
+//0 line 4:
+=== the first condition of an `if` commits, and then its `else` uses the row
+table A { n: int }
+fn next(i: int) -> int? { clear A; commit; return if i < 3 { i } else { none } }
+var d = new A(1)
+if let x = next(7) and if x > 1 { d = new A(4); true } else { d = new A(6); true } { print(d.n) } else { print(d.n + 5) }
+//! print(d.n + 5)
+//! `d` may have been deleted by a `commit`
 === while condition after a commit
 table N { v: int }
 let a = new N(1)
