@@ -5,6 +5,8 @@ Versions count in hundredths now, because 0.6 sounded closer to finished than it
 ## After 0.19
 
 * **`order by` with several keys is faster.** Each key after the first one sorts only the rows that are equal so far. Before, each key sorted the whole list. With three keys, random lists take about a fifth to a half less time. The order stays the same.
+* **A row that can't be gone needs no written type.** After a `commit`, `let q = x`, `[x, y]`, `if c { x } else { y }` and `first(A) ?? x` asked for a check or a type, even if nothing deletes such rows. Now they just work. Older checks stay allowed.
+* **The hint for a `lasting` table names only the first one on the way,** and says what to do if the row still has to say which one: keep its name as text.
 * **The guide lists everything that is built in:** what lists, texts and numbers can do, luck, and drawing in the playground. A test compares the list with the compiler. The page links to the guide now, and says how to install Relva.
 * **The hint for `m.n = 1` no longer suggests `?.`** if `m` may be `none`, because `?.` only reads.
 * **Clearer first steps with Node and Python.** The README starts with a program that prints something. If you build with `-o game.mjs`, it and `relva build` say that your own file needs the ending `.mjs` too.
