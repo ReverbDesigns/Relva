@@ -148,3 +148,206 @@ print(d.n)
 //> 2
 //> 3
 //> 2
+=== the value of `+=` runs before its place, so it can't use a row that the place brings
+table A { n: int }
+struct S { a: int, b: int }
+fn two(a: int, b: int) -> int = a * 100 + b
+var d = new A(1)
+var l = [1]
+var ll = [[1]]
+var ps = [S(1, 2)]
+clear A
+commit
+l[if len(l) > 0 { d = new A(4); 0 } else { d = new A(6); 0 }] += d.n
+//! line 10
+//! `d` may have been deleted by a `commit`
+=== the same with a field
+table A { n: int }
+struct S { a: int, b: int }
+fn two(a: int, b: int) -> int = a * 100 + b
+var d = new A(1)
+var l = [1]
+var ll = [[1]]
+var ps = [S(1, 2)]
+clear A
+commit
+ps[if len(l) > 0 { d = new A(4); 0 } else { d = new A(6); 0 }].a += d.n
+//! line 10
+//! `d` may have been deleted by a `commit`
+=== with a list that gets longer
+table A { n: int }
+struct S { a: int, b: int }
+fn two(a: int, b: int) -> int = a * 100 + b
+var d = new A(1)
+var l = [1]
+var ll = [[1]]
+var ps = [S(1, 2)]
+clear A
+commit
+ll[if len(l) > 0 { d = new A(4); 0 } else { d = new A(6); 0 }] += [d.n]
+//! line 10
+//! `d` may have been deleted by a `commit`
+=== with `push`
+table A { n: int }
+struct S { a: int, b: int }
+fn two(a: int, b: int) -> int = a * 100 + b
+var d = new A(1)
+var l = [1]
+var ll = [[1]]
+var ps = [S(1, 2)]
+clear A
+commit
+ll[if len(l) > 0 { d = new A(4); 0 } else { d = new A(6); 0 }].push(d.n)
+//! line 10
+//! `d` may have been deleted by a `commit`
+=== with `insert`
+table A { n: int }
+struct S { a: int, b: int }
+fn two(a: int, b: int) -> int = a * 100 + b
+var d = new A(1)
+var l = [1]
+var ll = [[1]]
+var ps = [S(1, 2)]
+clear A
+commit
+ll[if len(l) > 0 { d = new A(4); 0 } else { d = new A(6); 0 }].insert(0, d.n)
+//! line 10
+//! `d` may have been deleted by a `commit`
+=== with `remove`
+table A { n: int }
+struct S { a: int, b: int }
+fn two(a: int, b: int) -> int = a * 100 + b
+var d = new A(1)
+var l = [1]
+var ll = [[1]]
+var ps = [S(1, 2)]
+clear A
+commit
+let q = ll[if len(l) > 0 { d = new A(4); 0 } else { d = new A(6); 0 }].remove(d.n)
+//! line 10
+//! `d` may have been deleted by a `commit`
+=== named values run in the order of the parameters
+table A { n: int }
+struct S { a: int, b: int }
+fn two(a: int, b: int) -> int = a * 100 + b
+var d = new A(1)
+var l = [1]
+var ll = [[1]]
+var ps = [S(1, 2)]
+clear A
+commit
+let q = two(b: if len(l) > 0 { d = new A(4); 0 } else { d = new A(6); 0 }, a: d.n)
+//! line 10
+//! `d` may have been deleted by a `commit`
+=== `contains` of a `back` list looks at its row first
+table T { n: int, kids: back K.t }
+table K { t: T, n: int }
+let t = new T(1)
+var k = new K(t, 5)
+delete k
+commit
+fn one() -> bool = len(K) == 0
+let q = (if one() { k = new K(t, 6); t } else { k = new K(t, 7); t }).kids.contains(k)
+//! line 8
+//! `k` may have been deleted by a `commit`
+=== but the place can use a row that the value brings
+table A { n: int }
+fn two(a: int, b: int) -> int = a * 100 + b
+fn one() -> int = len(A)
+var d = new A(1)
+var l = [1, 2, 3]
+var ll = [[1], [2], [3]]
+clear A
+commit
+l[d.n] += if one() == 0 { d = new A(1); 10 } else { d = new A(2); 20 }
+print(l)
+delete d
+commit
+ll[d.n].push(if one() == 0 { d = new A(2); 10 } else { d = new A(0); 20 })
+print(ll)
+delete d
+commit
+print(two(b: d.n, a: if one() == 0 { d = new A(7); 1 } else { d = new A(8); 2 }))
+//> [1, 12, 3]
+//> [[1], [2], [3, 10]]
+//> 107
+=== a `reject` that may not run doesn't make an `attempt` a question
+table A { n: int }
+let z = new A(8)
+attempt {
+  clear A
+  commit
+  let q = len(A) > 5 and if len(A) > 9 { reject } else { reject }
+}
+//! line 5
+//! `commit` can't run in an `attempt` that may succeed
+=== a `continue` or a `break` that may not run doesn't end the round
+fn no(i: int) -> bool = i > 5
+for i in 0..8 {
+  let q = no(i) and if i > 6 { break } else { continue }
+  let r = i % 2 == 0 or if i > 2 { continue } else { false }
+  print(i, r)
+}
+//> 0 true
+//> 1 false
+//> 2 true
+//> 4 true
+=== a place that uses a row which is gone is refused, whatever its value is
+table A { n: int }
+table K { a: A? }
+table T { n: int, kids: back U.t }
+table U { t: T }
+var d = new A(1)
+var t = new T(1)
+let u = new U(t)
+var l = [1, 2, 3]
+var ll = [[1], [2], [3]]
+delete d
+delete t
+commit
+l[d.n] = 4
+l[d.n] += 4
+ll[d.n].push(4)
+ll[d.n] += [4]
+ll[d.n].insert(0, 4)
+let a = ll[d.n].remove(0)
+let b = ll[d.n].pop()
+ll[d.n].sort()
+ll[d.n].swap(0, 0)
+ll[d.n].extend([4])
+//! line 13
+//! `d` may have been deleted by a `commit`
+//! line 14
+//! `d` may have been deleted by a `commit`
+//! line 15
+//! `d` may have been deleted by a `commit`
+//! line 16
+//! `d` may have been deleted by a `commit`
+//! line 17
+//! `d` may have been deleted by a `commit`
+//! line 18
+//! `d` may have been deleted by a `commit`
+//! line 19
+//! `d` may have been deleted by a `commit`
+//! line 20
+//! `d` may have been deleted by a `commit`
+//! line 21
+//! `d` may have been deleted by a `commit`
+//! line 22
+//! `d` may have been deleted by a `commit`
+=== and so is a `back` list of such a row
+table A { n: int }
+table K { a: A? }
+table T { n: int, kids: back U.t }
+table U { t: T }
+var d = new A(1)
+var t = new T(1)
+let u = new U(t)
+var l = [1, 2, 3]
+var ll = [[1], [2], [3]]
+delete d
+delete t
+commit
+if let v = u { print(t.kids.contains(v)) }
+//! line 13
+//! `t` may have been deleted by a `commit`

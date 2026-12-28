@@ -1194,6 +1194,15 @@ export class Checker {
     this.fx.weak = new Map(s.weak);
     this.fx.dead = s.dead;
   }
+  // Some places are looked at only to learn their type, before what runs first. After that they are looked at again, and
+  // only then it counts whether a row in them may be gone
+  mark() {
+    return { ...this.save(), doubts: this.doubts.length };
+  }
+  rewind(m) {
+    this.load(m);
+    this.doubts.length = m.doubts;
+  }
   join(a, b) {
     if (a.dead) return this.load(b);
     if (b.dead) return this.load(a);
@@ -1462,12 +1471,12 @@ export class Checker {
     const pre = s.place.k === 'Name' && !upper(s.place.n) && this.find(s.place.n);
     if (!s.op) {
       // the right side runs first, and may commit, before the place is looked at
-      const st = this.save();
+      const st = this.mark();
       let pt;
       if (pre) pt = pre.t;
       else {
-        pt = this.guardless(() => this.place(s.place).t);
-        this.load(st);
+        pt = this.place(s.place).t;
+        this.rewind(st);
       }
       const p0 = pre ? { h: 'Var', v: pre } : null;
       v = this.because(pt, pre && this.origin(p0), () => this.ex(s.e, pt));
@@ -1482,20 +1491,22 @@ export class Checker {
       this.empty(this.root(p).v, v);
       return { s: 'Assign', place: p, e: this.fit(v, p.t, s.e.pos, this.origin(p)), op: '' };
     }
-    const p = this.place(s.place);
-    if (p.t.k === 'list' && s.op === '+') {
-      const more = this.ex(s.e, p.t);
+    // here too: the place is looked at twice, first for its type, and then in the state that the right side leaves
+    const st = this.mark(),
+      pt = this.place(s.place).t;
+    this.rewind(st);
+    if (pt.k === 'list' && s.op === '+') {
+      const more = this.ex(s.e, pt),
+        p = this.place(s.place);
       this.empty(this.root(p).v, more);
       return { s: 'Expr', e: { h: 'B', f: 'extend', place: p, args: [this.fit(more, p.t, s.e.pos)], t: UNIT } };
     }
-    const rhs = this.ex(s.e, isNum(p.t) ? p.t : undefined),
+    const rhs = this.ex(s.e, isNum(pt) ? pt : undefined),
+      p = this.place(s.place),
       name = e => (e.k === 'Name' ? e.n : e.k === 'Field' ? `${name(e.e)}.${e.n}` : 'x'),
       r = this.arith(s.op, { ...p }, rhs, s.pos, undefined, name(s.place));
     if (r.t !== p.t) this.err(`this would turn \`${tstr(p.t)}\` into \`${tstr(r.t)}\``, s.pos);
     return { s: 'Assign', place: p, e: r.b, op: s.op, r };
-  }
-  guardless(f) {
-    return f();
   }
   // what stands after `where`: one question, or a list like the one after `if` when it gives names to what it finds
   filter(w) {
@@ -3038,10 +3049,12 @@ export class Checker {
         `\`${d.name}(${d.params.map(p => (p.mut ? 'mut ' : '') + p.name).join(', ')})\``,
       );
     }
-    const roots = [];
-    args.forEach((a, i) => {
-      const j = a.name ? d.params.findIndex(p => p.name === a.name) : i,
-        p = d.params[j],
+    const roots = [],
+      place = (a, i) => (a.name ? d.params.findIndex(p => p.name === a.name) : i),
+      // values with names run in the order of the parameters, so that is also the order to look at them
+      given = args.map((a, i) => [a, place(a, i)]).sort((a, b) => a[1] - b[1]);
+    given.forEach(([a, j]) => {
+      const p = d.params[j],
         pt = p.type ? this.within(d.mod, () => this.type(p.type)) : undefined;
       if (out[j]) this.err(`\`${p.name}\` is given twice`, a.pos);
       if (p.mut) {
@@ -3303,6 +3316,7 @@ export class Checker {
         want,
       );
     }
+    const st = this.mark();
     let x0 = A.length ? this.ex(A[0]) : this.err(`\`${n}\` needs a value to work on`, pos);
     if (x0.t.k === 'opt')
       this.err(`this might be \`none\`, so \`.${n}()\` can't be used yet`, pos, 'use `if let`, `??` or `!`');
@@ -3358,9 +3372,17 @@ export class Checker {
       }
       if (LISTMUT.hasOwnProperty(n)) {
         need(LISTMUT[n] + 1, n === 'pop' ? '`.remove(0)` takes out the first one' : undefined);
-        x0 = this.strong(x0, A[0].pos);
-        this.checkPlace(x0, A[0].pos);
-        const P = (as, r) => ({ h: 'B', f: n, place: x0, args: as, t: r, pos }),
+        const strong = h => {
+          x0 = this.strong(h, A[0].pos);
+          this.checkPlace(x0, A[0].pos);
+        };
+        strong(x0);
+        // the values run first, so the place is looked at once more after them
+        if (LISTMUT[n]) this.rewind(st);
+        const P = (as, r) => {
+            if (as.length) strong(this.ex(A[0]));
+            return { h: 'B', f: n, place: x0, args: as, t: r, pos };
+          },
           of = this.origin(this.root(x0)),
           item = (i, t) => {
             const h = this.because(t, of, () => this.ex(A[i], t));
@@ -3373,7 +3395,10 @@ export class Checker {
           return P([], this.ty.opt(el));
         }
         if (n === 'insert') return P([arg(1, INT), item(2, el)], UNIT);
-        if (n === 'remove') return Object.assign(P([arg(1, INT)], el), { soft: x0.soft });
+        if (n === 'remove') {
+          const h = P([arg(1, INT)], el);
+          return Object.assign(h, { soft: x0.soft });
+        }
         if (n === 'extend') return P([item(1, t)], UNIT);
         if (n === 'swap') return P([arg(1, INT), arg(2, INT)], UNIT);
         if (n === 'sort' && !isNum(el) && el !== TEXT)
@@ -3384,12 +3409,11 @@ export class Checker {
     if (x0.t.k === 'back' && n === 'contains') {
       need(2);
       const l = this.ty.link(x0.t.table);
-      return this.compare(
-        '==',
-        { h: 'Col', row: this.fit(this.ex(A[1], l), l, A[1].pos), f: x0.f.link, t: x0.f.link.t },
-        x0.row,
-        { pos, a: A[0], b: A[0] },
-      );
+      // the row in question runs first
+      this.rewind(st);
+      const row = this.fit(this.ex(A[1], l), l, A[1].pos);
+      x0 = this.ex(A[0]);
+      return this.compare('==', { h: 'Col', row, f: x0.f.link, t: x0.f.link.t }, x0.row, { pos, a: A[0], b: A[0] });
     }
     this.err(
       `\`${n}\` doesn't work on \`${tstr(x0.t)}\``,
