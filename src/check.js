@@ -2270,6 +2270,7 @@ export class Checker {
     }
   }
   eIf_(e, want, asStmt) {
+    if (!asStmt) this.fx.dead = false; // after a mistake, everything counts as out of reach, but it still has a value
     const s0 = this.save(),
       open = this.fx.open === e;
     let conds, then;
@@ -2300,6 +2301,7 @@ export class Checker {
     return this.inExpr(asStmt || ok, () => this.eMatch_(e, want, asStmt));
   }
   eMatch_(e, want, asStmt) {
+    if (!asStmt) this.fx.dead = false; // as for `if`
     const open = this.fx.open === e;
     this.fx.okCall = e.e;
     let x = this.ex(e.e);
