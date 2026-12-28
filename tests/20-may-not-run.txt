@@ -376,3 +376,13 @@ commit
 if let a = t { print(a.kids.contains(k!), [a, a][num(d)].kids.contains(if len(ll) > 0 { d = new T(1); k! } else { d = new T(0); k! })) }
 //> [[11], [2, 10]]
 //> true true
+=== and with a `!` in the place
+table A { n: int }
+var d = new A(1)
+var e = new A(0)
+var l = [1, 2, 3]
+delete d
+commit
+l[e!.n + d.n] = if len(l) > 0 { d = new A(2); 10 } else { d = new A(1); 20 }
+print(l)
+//> [1, 2, 10]
