@@ -134,7 +134,7 @@ export function goesOn(last, before, t, next, then) {
   if (last.k === '!' && before?.k === 'id')
     return CALL_HINTS.get(before.v) ?? `leave out the \`!\`: \`${before.v}(...)\``;
   if (t.k === '=') return 'store one value at a time, and compare with `==`';
-  if (t.k === '{' && before?.k === 'new') return `write \`new ${last.v}(...)\``;
+  if (t.k === '{' && before?.k === 'new' && last.k === 'id') return `write \`new ${last.v}(...)\``;
   const h = inside(last, t);
   if (h) return h;
   if (last.k === ')' && before?.k === 'id' && isType(before.v) && ['id', 'int', 'float'].includes(t.k))

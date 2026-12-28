@@ -182,6 +182,7 @@ const ODD = [
   ['two of them', 'fn f(x) { g([x]) }\nfn g(x) { f(x) }\nf(1)', 'calls itself with another type'],
   ['names that mean something in JavaScript', 'fn toString(constructor) = constructor + 1\nlet __proto__ = toString(1)\nlet hasOwnProperty = __proto__\nassert(hasOwnProperty == 2)'],
   ['a type that only JavaScript knows', 'let a: toString = 1', 'no type called'],
+  ['a `new` without a name, and a line that can not end either', 'new\ntrue { }', 'expected a table name after'],
   ['a class with a struct in it', 'class A {\n  struct B { x: int }\n  pub enum C { D }\n  pub fn f() { a b }\n}', '`'],
   ...[')', ']', '}', 'print(1))', 'if true { ) }', 'fn f() { ] }', 'match 1 { ) }', 'table T { ) }', 'enum E { ] }', 'let a = [)', 'f(]', '(}'].map(s => [`a closing bracket for nothing: ${s}`, s, '`']),
 ];
