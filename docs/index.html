@@ -3254,6 +3254,10 @@ class Checker {
       fx.dead = fx.warned = true;
       fx.failed = (fx.failed ?? 0) + 1;
       if (this.mayCommit([s]) && !this.leaves(s)) this.weaken(s.pos); // it would have been a `commit`
+      // some of the calls in it were never looked at. Without a note of them, `happening` would think that nobody calls
+      // these functions
+      for (const n of this.called([s]).calls)
+        if (this.fns.has(n)) this.made.push({ d: this.fns.get(n), to: null, ...this.here() });
       if (s.k === 'Let') this.declare(s.name, INT, s.pos, true).lost = true;
       if (s.k === 'Assign' && s.place.k === 'Name') this.fx.weak.delete(this.seek(s.place.n));
     } finally {
@@ -3735,9 +3739,13 @@ class Checker {
             }
     }
     this.commits = direct;
-    this.mayCommit = ast => {
+    this.called = ast => {
       const c = { commit: false, calls: new Set() };
       scan(ast, c);
+      return c;
+    };
+    this.mayCommit = ast => {
+      const c = this.called(ast);
       return c.commit || [...c.calls].some(n => direct.get(this.fns.get(n)));
     };
   }
@@ -13593,9 +13601,14 @@ static inline i64 relva_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__buil
   });
   prog.lists.forEach(({ lay, items }, i) => {
     const ord = lay.lv.map((_, k) => k).sort((a, b) => lay.off[a] - lay.off[b]),
-      item = ord.length === 1 ? WT[lay.lv[0].w] : `struct { ${ord.map(k => `${WT[lay.lv[k].w]} c${k};`).join(' ')} }`,
+      none = !ord.length, // a struct without fields still takes a byte in a list
+      item = none
+        ? 'u8'
+        : ord.length === 1
+          ? WT[lay.lv[0].w]
+          : `struct { ${ord.map(k => `${WT[lay.lv[k].w]} c${k};`).join(' ')} }`,
       at = e => (e.k === 'c' ? constant(e.t, e.v) : `(P)&${e.k === 'sd' ? 'tx' : 'ls'}${e.id}`),
-      rows = items.map(l => (ord.length === 1 ? at(l[0]) : `{${ord.map(k => at(l[k])).join(', ')}}`));
+      rows = items.map(l => (none ? '0' : ord.length === 1 ? at(l[0]) : `{${ord.map(k => at(l[k])).join(', ')}}`));
     w(`static const struct { i32 n, cap; ${item} v[${items.length}]; } ls${i} = { ${items.length}, ${items.length}, {`);
     for (let k = 0; k < rows.length; k += 16) w('  ' + rows.slice(k, k + 16).join(', ') + ',');
     w('} };');

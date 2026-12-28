@@ -218,3 +218,12 @@ table Team { hours: int }
 fn mark(t: Team) { t.hours -= 1; draw_dot(1.0, 1.0, 0) }
 pure fn show(t: Team) -> int = attempt { mark(t); reject t.hours }
 //! `show` is marked `pure`, but it prints
+=== a list of structs without fields, as a constant and copied
+struct Mark { }
+struct Two { a: Mark, b: Mark }
+let fixed = [Mark(), Mark(), Mark()]
+var mine = fixed
+mine.push(Mark())
+let pairs = [Two(Mark(), Mark())]
+print(fixed, len(mine), mine == fixed, mine[0] == fixed[2], pairs, len([[Mark()], [Mark(), Mark()]][1]))
+//> [Mark(), Mark(), Mark()] 4 false true [Two(a: Mark(), b: Mark())] 2

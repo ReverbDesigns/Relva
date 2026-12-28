@@ -1336,3 +1336,23 @@ pub pure fn may(a: int) -> bool = a > 1
 print(pay(1), can(2), may(3))
 //! is never closed
 //0 expected a new line
+=== a mistake in front of a call doesn't make it look as if the question deleted rows for good
+lasting table A { n: int }
+fn num(x) { return x.n }
+fn f() -> int { if let y = first(A) { delete y }; return 1 }
+let a = new A(1)
+var h = 0
+let v = attempt {
+  delete a
+  commit
+  if num(a) % 4 == 3 { h += f() }
+  reject h
+}
+print(v, count(A))
+//! this might be `none`, so it has no `.n` yet
+//0 lasting
+=== a function that nobody calls yet can't delete rows of a lasting table either
+lasting table A { n: int }
+fn f() { if let y = first(A) { delete y } }
+print(count(A))
+//! rows of `A` can't be deleted, because it is `lasting`

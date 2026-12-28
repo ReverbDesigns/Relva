@@ -105,9 +105,14 @@ static inline i64 relva_sub(i64 a, i64 b, i32 line) { i64 r; if (UNLIKELY(__buil
   });
   prog.lists.forEach(({ lay, items }, i) => {
     const ord = lay.lv.map((_, k) => k).sort((a, b) => lay.off[a] - lay.off[b]),
-      item = ord.length === 1 ? WT[lay.lv[0].w] : `struct { ${ord.map(k => `${WT[lay.lv[k].w]} c${k};`).join(' ')} }`,
+      none = !ord.length, // a struct without fields still takes a byte in a list
+      item = none
+        ? 'u8'
+        : ord.length === 1
+          ? WT[lay.lv[0].w]
+          : `struct { ${ord.map(k => `${WT[lay.lv[k].w]} c${k};`).join(' ')} }`,
       at = e => (e.k === 'c' ? constant(e.t, e.v) : `(P)&${e.k === 'sd' ? 'tx' : 'ls'}${e.id}`),
-      rows = items.map(l => (ord.length === 1 ? at(l[0]) : `{${ord.map(k => at(l[k])).join(', ')}}`));
+      rows = items.map(l => (none ? '0' : ord.length === 1 ? at(l[0]) : `{${ord.map(k => at(l[k])).join(', ')}}`));
     w(`static const struct { i32 n, cap; ${item} v[${items.length}]; } ls${i} = { ${items.length}, ${items.length}, {`);
     for (let k = 0; k < rows.length; k += 16) w('  ' + rows.slice(k, k + 16).join(', ') + ',');
     w('} };');

@@ -4,6 +4,9 @@ Versions count in hundredths now, because 0.6 sounded closer to finished than it
 
 ## After 0.20
 
+* **A `commit` that takes only a few rows is two to three times as fast in large tables.** It used to go from one `back` list to the next to correct the row numbers in them. Now the rows that go leave their own lists, and one pass over the memory of all lists does the rest. Deleting one of 10,000 nodes with six links took 196 µs and takes 75 µs, one of 100,000 took 3.1 ms and takes 1.1 ms. In WebAssembly it is a fifth to a third less. If more than twelve rows of a table go at once, or the lists are very long, everything is as before.
+* **A read past the end is fixed, in native programs.** Copying a list like `[Mark(), Mark()]`, where `struct Mark { }` has no fields, read one byte for each entry beyond the list. Nothing ever used these bytes, so no answer was wrong.
+* **One false message less.** If a line in a question had a mistake, Relva could also claim that a `lasting` table loses rows there for good.
 * **A missing `}` is found before a `pure fn` too.** The message pointed to `fn` a few lines later, and not to the `{` that is still open.
 * **In VS Code, `and`, `or` and `not` have the colour of a keyword,** and the braces around a value in a text stand out from the text.
 

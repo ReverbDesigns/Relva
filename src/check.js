@@ -410,6 +410,10 @@ export class Checker {
       fx.dead = fx.warned = true;
       fx.failed = (fx.failed ?? 0) + 1;
       if (this.mayCommit([s]) && !this.leaves(s)) this.weaken(s.pos); // it would have been a `commit`
+      // some of the calls in it were never looked at. Without a note of them, `happening` would think that nobody calls
+      // these functions
+      for (const n of this.called([s]).calls)
+        if (this.fns.has(n)) this.made.push({ d: this.fns.get(n), to: null, ...this.here() });
       if (s.k === 'Let') this.declare(s.name, INT, s.pos, true).lost = true;
       if (s.k === 'Assign' && s.place.k === 'Name') this.fx.weak.delete(this.seek(s.place.n));
     } finally {
@@ -891,9 +895,13 @@ export class Checker {
             }
     }
     this.commits = direct;
-    this.mayCommit = ast => {
+    this.called = ast => {
       const c = { commit: false, calls: new Set() };
       scan(ast, c);
+      return c;
+    };
+    this.mayCommit = ast => {
+      const c = this.called(ast);
       return c.commit || [...c.calls].some(n => direct.get(this.fns.get(n)));
     };
   }
