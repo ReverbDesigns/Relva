@@ -351,3 +351,28 @@ commit
 if let v = u { print(t.kids.contains(v)) }
 //! line 13
 //! `t` may have been deleted by a `commit`
+=== a mistake in a part of a list is told once
+let l = [(if i > 1 { print(nobody); 1 } else { print(nobody); 2 }) for i in 0..3]
+//! there is nothing called `nobody` here
+//0 a list can't hold
+=== a function without types sees the row that the value has brought, also in `push` and `contains`
+table T { n: int, kids: back K.t }
+table K { t: T, n: int }
+fn num(x) { return x.n }
+let t = new T(1)
+let k = new K(t, 5)
+let ts = [t, t]
+var ll = [[1], [2]]
+var d = new T(1)
+delete d
+commit
+ll[num(d)].push(if len(ll) > 0 { d = new T(1); 10 } else { d = new T(0); 20 })
+delete d
+commit
+ll[num(d)][0] += if len(ll) > 0 { d = new T(0); 10 } else { d = new T(0); 20 }
+print(ll)
+delete d
+commit
+if let a = t { print(a.kids.contains(k!), [a, a][num(d)].kids.contains(if len(ll) > 0 { d = new T(1); k! } else { d = new T(0); k! })) }
+//> [[11], [2, 10]]
+//> true true

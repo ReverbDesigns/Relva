@@ -1195,7 +1195,28 @@ export class Checker {
     this.fx.dead = s.dead;
   }
   // Some places are looked at only to learn their type, before what runs first. After that they are looked at again, and
-  // only then it counts whether a row in them may be gone
+  // only then it counts whether a row in them may be gone. So here every row is there, except if that makes no sense, as
+  // for `d!`
+  ahead(f) {
+    const at = this.mark(),
+      { fx, mod } = this,
+      scopes = fx.scopes.length,
+      loops = fx.loops.length;
+    try {
+      fx.weak = new Map();
+      return f();
+    } catch (e) {
+      if (!(e instanceof RelvaError) || !at.weak.size) throw e;
+      this.fx = fx;
+      this.mod = mod;
+      fx.scopes.length = scopes;
+      fx.loops.length = loops;
+      this.rewind(at);
+      return f();
+    } finally {
+      this.rewind(at);
+    }
+  }
   mark() {
     return { ...this.save(), doubts: this.doubts.length };
   }
@@ -1471,13 +1492,7 @@ export class Checker {
     const pre = s.place.k === 'Name' && !upper(s.place.n) && this.find(s.place.n);
     if (!s.op) {
       // the right side runs first, and may commit, before the place is looked at
-      const st = this.mark();
-      let pt;
-      if (pre) pt = pre.t;
-      else {
-        pt = this.place(s.place).t;
-        this.rewind(st);
-      }
+      const pt = pre ? pre.t : this.ahead(() => this.place(s.place).t);
       const p0 = pre ? { h: 'Var', v: pre } : null;
       v = this.because(pt, pre && this.origin(p0), () => this.ex(s.e, pt));
       if (pre) {
@@ -1492,9 +1507,7 @@ export class Checker {
       return { s: 'Assign', place: p, e: this.fit(v, p.t, s.e.pos, this.origin(p)), op: '' };
     }
     // here too: the place is looked at twice, first for its type, and then in the state that the right side leaves
-    const st = this.mark(),
-      pt = this.place(s.place).t;
-    this.rewind(st);
+    const pt = this.ahead(() => this.place(s.place).t);
     if (pt.k === 'list' && s.op === '+') {
       const more = this.ex(s.e, pt),
         p = this.place(s.place);
@@ -2140,6 +2153,7 @@ export class Checker {
     return { h: 'List', items: hs, t: this.ty.list(et), soft };
   }
   storable(t, pos) {
+    if (t === NEVER && this.fx.failed) this.echo(); // a mistake inside the value has been told
     if (t.k === 'back' || t.k === 'tableref' || t === UNIT || t === NEVER)
       this.err(
         `a list can't hold ${t.k === 'back' ? 'back-links; copy them first with `[x for x in ...]`' : 'this'}`,
@@ -3316,8 +3330,11 @@ export class Checker {
         want,
       );
     }
-    const st = this.mark();
-    let x0 = A.length ? this.ex(A[0]) : this.err(`\`${n}\` needs a value to work on`, pos);
+    if (!A.length) this.err(`\`${n}\` needs a value to work on`, pos);
+    // what changes a list with a value runs the value first, and `contains` of a `back` list its row, see below
+    const later = LISTMUT[n] ? 'list' : n === 'contains' && A[0].k === 'Field' ? 'back' : null;
+    let x0 = later && this.ahead(() => this.ex(A[0]));
+    if (!later || x0.t.k !== later) x0 = this.ex(A[0]);
     if (x0.t.k === 'opt')
       this.err(`this might be \`none\`, so \`.${n}()\` can't be used yet`, pos, 'use `if let`, `??` or `!`');
     if (n === 'first' && (x0.t.k === 'tableref' || x0.t.k === 'back')) {
@@ -3376,11 +3393,9 @@ export class Checker {
           x0 = this.strong(h, A[0].pos);
           this.checkPlace(x0, A[0].pos);
         };
-        strong(x0);
-        // the values run first, so the place is looked at once more after them
-        if (LISTMUT[n]) this.rewind(st);
+        if (!LISTMUT[n]) strong(x0);
         const P = (as, r) => {
-            if (as.length) strong(this.ex(A[0]));
+            if (as.length) strong(this.ex(A[0])); // the place is looked at once more, after the values
             return { h: 'B', f: n, place: x0, args: as, t: r, pos };
           },
           of = this.origin(this.root(x0)),
@@ -3410,7 +3425,6 @@ export class Checker {
       need(2);
       const l = this.ty.link(x0.t.table);
       // the row in question runs first
-      this.rewind(st);
       const row = this.fit(this.ex(A[1], l), l, A[1].pos);
       x0 = this.ex(A[0]);
       return this.compare('==', { h: 'Col', row, f: x0.f.link, t: x0.f.link.t }, x0.row, { pos, a: A[0], b: A[0] });
