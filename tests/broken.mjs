@@ -206,7 +206,7 @@ if (!isMainThread) {
       console.log(seed < 0 ? `FAIL ${p.name} [${how}]   ${f}\n  ${why}` : `FAIL seed ${seed} [${how}] ${p.name}, ${p.changes.map(c => `${JSON.stringify(c.from)} -> ${JSON.stringify(c.to)}`).join(', ')}   ${f}\n  ${why}`);
     }
   };
-  // The time for a program that runs is short, because many never end. The compiler gets much more, so that a busy computer isn't taken for a mistake
+  // The time for a random program that runs is short, because many never end. The compiler and the programs by hand get much more, so that a busy computer isn't taken for a mistake
   const RUN = 1500, COMPILE = 60_000;
   const crew = () => new Promise(finished => {
     let w, seed = null, step = '', timer = null;
@@ -217,7 +217,7 @@ if (!isMainThread) {
     };
     const limit = () => {
       clearTimeout(timer);
-      timer = setTimeout(() => { const s = step; w.removeAllListeners(); w.terminate(); if (s.startsWith('run') && seed >= 0) sum.long++; else report(seed, s, 'takes forever'); hire(); }, step.startsWith('run') ? RUN : COMPILE);
+      timer = setTimeout(() => { const s = step; w.removeAllListeners(); w.terminate(); if (s.startsWith('run') && seed >= 0) sum.long++; else report(seed, s, 'takes forever'); hire(); }, step.startsWith('run') && seed >= 0 ? RUN : COMPILE);
     };
     const hire = () => {
       w = new Worker(fileURLToPath(import.meta.url));
