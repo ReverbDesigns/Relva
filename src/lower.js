@@ -2682,6 +2682,16 @@ export class Lower {
     else if (p.src.chain) this.callv(this.relink(p.src), [p.row, ls[0]]);
     else p.cols.forEach((c, i) => this.cst(c, p.row, ls[i]));
   }
+  // The function that gets this place as `mut` has its links, texts and lists now. A `commit` in there must not find
+  // them here a second time
+  empty(p) {
+    const heap = this.heapIdx(p.t);
+    this.ty.leaves(p.t).forEach((x, i) => {
+      if (x.kind !== 'link' && !heap.includes(i)) return;
+      if (p.pk === 'var') this.set(p.l[i], this.zero(x));
+      else if (p.pk === 'mem') this.st(x.w, p.p, 8 + p.off[i], this.zero(x));
+    });
+  }
   assign(p, ls) {
     const lv = this.ty.leaves(p.t),
       old = this.heapIdx(p.t).length ? this.load(p).l.map(e => this.tmp(e)) : null;
@@ -3172,12 +3182,7 @@ export class Lower {
           l = this.load(p).l.map(e => this.tmp({ ...e }));
         args.push(...l);
         back.push(p);
-        if (f.commits && p.pk === 'var') {
-          const lv = this.ty.leaves(p.t);
-          p.l.forEach((x, k) => {
-            if (lv[k].kind === 'link' || this.heapIdx(p.t).includes(k)) this.set(x, this.zero(lv[k]));
-          });
-        }
+        if (f.commits) this.empty(p);
         return;
       }
       const v = vs[i],
@@ -3211,8 +3216,18 @@ export class Lower {
     if (sp) this.unspill(sp);
     if (f.commits && this.trail) this.purge(h.roots);
     back.forEach((p, i) => {
+      const m = p.pk === 'var' ? this.vmap.get(p.v) : null;
+      if (f.commits && m?.flag && p.l.length < m.l.length) {
+        // only a part of it was handed over, and the rest may be gone
+        this.iff(
+          m.flag,
+          () => this.storeRaw(p, br[i]),
+          () => this.drop(p.t, br[i]),
+        );
+        return;
+      }
       this.storeRaw(p, br[i]);
-      if (p.pk === 'var' && this.vmap.get(p.v)?.flag) this.set(this.vmap.get(p.v).flag, I(1));
+      if (m?.flag) this.set(m.flag, I(1));
     });
     this.traceLend?.(h, false);
     return { l: r, own: true };

@@ -388,6 +388,26 @@ for (const part of fs.readFileSync(new URL('foreign/programs.txt', import.meta.u
 console.log(`${programs} programs in the style of other languages: ${told} of the ${marked} lines that can't be read get an error at once`);
 if (told < marked) say('it was all of them before', '', '');
 
+// ---- a line that is right stays right behind a mistake, whatever it chooses its values with
+const TOP = 'enum E { No, At(r: int) }\nlet e = At(5)\nconst a = 3\n';
+const RIGHT = [
+  'print((match e { No => 1, At(r) => r }) % 2)',
+  'if (match a { 1 => 2, _ => 3 }) > 2 { print(1) }',
+  'let q = match a { 1 => [1], _ => [2] }\nprint(q[0])',
+  'let q = match e { No => "a", At(r) => "b" }\nprint(q.len)',
+  'print((if a > 1 { 2 } else { 3 }) % 2)',
+  'fn f() -> int { return (if a > 1 { 2 } else { return 4 }) % 2 }\nprint(f())',
+  'fn f() -> int { nobody()\nlet x = (if a > 1 { 2 } else { return 4 }) % 2\nreturn x }\nprint(f())',
+  'fn f() -> int { nobody()\nreturn (match a { 1 => 2, _ => { return 4 } }) % 2 }\nprint(f())',
+];
+for (const line of RIGHT) {
+  const src = TOP + 'print(nobody)\n' + line + '\n';
+  const others = compile(src).errors.filter(e => !/nobody/.test(e.message));
+  if (others.length) say('a right line behind a mistake', src, others.map(e => formatError(src, e)).join('\n'));
+  const alone = compile(TOP + line.replace('nobody()\n', '') + '\n');
+  if (!alone.ok) say('this should be right', TOP + line, formatError(TOP + line, alone.errors[0]));
+}
+
 // ---- thousands of mistakes, and nobody has to wait
 const LONG = {
   'signs from elsewhere': i => `x${i}++`,

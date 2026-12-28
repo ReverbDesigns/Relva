@@ -2270,6 +2270,7 @@ export class Checker {
     }
   }
   eIf_(e, want, asStmt) {
+    if (!asStmt) this.fx.dead = false; // after a mistake, everything counts as out of reach, but it still has a value
     const s0 = this.save(),
       open = this.fx.open === e;
     let conds, then;
@@ -2300,6 +2301,7 @@ export class Checker {
     return this.inExpr(asStmt || ok, () => this.eMatch_(e, want, asStmt));
   }
   eMatch_(e, want, asStmt) {
+    if (!asStmt) this.fx.dead = false; // as for `if`
     const open = this.fx.open === e;
     this.fx.okCall = e.e;
     let x = this.ex(e.e);
@@ -2502,6 +2504,24 @@ export class Checker {
     while (h.h === 'Fld' || h.h === 'Idx') h = h.e;
     return h;
   }
+  // A function that commits gets an entry of a list to change. Then the entry has to be in the same place afterwards. But
+  // a list loses the entries whose rows go, and a list in a struct goes along with it
+  staysPut(h, pos, d) {
+    let within = false;
+    for (let x = h; ; x = x.e) {
+      within ||= x.h === 'Idx';
+      if (within && this.ty.fragile(x.t))
+        return this.doubt(
+          { t: x.t },
+          new RelvaError(
+            `\`${d.name}\` commits, which could take this value out of its list`,
+            pos,
+            'copy the value to a `var` first',
+          ),
+        );
+      if (x.h !== 'Fld' && x.h !== 'Idx') return;
+    }
+  }
   // the fields of a struct that lead to a place, such as `.a.b.`, up to the first index: nobody knows which entry that is
   pathOf(h) {
     const up = h.h === 'Fld' || h.h === 'Idx' ? this.pathOf(h.e) : '.';
@@ -2618,6 +2638,7 @@ export class Checker {
             a.pos,
             'copy the value to a `var` first',
           );
+        if (this.commits.get(d)) this.staysPut(h, a.pos, d);
         out[j] = { arg: 1, mut: true, e: h };
         ts[j] = h.t;
         return;
