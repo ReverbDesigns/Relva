@@ -425,7 +425,7 @@ Other editors can start `npx relva lsp`, which is the same language server.
 
 ## How far to trust it
 
-This is version 0.20, a prototype. Please don't build anything important on it yet. If you have an older version, please update. Older ones have [bugs](CHANGELOG.md) that can give wrong answers without any error.
+This is version 0.20, an early version. Please don't build anything important on it yet. If you have an older version, please update. Older ones have [bugs](CHANGELOG.md) that can give wrong answers without any error.
 
 What has been checked:
 
