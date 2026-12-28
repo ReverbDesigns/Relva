@@ -3008,7 +3008,8 @@ export class Checker {
     if (inst.bad) this.echo();
     out.forEach((a, i) => {
       const v = a.mut && this.root(a.e).v;
-      if (v?.soft && (this.empties.has(inst.params[i].pos) || (inst.commits && !d.params[i].type))) this.empties.add(v.pos);
+      if (v?.soft && (this.empties.has(inst.params[i].pos) || (inst.commits && !d.params[i].type)))
+        this.empties.add(v.pos);
     });
     if (inst.soft) this.asks.add(inst.soft);
     const h = { h: 'Call', fn: inst, args: out, t: inst.ret, pos: e.pos, soft: inst.soft };
