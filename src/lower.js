@@ -3495,7 +3495,7 @@ export class Lower {
         return false;
       if (x.h === 'Arith' && isInt(x.t) && (x.op === '/' || x.op === '%' || this.checked)) return false;
       if (x.h === 'Cmp' && !isNum(x.a.t) && x.a.t !== BOOL && x.a.t.k !== 'link') return false;
-      for (const k in x) if (!['t', 'v', 'f', 'table', 'et'].includes(k) && !plain(x[k])) return false;
+      for (const k in x) if (!['t', 'v', 'f', 'table', 'et', 'soft'].includes(k) && !plain(x[k])) return false;
       return true;
     };
     if (!plain(h.body) || (g.where && !plain(g.where))) return null;

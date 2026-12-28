@@ -1,6 +1,6 @@
 // Relva: the compiler's front door.
 import { parse, formatError, lineCol, fileAt, RelvaError, tooDeep, nested, deepest } from './syntax.js';
-import { Checker, describeEffects, effectText } from './check.js';
+import { checkFiles, describeEffects, effectText } from './check.js';
 import { wishes } from './follow.js';
 import { lower } from './lower.js';
 import { lowerTraced } from './trace_lower.js';
@@ -83,9 +83,7 @@ export function check(src, { name = 'main.rv', load = null, js = false } = {}) {
     // The checker would miss what stands in the lines that can't be read. It is only asked if there are none, because
     // the parser knew what was meant
     if (!notes.every(e => e.certain)) return unreadable();
-    const ck = new Checker(files);
-    ck.forJs = js;
-    ck.run();
+    const ck = checkFiles(files, js);
     return {
       ok: !ck.errors.length && !notes.length,
       errors: inOrder(

@@ -77,7 +77,7 @@ sell(Property)
 
 A lease needs its property, so it goes too. A receipt may exist without a lease, so it stays. Had the field been `lease: Lease`, then `Receipt` would be listed under `with it`, and the record of the payment would be gone.
 
-After a `commit`, or a call that may commit, a link in a variable counts as possibly empty. `if let`, `??`, `?.` and `!` all deal with that. If nothing in the whole program can delete a row of that table, not even along with another one, the row is surely still there, and you can go on using it. If you give it a new name, write the type: `let q: A = x`.
+After a `commit`, or a call that may commit, a link in a variable counts as possibly empty. `if let`, `??`, `?.` and `!` all deal with that. If nothing in the whole program can delete a row of that table, not even along with another one, the row is surely still there, and you can go on using it. The same goes for a new name, as in `let q = x`, and for a list such as `[x, y]`.
 
 `commit` is refused where a row number could be in use: inside a loop over a table, inside `par`, and in the middle of an expression. Inside an `attempt` it works if the block always ends in `reject`. Then it is [only tried](#a-commit-that-is-only-tried).
 

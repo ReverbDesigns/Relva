@@ -1,0 +1,188 @@
+=== after a `commit`, a row that stays needs no written type
+table Shop { name: text, size: int }
+table Visit { shop: Shop?, n: int }
+struct Way { from: Shop, km: int }
+enum Goal { Rest, To(shop: Shop) }
+fn size(s) = s.size
+fn same(s) { return s }
+fn grow(mut s) { s.size += 1 }
+fn names(shops: [Shop]) -> text = [s.name for s in shops].join("+")
+let a = new Shop("Aa", 1)
+let b = new Shop("Bb", 2)
+let way = Way(a, 5)
+let goal = To(b)
+new Visit(a, 1)
+clear Visit
+commit
+let q = a
+var both = [a, b]
+let big = if a.size > 1 { a } else { b }
+let one = first(s for s in Shop where s.size > 5) ?? a
+let w = way
+var g = goal
+print(q.name, both[1].name, big.name, one.name, w.from.name, w.km, match g { Rest => "rest", To(s) => s.name })
+both.push(q)
+print(names(both), size(a), same(b).name, [s.size for s in both], both.pop()!.name, both.first()!.name, [a; 2][1].name)
+var r = b
+grow(mut r)
+r.size += 1
+commit
+let tried = attempt { reject big }
+print(r.size, tried.name, (match r.size { 4 => a, _ => b }).name)
+for i, s in [b, a] { print(i, s.name) }
+print((if len(both) > 9 { let k = 1; a } else { let k = [b, a]; k[0] }).name)
+for s in both order by s.name desc { print(s.name) }
+//> Aa Bb Bb Aa Aa 5 Bb
+//> Aa+Bb+Aa 1 Bb [1, 2, 1] Aa Aa Aa
+//> 4 Bb Aa
+//> 0 Bb
+//> 1 Aa
+//> Bb
+//> Bb
+//> Aa
+=== asking whether it is there is allowed all the same, also right next to a line that doesn't ask
+table A { n: int, o: A? }
+struct S { a: A, n: int }
+fn shown(x) { if let y = x { return y.n } else { return -1 } }
+fn total(xs: [A?]) -> int = sum(x?.n ?? 100 for x in xs)
+fn total_any(xs) { var t = 0; for x in xs { if let y = x { t += y.n } }; return t }
+fn wipe(mut x) { x = none }
+fn same(x) { return x }
+fn same_all(xs) = xs
+let x = new A(7, none)
+let y = new A(8, x)
+let s = S(x, 3)
+commit
+let q = x
+if let z = q { print("there", z.n, q.n) } else { print("gone") }
+print(q?.n, q!.n, q == none, match q { none => 0, some(z) => z.n }, shown(q), shown(y), s?.n)
+let l = [x, y]
+print(l[0]?.n, l[1].n, total(l), total_any(l), count(z for z in l where z != none), (l[1] ?? x).n)
+for z in l { if let r = z { print(r.n, z.n) } }
+var m = x
+print(m?.n)
+m = none
+print(m == none, y.n)
+var k = y
+wipe(mut k)
+print(k == none)
+var many = [x]
+many.push(none)
+many.push(y.o)
+print(len(many), many[2]?.n, many[1] == none)
+var later = [x, y]
+later = [none, y]
+print(len(later), later[1]?.n)
+let back = same(y)
+if let z = back { print(z.n, back.n) }
+print(same_all([x, y])[1]?.n, same_all(l)[0].n)
+//> there 7 7
+//> 7 7 false 7 7 8 3
+//> 7 8 15 15 2 8
+//> 7 7
+//> 8 8
+//> 7
+//> true 8
+//> true
+//> 3 7 true
+//> 2 8
+//> 8 8
+//> 8 7
+=== what may be gone still has to be checked, whatever it is called
+table A { n: int }
+table Z { a: A, n: int }
+fn n_of(x) = x.n
+let a = new A(1)
+let z = new Z(a, 2)
+if a.n > 5 { delete a }
+commit
+let q = z
+print(q.n)
+print([z, z][0].n)
+print((if 1 > 2 { z } else { z }).n)
+print((first(Z) ?? z).n)
+print(n_of(z))
+//! line 9:9
+//! this might be `none`, so it has no `.n` yet
+//! line 10:17
+//! line 11:35
+//! line 12:23
+//! this might be `none`, so it has no `.n` yet (while using `n_of` with `Z?`)
+=== a deletion in a line that is broken counts as well
+table A { n: int }
+let a = new A(1)
+commit
+let q = a
+if q.n > 5 { delete a }
+commit
+print(q.n)
+//! this might be `none`, so it has no `.n` yet
+//! line 5:6
+//! line 7:9
+=== what a function hands back can go later, and stays `none` in a list
+table A { n: int }
+table Z { n: int }
+fn renew(mut x: A) { delete x; commit; x = new A(5) }
+var d = new A(1)
+let z = new Z(3)
+renew(mut d)
+let l = [d, new A(6)]
+delete d
+commit
+let q = z
+print(len(l), l[0] == none, l[1]?.n, q.n)
+//> 2 true 6 3
+=== a row that a function handed back needs a written type
+table A { n: int }
+fn renew(mut x: A) { delete x; commit; x = new A(5) }
+var d = new A(1)
+renew(mut d)
+let ok: A = d
+print(ok.n)
+let q = d
+print(q.n)
+//! line 8:9
+//! this might be `none`, so it has no `.n` yet
+//0 line 6
+=== the other mistakes are shown, and nothing about a row that stays
+table A { n: int }
+let a = new A(1)
+commit
+let q = a
+print(q.n + "x")
+print(nobody)
+let l = [a]
+print(l[0].m)
+//! line 5:11
+//! I can't use `+` between `int` and `text`
+//! line 6:7
+//! line 8:12
+//! `A` has no field `m`
+//0 none
+=== with a written type, it can't be `none`, and so nobody can ask
+table A { n: int }
+let a = new A(1)
+commit
+let q: A = a
+if let z = q { print(z.n) }
+let r = a
+print(r.n)
+//! line 5:12
+//! `if let` needs something that can be `none`, but this is always `A`
+//0 line 7
+=== it is enough if one part of a long line needs that
+table A { n: int }
+let a = new A(1)
+let b = new A(2)
+commit
+print((if 1 < 2 { a } else { let k = 1; let l = [b]; l[0] }).n)
+//> 1
+=== a function gives such a row back
+table A { n: int }
+fn newest() { let x = first(A)!; commit; return x }
+let a = new A(1)
+let q = newest()
+print(q.n)
+match newest() { x => { print(x.n) } }
+//> 1
+//> 1

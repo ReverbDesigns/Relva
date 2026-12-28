@@ -121,6 +121,7 @@ Deleting the flock takes the bird along, because `flock: Flock` has no `?`. Noth
 | The language promises | Refused or worked out in | Carried out in | Tested by |
 |---|---|---|---|
 | After a `commit`, you look before you use a link | `check.js`: `findCommits()`, `onCommit()` | | `03-refused.txt` |
+| A row that nothing in the program deletes needs no check | `check.js`: `insist()`, `settleDeletions()`, and a second look in `checkFiles()` | | `17-handed-over.txt`, `18-without-types.txt`, `stays.mjs` |
 | A deleted row takes along what needs it, and every link is repaired | `check.js`: `dies()`, `takesAlong()` | `lower.js`: `genCascade()`, `genCommit()`, `repair()` | `02-tables.txt`, `14-cascade.txt`, `fuzz.mjs` |
 | `reject` takes back every change | `check.js`: `eAttempt()`, `sReject()` | `lower.js`: `undoOf()`, `touch()`, `tryOut()` | `08-undo.txt`, `fuzz.mjs`, `trials.mjs` |
 | A `commit` that is only tried shows what a real one would | `check.js`: `sCommit()` | `lower.js`: `genHide()`, `purge()` | `16-trial-commits.txt`, `trials.mjs` |

@@ -2865,7 +2865,7 @@ const {
 
 const upper = s => /^[A-Z]/.test(s);
 // properties of typed nodes that point at declarations, not at child nodes
-const LINKS = new Set(['t', 'v', 'iv', 'vt', 'fn', 'table', 'f', 'vr', 'roots', 'r', 'et', 'pos']);
+const LINKS = new Set(['t', 'v', 'iv', 'vt', 'fn', 'table', 'f', 'vr', 'roots', 'r', 'et', 'pos', 'soft']);
 const AGGS = new Set(['sum', 'count', 'min', 'max', 'any', 'all', 'first', 'argmin', 'argmax']);
 const MATH1 = new Set(['sqrt', 'floor', 'ceil', 'round', 'sin', 'cos', 'tan', 'exp', 'ln', 'abs']);
 const TEXTFN = {
@@ -2979,9 +2979,44 @@ function slips(a, b) {
   return last[b.length];
 }
 
+// After a `commit`, a variable may have lost its row, so reading it gives an `A?`. Whether anything deletes such rows at
+// all is known only at the end. If the program is refused, it gets a second look that knows it: a row that can't be gone
+// is an `A` there. What the first look accepts stays as it is
+function checkFiles(files, js) {
+  const look = again => {
+      const ck = new Checker(files, again);
+      ck.forJs = js;
+      return ck.run();
+    },
+    said = ck => ck.errors.filter(e => !e.silent).map(e => `${e.pos} ${e.message}`),
+    first = look(null);
+  if (!first.errors.length || !first.couldStay()) return first;
+  const going = new Set([...first.struck].map(t => t.ast)),
+    tries = [];
+  for (const empties of first.empties.size ? [new Set(), first.empties] : [new Set()]) {
+    let ck, before;
+    do {
+      // once more if a line that was broken in the look before has hidden a `delete`
+      before = going.size;
+      ck = look({ going, empties });
+      for (const t of ck.struck) going.add(t.ast);
+    } while (going.size > before);
+    if (!ck.errors.length) return ck;
+    tries.push(ck);
+  }
+  // It has mistakes either way. If one of them was only about a row that can't be gone, the second look knows better
+  const [best] = tries.sort((a, b) => said(a).length - said(b).length),
+    same = said(best);
+  return said(first).every(e => same.includes(e)) ? first : best;
+}
+
 class Checker {
-  constructor(files) {
+  constructor(files, again = null) {
     this.files = files;
+    this.again = again; // the second look: `going` are the tables that lose rows, `empties` see below
+    this.empties = new Set(); // where variables stand that somebody sets to `none`, or to what may be `none`
+    this.asks = new Set(); // the types of what may be gone after a `commit`, if this statement uses it
+    this.stays = new Set(); // the same for all statements with a mistake
     for (const m of files)
       Object.assign(m, { types: new Map(), variants: new Map(), fns: new Map(), consts: new Map() });
     this.mod = files[0];
@@ -3064,6 +3099,44 @@ class Checker {
   echo() {
     throw Object.assign(new RelvaError('', 0), { silent: true });
   }
+  // Could it help to know that some rows can't be gone?
+  couldStay() {
+    return [...this.stays].some(t => !this.dies(t, this.struck));
+  }
+  // `soft` is the type of a row, or of a struct or an enum with one, that comes from a variable which a `commit` may have
+  // emptied. In the first look such a value is an `A?`, and in the second one an `A` if it can't be gone. Somebody may
+  // ask about it all the same, because that was needed up to 0.18
+  maybe(h) {
+    if (h.t.k === 'opt' || h.soft !== h.t) return h;
+    return h.h === 'Unwrap' && h.e.weak ? h.e : { h: 'Wrap', e: h, t: this.ty.opt(h.t), pos: h.pos };
+  }
+  softIn(hs) {
+    return hs.find(h => h?.soft)?.soft;
+  }
+  // `v` gets the value `h`, or an entry with it
+  empty(v, h) {
+    if (v?.soft && this.hollow(h)) this.empties.add(v.pos);
+  }
+  // Can `h`, or an entry of it, be `none` for another reason than a `commit`?
+  hollow(h) {
+    let t = h.t;
+    while (t.k === 'list') t = t.of;
+    if ((t.k !== 'opt' && t !== NONE) || h.h === 'Wrap') return false;
+    if (h.h === 'Var' && this.empties.has(h.v.pos)) return true;
+    const parts =
+      h.h === 'List'
+        ? h.items
+        : h.h === 'ListCat'
+          ? [h.a, h.b]
+          : h.h === 'Fill'
+            ? [h.e]
+            : h.h === 'Comp'
+              ? [h.body]
+              : h.h === 'If' || h.h === 'Match'
+                ? this.inner(h).map(b => b.val)
+                : null;
+    return parts ? parts.some(x => x && this.hollow(x)) : !h.soft;
+  }
   // Somebody asks whether `h` is `none`. If it can't be, that is a mistake, but behind another one nobody knows whether a
   // `commit` came before
   asked(h) {
@@ -3074,6 +3147,7 @@ class Checker {
     if (this.errors.some(x => x.message === e.message && (x.pos === e.pos || e.message.startsWith('there is no'))))
       e.silent = true;
     this.errors.push(e);
+    for (const t of this.asks) this.stays.add(t);
   }
   // names the types that a function without written ones was used with
   using(e, fx = this.fx) {
@@ -3088,8 +3162,10 @@ class Checker {
     const { fx, mod } = this,
       scopes = fx.scopes.length,
       loops = fx.loops.length,
-      was = this.save();
+      was = this.save(),
+      around = this.asks;
     this.doing = s;
+    this.asks = new Set();
     try {
       f();
     } catch (e) {
@@ -3104,6 +3180,9 @@ class Checker {
       if (this.mayCommit([s]) && !this.leaves(s)) this.weaken(s.pos); // it would have been a `commit`
       if (s.k === 'Let') this.declare(s.name, INT, s.pos, true).lost = true;
       if (s.k === 'Assign' && s.place.k === 'Name') this.fx.weak.delete(this.seek(s.place.n));
+    } finally {
+      for (const t of this.asks) around.add(t);
+      this.asks = around;
     }
   }
   // Every file has its own names. A name means whatever it means in the file that is being checked.
@@ -3607,7 +3686,7 @@ class Checker {
     this.mod = this.fx.mod;
     this.fx = this.fx.old;
   }
-  instance(d, ts, pos) {
+  instance(d, ts, pos, softs = []) {
     const key = d.name + '@' + d.pos + '(' + ts.map(t => t.key).join(',') + ')';
     let inst = this.insts.get(key);
     if (inst) {
@@ -3637,6 +3716,7 @@ class Checker {
         const v = this.declare(p.name, ts[i], p.pos, p.mut);
         v.param = i;
         v.mutParam = p.mut;
+        if (!p.type) v.soft = softs[i];
         inst.params.push(v);
       });
       const say = !d.ret;
@@ -3650,6 +3730,7 @@ class Checker {
         if (!inst.ret) {
           this.returnable(h, d.expr.pos);
           inst.ret = h.t === NEVER ? UNIT : h.t;
+          inst.soft = h.soft;
         }
         inst.body = { blk: 1, ss: [], val: h, t: h.t, dead: false };
         this.mutsStrong(d.expr.pos);
@@ -3952,8 +4033,16 @@ class Checker {
   sLet(s) {
     const want = s.type ? this.type(s.type) : undefined;
     this.fx.okCall = s.init;
+    const st = !want && !s.els && this.again?.empties.has(s.pos) ? this.save() : null;
     let e = this.ex(s.init, s.els && want ? this.ty.opt(want) : want);
+    if (st && e.soft) {
+      // it becomes `none` later, so its type has to allow that from the beginning
+      const t = this.loosely(e.t, e.soft);
+      this.load(st);
+      e = this.fit(this.ex(s.init, t), t, s.init.pos);
+    }
     if (s.els) {
+      e = this.maybe(e);
       if (e.t.k !== 'opt')
         this.err(
           `\`let ... else\` needs something that can be \`none\`, but this is \`${tstr(e.t)}\``,
@@ -3987,7 +4076,13 @@ class Checker {
             ? `a function that gives something back has a type for it, and a \`return\`: \`fn ${e.fn.name}(...) -> int\``
             : undefined,
       );
-    return { s: 'Let', v: this.declare(s.name, e.t, s.pos, s.mut), e };
+    const v = this.declare(s.name, e.t, s.pos, s.mut);
+    if (!want) v.soft = e.soft;
+    return { s: 'Let', v, e };
+  }
+  // `[A]` becomes `[A?]`
+  loosely(t, of) {
+    return t === of ? this.ty.opt(t) : t.k === 'list' ? this.ty.list(this.loosely(t.of, of)) : t;
   }
   sExprS(s) {
     this.fx.okCall = s.e;
@@ -4032,19 +4127,21 @@ class Checker {
       v = this.because(pt, pre && this.origin(p0), () => this.ex(s.e, pt));
       if (pre) {
         this.canChange(pre, s.place.pos);
+        this.empty(pre, v);
         v = this.fit(v, pre.t, s.e.pos, this.origin(p0));
         this.fx.weak.delete(pre);
         return { s: 'Assign', place: { h: 'Var', v: pre, t: pre.t }, e: v, op: '' };
       }
       const p = this.place(s.place);
+      this.empty(this.root(p).v, v);
       return { s: 'Assign', place: p, e: this.fit(v, p.t, s.e.pos, this.origin(p)), op: '' };
     }
     const p = this.place(s.place);
-    if (p.t.k === 'list' && s.op === '+')
-      return {
-        s: 'Expr',
-        e: { h: 'B', f: 'extend', place: p, args: [this.fit(this.ex(s.e, p.t), p.t, s.e.pos)], t: UNIT },
-      };
+    if (p.t.k === 'list' && s.op === '+') {
+      const more = this.ex(s.e, p.t);
+      this.empty(this.root(p).v, more);
+      return { s: 'Expr', e: { h: 'B', f: 'extend', place: p, args: [this.fit(more, p.t, s.e.pos)], t: UNIT } };
+    }
     const rhs = this.ex(s.e, isNum(p.t) ? p.t : undefined),
       name = e => (e.k === 'Name' ? e.n : e.k === 'Field' ? `${name(e.e)}.${e.n}` : 'x'),
       r = this.arith(s.op, { ...p }, rhs, s.pos, undefined, name(s.place));
@@ -4063,7 +4160,7 @@ class Checker {
     return cs.map((c, i) => {
       if (i === 0 && first) this.fx.okCall = c.e;
       if (c.name === null) return { cond: 1, e: this.fit(this.ex(c.e, BOOL), BOOL, c.e.pos) };
-      const e = this.ex(c.e);
+      const e = this.maybe(this.ex(c.e));
       this.asked(e);
       if (e.t.k !== 'opt')
         this.err(
@@ -4139,7 +4236,14 @@ class Checker {
       };
     }
     if (e.t.k === 'list')
-      return { gen: 1, kind: 'list', e, vt: e.t.of, walks: this.ty.hasLink(e.t) ? 'a list that contains links' : null };
+      return {
+        gen: 1,
+        kind: 'list',
+        e,
+        soft: e.soft,
+        vt: e.t.of,
+        walks: this.ty.hasLink(e.t) ? 'a list that contains links' : null,
+      };
     this.err(
       `I can't loop over \`${tstr(e.t)}\``,
       x.pos,
@@ -4163,6 +4267,7 @@ class Checker {
         src.v = this.declare(g.vars[1], src.vt, g.pos);
       } else src.v = this.declare(g.vars[0], src.vt, g.pos);
       src.v.loopVar = true;
+      src.v.soft = src.soft;
       if (g.where) src.where = this.filter(g.where);
       acc.push(src);
       return this.gens(gs, f, i + 1, acc, stmt);
@@ -4231,6 +4336,7 @@ class Checker {
           src.v = this.declare(g.vars[1], src.vt, g.pos);
         } else src.v = this.declare(g.vars[0], src.vt, g.pos);
         src.v.loopVar = true;
+        src.v.soft = src.soft;
         if (g.where) src.where = this.filter(g.where);
         if (s.par && src.kind !== 'table')
           this.err('`par for` works on tables', s.pos, 'for example: `par for p in Particle { ... }`');
@@ -4282,6 +4388,7 @@ class Checker {
       this.fx.okCall = s.e;
       const see = [inst.name, inst.decl.pos];
       e = this.because(inst.ret, see, () => this.ex(s.e, inst.ret || undefined));
+      if (!inst.decl.ret) inst.soft ??= e.soft;
       if (inst.decl.top) this.err('top-level code has nobody to return a value to', s.pos);
       if (!inst.ret) {
         if (e.t === NONE || e.t === UNIT) this.err('write the return type of this function with `->`', s.pos);
@@ -4395,10 +4502,11 @@ class Checker {
         e.pos,
         'end every way through it with `reject` and a value',
       );
+    const soft = this.softIn(l.answers.map(a => a.val));
     const t = this.merge(l.answers, want, l.pos);
     this.load(st);
     if (t === NEVER) this.err('this `attempt` never gets as far as an answer', e.pos);
-    return { h: 'Ahead', b, t };
+    return { h: 'Ahead', b, t, soft };
   }
   sReject(s) {
     const l = this.fx.loops.filter(l => l.attempt).pop();
@@ -4463,6 +4571,14 @@ class Checker {
       if (h.t === NONE) return { h: 'None', t: want };
       if (h.t.k !== 'opt') return { h: 'Wrap', e: this.fit(h, want.of, pos, to), t: want };
     }
+    if (this.again && h.soft && h.t.k === 'list' && want === this.loosely(h.t, h.soft)) {
+      // an `[A?]` in the first look
+      const v = this.scoped(() => this.declare('_row', h.t.of, pos)),
+        g = { gen: 1, kind: 'list', e: h, v, vt: h.t.of };
+      v.loopVar = true;
+      const body = this.fit({ h: 'Var', v, weak: false, t: v.t, soft: h.soft }, want.of, pos, to);
+      return { h: 'Comp', gs: [g], body, order: [], t: want, pos };
+    }
     let hint;
     if (h.t.k === 'opt' && h.t.of === want) {
       if (h.weak) return this.insist(h, pos);
@@ -4525,8 +4641,15 @@ class Checker {
     if (!upper(n)) {
       const v = this.find(n);
       if (v) {
-        const weak = this.fx.weak.has(v);
-        return { h: 'Var', v, weak, t: weak ? this.ty.opt(v.t) : v.t };
+        if (v.soft) this.asks.add(v.soft);
+        if (!this.fx.weak.has(v)) return { h: 'Var', v, weak: false, t: v.t, soft: v.soft };
+        const h = { h: 'Var', v, weak: true, t: this.ty.opt(v.t), soft: v.t };
+        this.asks.add(v.t);
+        if (!this.again) return h;
+        this.going ??= new Set(this.tables.filter(t => this.again.going.has(t.ast)));
+        // not for a row that a function has handed back, because it can go later. In a list, it would vanish then instead
+        // of becoming `none`
+        return this.dies(v.t, this.going) ? h : { h: 'Unwrap', e: h, t: v.t, soft: v.t, pos: e.pos };
       }
       const c = this.consts.get(n);
       if (c) {
@@ -4649,8 +4772,9 @@ class Checker {
       if (et === NONE) this.err('I cannot tell what kind of optional this is', e.pos);
     }
     this.storable(et, e.pos);
+    const soft = this.softIn(hs);
     hs = hs.map((h, i) => this.fit(h, et, e.items[i].pos));
-    return { h: 'List', items: hs, t: this.ty.list(et) };
+    return { h: 'List', items: hs, t: this.ty.list(et), soft };
   }
   storable(t, pos) {
     if (t.k === 'back' || t.k === 'tableref' || t === UNIT || t === NEVER)
@@ -4665,7 +4789,7 @@ class Checker {
     if (w) v = this.fit(v, w, e.e.pos);
     if (v.t === NONE) this.err('I cannot tell what kind of optional this is', e.pos);
     this.storable(v.t, e.pos);
-    return { h: 'Fill', e: v, n: this.fit(this.ex(e.n, INT), INT, e.n.pos), t: this.ty.list(v.t) };
+    return { h: 'Fill', e: v, n: this.fit(this.ex(e.n, INT), INT, e.n.pos), t: this.ty.list(v.t), soft: v.soft };
   }
   eComp(e, want) {
     const w = want?.k === 'list' ? want.of : undefined;
@@ -4682,7 +4806,7 @@ class Checker {
             this.err(`I can't put \`${tstr(k.t)}\` in order`, o.e.pos, 'order by a number or text');
           return { ord: 1, h: 'Ord', e: k, desc: o.desc };
         });
-        return { h: 'Comp', gs, body: b, order, t: this.ty.list(b.t) };
+        return { h: 'Comp', gs, body: b, order, t: this.ty.list(b.t), soft: b.soft };
       },
       0,
       [],
@@ -4753,13 +4877,13 @@ class Checker {
         t: BOOL,
       };
     if (op === '??') {
-      const a = this.ex(e.a, want && want.k !== 'opt' ? this.ty.opt(want) : want);
+      const a = this.maybe(this.ex(e.a, want && want.k !== 'opt' ? this.ty.opt(want) : want));
       this.asked(a);
       if (a.t.k !== 'opt') this.err(`the left side of \`??\` is never \`none\``, e.a.pos);
       let b = this.ex(e.b, a.t.of);
       if (b.t !== a.t && b.t !== NONE) b = this.fit(b, a.t.of, e.b.pos);
       if (b.t === NONE) return a;
-      return { h: 'Else', a, b, t: b.t === a.t ? a.t : a.t.of };
+      return { h: 'Else', a, b, t: b.t === a.t ? a.t : a.t.of, soft: b.soft ?? a.soft };
     }
     if (op === 'in') {
       const l = this.ex(e.b);
@@ -4783,6 +4907,8 @@ class Checker {
   }
   compare(op, a, b, e) {
     const eq = op === '==' || op === '!=';
+    if (a.t === NONE) b = this.maybe(b);
+    if (b.t === NONE) a = this.maybe(a);
     if (a.t !== b.t) {
       [a, b] = this.level(a, b, e.pos);
       if (a.t.k === 'opt' && a.t !== b.t) b = this.fit(b, a.t, e.b.pos);
@@ -4832,7 +4958,7 @@ class Checker {
       return { h: 'VArith', op, a, b, t: va ? a.t : b.t, et: va || vb };
     }
     if (op === '+' && a.t === TEXT && b.t === TEXT) return { h: 'Cat', a, b, t: TEXT };
-    if (op === '+' && a.t.k === 'list' && a.t === b.t) return { h: 'ListCat', a, b, t: a.t };
+    if (op === '+' && a.t.k === 'list' && a.t === b.t) return { h: 'ListCat', a, b, t: a.t, soft: this.softIn([a, b]) };
     [a, b] = this.level(a, b, pos);
     if (!isNum(a.t) || a.t !== b.t) {
       const m = [a.t, b.t].find(t => t.k === 'opt');
@@ -4856,7 +4982,7 @@ class Checker {
     return { h: 'Arith', op, a, b, t: a.t, pos };
   }
   eUnwrap(e, want) {
-    const x = this.ex(e.e, want ? (want.k === 'opt' ? want : this.ty.opt(want)) : undefined);
+    const x = this.maybe(this.ex(e.e, want ? (want.k === 'opt' ? want : this.ty.opt(want)) : undefined));
     this.asked(x);
     if (x.t.k !== 'opt')
       this.err(
@@ -4877,8 +5003,9 @@ class Checker {
         return { h: 'Variant', vr: v, args: [], order: [], t: this.ty.enum(d) };
       }
     }
-    const x = this.ex(e.e);
+    let x = this.ex(e.e);
     if (e.opt) {
+      x = this.maybe(x);
       this.asked(x);
       if (x.t.k !== 'opt') this.err('`?.` is for things that can be `none`', e.pos, 'use a plain `.`', this.origin(x));
       const v = this.scoped(() => this.declare('_opt', x.t.of, e.pos)),
@@ -4971,14 +5098,14 @@ class Checker {
             ? 'it might be `none`: use `if let` or `!`'
             : undefined,
       );
-    return { h: 'Idx', e: x, i, t: x.t.of, pos: e.pos };
+    return { h: 'Idx', e: x, i, t: x.t.of, pos: e.pos, soft: x.soft };
   }
   eSlice(e) {
     const x = this.ex(e.e);
     if (x.t !== TEXT && x.t.k !== 'list') this.err(`I can't take a slice of \`${tstr(x.t)}\``, e.pos);
     const a = e.a ? this.fit(this.ex(e.a, INT), INT, e.a.pos) : { h: 'Const', v: 0n, t: INT },
       b = e.b ? this.fit(this.ex(e.b, INT), INT, e.b.pos) : null;
-    return { h: 'B', f: 'slice', args: b ? [x, a, b] : [x, a], t: x.t, pos: e.pos };
+    return { h: 'B', f: 'slice', args: b ? [x, a, b] : [x, a], t: x.t, pos: e.pos, soft: x.soft };
   }
   fill(d, args, pos, what) {
     // match call arguments with fields, by position or name
@@ -5189,8 +5316,9 @@ class Checker {
     const s2 = this.save();
     this.join(s1, s2);
     this.fx.dead = s1.dead && s2.dead;
-    const t = asStmt ? (this.fx.dead ? NEVER : UNIT) : this.merge([then, els], want, [e.pos, e.pos], open);
-    return { h: 'If', conds, then, els, t };
+    const soft = asStmt ? undefined : this.softIn([then.val, els.val]),
+      t = asStmt ? (this.fx.dead ? NEVER : UNIT) : this.merge([then, els], want, [e.pos, e.pos], open);
+    return { h: 'If', conds, then, els, t, soft };
   }
   elseIf(e) {
     const h = this.eIf(e, undefined, true);
@@ -5207,6 +5335,7 @@ class Checker {
     if (x.t.k === 'back' || x.t.k === 'tableref' || x.t === UNIT || x.t === NONE)
       this.err("I can't match on this", e.e.pos);
     const none = ['PNone', 'PSome', 'PWild', 'PBind'];
+    if (e.arms.some(a => a.pats.some(p => p.k === 'PNone' || p.k === 'PSome'))) x = this.maybe(x);
     if (x.weak && !e.arms.some(a => a.pats.some(p => none.includes(p.k)))) x = this.insist(x, e.e.pos);
     const s0 = this.save(),
       arms = [],
@@ -5217,8 +5346,9 @@ class Checker {
       if (seen.all) this.err('this arm can never be reached', a.pos);
       this.load(s0);
       this.fx.scopes.push(new Map());
-      const pats = a.pats.map(p => this.pat(p, x.t, a.pats.length > 1)),
-        guard = a.guard ? this.fit(this.ex(a.guard, BOOL), BOOL, a.guard.pos) : null;
+      const pats = a.pats.map(p => this.pat(p, x.t, a.pats.length > 1));
+      for (const p of pats) if (p.p === 'bind') p.v.soft = x.soft;
+      const guard = a.guard ? this.fit(this.ex(a.guard, BOOL), BOOL, a.guard.pos) : null;
       const b = this.block(a.body, asStmt ? null : want, !asStmt);
       this.fx.scopes.pop();
       arms.push({ arm: 1, pats, guard, b });
@@ -5234,6 +5364,7 @@ class Checker {
       st = this.save();
     }
     this.load(st);
+    const soft = asStmt ? undefined : this.softIn(arms.map(a => a.b.val));
     const t = asStmt
       ? this.fx.dead
         ? NEVER
@@ -5244,7 +5375,7 @@ class Checker {
           e.arms.map(a => a.pos),
           open,
         );
-    return { h: 'Match', e: x, arms, t };
+    return { h: 'Match', e: x, arms, t, soft };
   }
   seen() {
     return { vs: new Set(), all: false, none: false, in: null };
@@ -5525,6 +5656,7 @@ class Checker {
         if (!a.mut && !a.recv) this.err(`\`${d.name}\` changes this value`, a.pos, `say so at the call: \`mut ...\``);
         const h = this.place(a.e);
         if (pt && h.t !== pt) this.err(`expected \`${tstr(pt)}\`, found \`${tstr(h.t)}\``, a.pos);
+        if (pt && this.root(h).h === 'Var') this.empty(this.root(h).v, { t: pt });
         const r = this.root(h),
           x = { of: r.h === 'Var' ? r.v : r.f, path: this.pathOf(h) };
         // two different fields of one struct are fine
@@ -5561,14 +5693,23 @@ class Checker {
     });
     let inst;
     try {
-      inst = this.instance(d, ts, e.pos);
+      inst = this.instance(
+        d,
+        ts,
+        e.pos,
+        out.map(a => a.e.soft),
+      );
     } catch (er) {
       if (d.params.every(p => p.type) || !(er instanceof RelvaError) || er.whole) throw er;
       er.message += ` (while using \`${d.name}\` with ${ts.map(t => '`' + tstr(t) + '`').join(', ')})`;
       throw er;
     }
     if (inst.bad) this.echo();
-    const h = { h: 'Call', fn: inst, args: out, t: inst.ret, pos: e.pos };
+    out.forEach((a, i) => {
+      const v = a.mut && this.root(a.e).v;
+      if (v?.soft && this.empties.has(inst.params[i].pos)) this.empties.add(v.pos);
+    });
+    const h = { h: 'Call', fn: inst, args: out, t: inst.ret, pos: e.pos, soft: inst.soft };
     if (inst.commits) {
       if (!ok)
         this.err(
@@ -5831,20 +5972,18 @@ class Checker {
         this.checkPlace(x0, A[0].pos);
         const P = (as, r) => ({ h: 'B', f: n, place: x0, args: as, t: r, pos }),
           of = this.origin(this.root(x0)),
-          item = (i, t) =>
-            this.fit(
-              this.because(t, of, () => this.ex(A[i], t)),
-              t,
-              A[i].pos,
-              of,
-            );
+          item = (i, t) => {
+            const h = this.because(t, of, () => this.ex(A[i], t));
+            this.empty(this.root(x0).v, h);
+            return this.fit(h, t, A[i].pos, of);
+          };
         if (n === 'push') return P([item(1, el)], UNIT);
         if (n === 'pop') {
           if (el.k === 'opt') this.err('`pop` on a list of optionals is confusing', pos);
           return P([], this.ty.opt(el));
         }
         if (n === 'insert') return P([arg(1, INT), item(2, el)], UNIT);
-        if (n === 'remove') return P([arg(1, INT)], el);
+        if (n === 'remove') return Object.assign(P([arg(1, INT)], el), { soft: x0.soft });
         if (n === 'extend') return P([item(1, t)], UNIT);
         if (n === 'swap') return P([arg(1, INT), arg(2, INT)], UNIT);
         if (n === 'sort' && !isNum(el) && el !== TEXT)
@@ -6631,7 +6770,7 @@ function effectText(e) {
   return `${e.name}(${e.sig})${e.pure ? '  pure' : ''}${list('reads', e.reads)}${list('changes', e.writes)}${list('adds', e.adds)}${list('deletes', e.deletes)}${list('with it', e.along)}${list('empties', e.empties)}${list('tries', e.tries)}${e.tries.length ? ' (and takes it back)' : ''}${e.commits ? '\n  commits' : ''}${e.loads ? '\n  reads files' : ''}${e.saves ? '\n  writes files' : ''}`;
 }
 
-return { AGGS, BUILTINS, Checker, LINKS, describeEffects, effectText, slips };
+return { AGGS, BUILTINS, Checker, LINKS, checkFiles, describeEffects, effectText, slips };
 })();
 // ===== src/layout.js
 const layout$ = (() => {
@@ -10558,7 +10697,7 @@ class Lower {
         return false;
       if (x.h === 'Arith' && isInt(x.t) && (x.op === '/' || x.op === '%' || this.checked)) return false;
       if (x.h === 'Cmp' && !isNum(x.a.t) && x.a.t !== BOOL && x.a.t.k !== 'link') return false;
-      for (const k in x) if (!['t', 'v', 'f', 'table', 'et'].includes(k) && !plain(x[k])) return false;
+      for (const k in x) if (!['t', 'v', 'f', 'table', 'et', 'soft'].includes(k) && !plain(x[k])) return false;
       return true;
     };
     if (!plain(h.body) || (g.where && !plain(g.where))) return null;
@@ -14739,7 +14878,7 @@ return { RTSIG, emitWasm };
 const relva$ = (() => {
 // Relva: the compiler's front door.
 const { parse, formatError, lineCol, fileAt, RelvaError, tooDeep, nested, deepest } = syntax$;
-const { Checker, describeEffects, effectText } = check$;
+const { checkFiles, describeEffects, effectText } = check$;
 const { wishes } = follow$;
 const { lower } = lower$;
 const { lowerTraced } = trace_lower$;
@@ -14822,9 +14961,7 @@ function check(src, { name = 'main.rv', load = null, js = false } = {}) {
     // The checker would miss what stands in the lines that can't be read. It is only asked if there are none, because
     // the parser knew what was meant
     if (!notes.every(e => e.certain)) return unreadable();
-    const ck = new Checker(files);
-    ck.forJs = js;
-    ck.run();
+    const ck = checkFiles(files, js);
     return {
       ok: !ck.errors.length && !notes.length,
       errors: inOrder(
