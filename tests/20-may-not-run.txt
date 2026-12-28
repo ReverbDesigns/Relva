@@ -355,6 +355,25 @@ if let v = u { print(t.kids.contains(v)) }
 let l = [(if i > 1 { print(nobody); 1 } else { print(nobody); 2 }) for i in 0..3]
 //! there is nothing called `nobody` here
 //0 a list can't hold
+=== nor does it bring another mistake after it, whatever uses the value
+struct P { x: int }
+let xs = [1, 2]
+let a = [y for y in 0..3 order by (if y > 1 { print(nobody); 1 } else { print(nobody); 2 })]
+let b = sum((if y > 1 { print(nobody); 1 } else { print(nobody); 2 }) for y in 0..3)
+let c = (if xs[0] > 1 { print(nobody); 1 } else { print(nobody); 2 }) + 1
+let d = -(match xs[0] { 1 => { print(nobody); 1 }, _ => { print(nobody); 2 } })
+let e = (if xs[0] > 1 { print(nobody); P(1) } else { print(nobody); P(2) }).x
+let f = len(if xs[0] > 1 { print(nobody); xs } else { print(nobody); xs })
+for y in (if xs[0] > 1 { print(nobody); xs } else { print(nobody); xs }) { print(y) }
+let g = [(if xs[0] > 1 { print(nobody); 1 } else { print(nobody); 2 }), 3]
+let h = if xs[0] > 1 { print(nobody); 1 } else { print(nobody); 2 }
+print(nothing)
+//! there is nothing called `nobody` here
+//! line 12:7
+//! there is nothing called `nothing` here
+//0 never
+//0 no value
+//0 can't hold
 === a function without types sees the row that the value has brought, also in `push` and `contains`
 table T { n: int, kids: back K.t }
 table K { t: T, n: int }

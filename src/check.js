@@ -407,7 +407,8 @@ export class Checker {
       fx.scopes.length = scopes;
       fx.loops.length = loops;
       this.load(was);
-      fx.dead = fx.warned = fx.failed = true;
+      fx.dead = fx.warned = true;
+      fx.failed = (fx.failed ?? 0) + 1;
       if (this.mayCommit([s]) && !this.leaves(s)) this.weaken(s.pos); // it would have been a `commit`
       if (s.k === 'Let') this.declare(s.name, INT, s.pos, true).lost = true;
       if (s.k === 'Assign' && s.place.k === 'Name') this.fx.weak.delete(this.seek(s.place.n));
@@ -1354,10 +1355,11 @@ export class Checker {
   block(ss, want, needVal) {
     return this.scoped(() => {
       const out = [],
-        last = ss.at(-1);
+        last = ss.at(-1),
+        before = this.fx.failed ?? 0;
       let val = null,
         t = UNIT,
-        bad = !!last;
+        bad = !!last; // a mistake in the last line, so nobody knows the value
       ss.forEach((s, i) =>
         this.recover(s, () => {
           if (this.fx.dead && !this.fx.warned) {
@@ -1394,7 +1396,7 @@ export class Checker {
       );
       const dead = this.fx.dead;
       if (dead) t = NEVER;
-      return { blk: 1, ss: out, val, t, dead, bad };
+      return { blk: 1, ss: out, val, t, dead, bad, hurt: this.fx.failed > before };
     });
   }
   stmt(s) {
@@ -2153,7 +2155,6 @@ export class Checker {
     return { h: 'List', items: hs, t: this.ty.list(et), soft };
   }
   storable(t, pos) {
-    if (t === NEVER && this.fx.failed) this.echo(); // a mistake inside the value has been told
     if (t.k === 'back' || t.k === 'tableref' || t === UNIT || t === NEVER)
       this.err(
         `a list can't hold ${t.k === 'back' ? 'back-links; copy them first with `[x for x in ...]`' : 'this'}`,
@@ -2625,6 +2626,7 @@ export class Checker {
       }
     }
     t = want || t || NEVER;
+    if (t === NEVER && bs.some(b => b.hurt)) this.echo(); // no branch has a value, because of a mistake that has been told
     if (t === NONE) this.err('I cannot tell what kind of optional this is', poss[0]);
     bs.forEach((b, i) => {
       if (b.t !== NEVER) {
