@@ -2,11 +2,11 @@
 
 Versions count in hundredths now, because 0.6 sounded closer to finished than it is. What was called 0.1 to 0.6 is 0.01 to 0.06 here. Older commits and branches keep the old names. npm allows no zero in front of a number, so there 0.06 is written 0.0.6.
 
-## After 0.18
+## 0.19
 
+* **A function can no longer write to a list that is gone.** `f(mut s.l[1])` was accepted if `f` runs a `commit` that takes `s` away, as long as the row in the list itself stays. The program then wrote to memory that wasn't its own any more. Now it is refused, as `f(mut l[1])` already was. This was so in 0.18 and before.
 * **A row that a function handed back can be deleted right away.** After `f(mut d)`, `delete d` asked for a check first, although `d` is surely there.
 * **You can ask what would be without rows that last.** `attempt { delete customer; commit; reject revenue() }` was refused if payments need their customer and are `lasting`. But an `attempt` that always ends in `reject` puts every row back. So now it is fine, also in functions that only such questions call.
-* **A function can no longer write to a list that is gone.** `f(mut s.l[1])` was accepted if `f` runs a `commit` that takes `s` away, as long as the row in the list itself stays. The program then wrote to memory that wasn't its own any more. Now it is refused, as `f(mut l[1])` already was. This was so in 0.18 and before.
 * **Questions no longer ask for checks elsewhere.** If rows of a table only go in an `attempt` that always ends in `reject`, you can use them after a `commit` without a check everywhere else. Inside the question, the check is still needed.
 * **Start over can be undone in the playground.** It used to throw your changes away without asking. Now the button turns into Undo until you type or open another program.
 * **Closing the debugger stops the program.** One that never ended kept running in the background.
