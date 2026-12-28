@@ -372,6 +372,17 @@ npx relva build game.rv --lib
 
 `game.rv` only waits for a page to call it, so `run` prints nothing. For Node, `npx relva build game.rv --js -o game.mjs` is the safe choice, because Node takes a file that ends in `.mjs` as a module in every project. Then import from `./game.mjs`.
 
+If you'd rather use Python, `pip` brings the same compiler. It needs Python 3.9 or newer, and Node all the same:
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+pip install relva
+relva run game.rv
+```
+
+On Windows, the second line is `.venv\Scripts\activate`. `relva` then takes everything that stands after `npx relva` here, and [`relva.run`](python/README.md) starts it from a Python program.
+
 To look around and try the examples:
 
 ```sh
@@ -414,12 +425,12 @@ Other editors can start `npx relva lsp`, which is the same language server.
 
 ## How far to trust it
 
-This is version 0.18, a prototype. Please don't build anything important on it yet. If you have an older version, please update. Older ones have [bugs](CHANGELOG.md) that can give wrong answers without any error.
+This is version 0.19, a prototype. Please don't build anything important on it yet. If you have an older version, please update. Older ones have [bugs](CHANGELOG.md) that can give wrong answers without any error.
 
 What has been checked:
 
 <!-- checks -->
-* 263 test programs run four ways each, one of them as native code under memory detectors, and 253 more must be refused.
+* 265 test programs run four ways each, one of them as native code under memory detectors, and 257 more must be refused.
 * 20,000 programs with one to three changed words got an error with a line, or ran and leaked nothing.
 * 4,000 random programs printed 120,772 lines, and all of them matched a separate model of the rules.
 * 1,555 random parallel loops, 448 of them with trials in an `attempt`, gave the same answers on 1, 2, 3 and 4 processors, and row by row.
