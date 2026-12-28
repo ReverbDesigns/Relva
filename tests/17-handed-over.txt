@@ -1,0 +1,32 @@
+=== a value and a part of it go to a function that commits
+table A { num: int }
+struct B { b: A, k: int }
+struct Maybe { b: A?, k: int }
+fn f(mut p: B, c: A) -> int { let x = c.num; commit; p = B(first(A)!, 2); return x }
+fn g(c: A, mut p: B) -> int { let x = c.num; commit; p = B(first(A)!, 2); return x }
+fn two(mut p: B, mut o: A, c: A) -> int { let x = c.num; commit; p = B(first(A)!, 2); o = first(A)!; return x }
+fn maybe(mut p: Maybe, c: A?) -> int { commit; p = Maybe(none, 2); return c?.num ?? 77 }
+fn left(mut p: B, c: A) -> int { delete c; commit; p = B(first(A)!, 2); return c?.num ?? 77 }
+fn way(k: int, a: A) -> int {
+  var q = B(a, 1)
+  var m = Maybe(a, 1)
+  var o = a
+  if k == 0 { let z = f(mut q, q.b); return z }
+  if k == 1 { let z = g(q.b, mut q); return z }
+  if k == 2 { let z = two(mut q, mut o, q.b); return z }
+  if k == 3 { let z = maybe(mut m, m.b); return z }
+  let z = left(mut q, q.b)
+  return z
+}
+let r = new A(13)
+new A(4)
+for k in 0..5 {
+  let tried = attempt { let z = way(k, r!); reject z }
+  let done = way(k, r!)
+  print(tried, done)
+}
+//> 13 13
+//> 13 13
+//> 13 13
+//> 13 13
+//> 77 77
