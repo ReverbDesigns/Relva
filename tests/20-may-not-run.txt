@@ -1,0 +1,150 @@
+=== the right side of `and` may not run, so a row that it brings is still in doubt
+table A { n: int }
+fn no() -> bool = len(A) > 5
+var d = new A(1)
+delete d
+commit
+let q = no() and (if true { d = new A(4); true } else { d = new A(6); true })
+print(d.n)
+//! line 7
+//! `d` may have been deleted by a `commit`
+=== the right side of `or`
+table A { n: int }
+fn no() -> bool = len(A) > 5
+var d = new A(1)
+delete d
+commit
+let q = not no() or (if true { d = new A(4); true } else { d = new A(6); true })
+print(d.n)
+//! line 7
+//! `d` may have been deleted by a `commit`
+=== the right side of `??`
+table A { n: int }
+fn no() -> bool = len(A) > 5
+var d = new A(1)
+delete d
+commit
+let q = (if no() { none } else { 3 }) ?? (if true { d = new A(4); 1 } else { d = new A(6); 1 })
+print(d.n)
+//! line 7
+//! `d` may have been deleted by a `commit`
+=== what a list is made of
+table A { n: int }
+fn no() -> bool = len(A) > 5
+var d = new A(1)
+delete d
+commit
+let q = [(if true { d = new A(4); 1 } else { d = new A(6); 1 }) for i in 0..len(A)]
+print(d.n)
+//! line 7
+//! `d` may have been deleted by a `commit`
+=== the `where` of a list
+table A { n: int }
+fn no() -> bool = len(A) > 5
+var d = new A(1)
+delete d
+commit
+let q = [i for i in 0..len(A) where (if true { d = new A(4); true } else { d = new A(6); true })]
+print(d.n)
+//! line 7
+//! `d` may have been deleted by a `commit`
+=== what is added up
+table A { n: int }
+fn no() -> bool = len(A) > 5
+var d = new A(1)
+delete d
+commit
+let q = sum((if true { d = new A(4); 1 } else { d = new A(6); 1 }) for i in 0..len(A))
+print(d.n)
+//! line 7
+//! `d` may have been deleted by a `commit`
+=== the second `for` of a sum
+table A { n: int }
+fn no() -> bool = len(A) > 5
+var d = new A(1)
+delete d
+commit
+let q = count(i for i in 0..len(A) for j in 0..(if true { d = new A(4); 1 } else { d = new A(6); 1 }))
+print(d.n)
+//! line 7
+//! `d` may have been deleted by a `commit`
+=== what a loop is put in order by
+table A { n: int }
+fn no() -> bool = len(A) > 5
+var d = new A(1)
+delete d
+commit
+for i in 0..len(A) where i > 7 order by (if true { d = new A(4); 1 } else { d = new A(6); 1 }) { print(i) }
+print(d.n)
+//! line 7
+//! `d` may have been deleted by a `commit`
+=== which rows are deleted
+table A { n: int }
+fn no() -> bool = len(A) > 5
+var d = new A(1)
+delete d
+commit
+delete a for a in A where (if true { d = new A(4); true } else { d = new A(6); true })
+print(d.n)
+//! line 7
+//! `d` may have been deleted by a `commit`
+=== the message of an `assert`
+table A { n: int }
+fn no() -> bool = len(A) > 5
+var d = new A(1)
+delete d
+commit
+assert(not no(), "{if true { d = new A(4); 1 } else { d = new A(6); 1 }}")
+print(d.n)
+//! line 7
+//! `d` may have been deleted by a `commit`
+=== a condition with `and` in it
+table A { n: int }
+fn no() -> bool = len(A) > 5
+var d = new A(1)
+delete d
+commit
+if no() and (if true { d = new A(4); true } else { d = new A(6); true }) { print(1) }
+print(d.n)
+//! line 7
+//! `d` may have been deleted by a `commit`
+=== a `return` that may not run doesn't end the function
+fn f(b: bool) -> int { let q = b and (if true { return 1 } else { return 2 }) }
+print(f(false))
+//! `f` promises `int` but can reach the end without returning one
+=== and what comes after it can run
+fn f(b: bool) -> int { let q = b and (if b { return 1 } else { return 2 }); return 7 }
+fn g(o: int?) -> int { let q = o ?? (if o == none { return 3 } else { 4 }); return q }
+fn h(n: int) -> int { let q = sum(if i > 1 { return i * 10 } else { i } for i in 0..n); return q }
+print(f(false), f(true), g(8), g(none), h(2), h(5))
+//> 7 1 8 3 1 20
+=== inside the part itself, the row is there
+table A { n: int }
+fn yes(i: int) -> bool = i > 0
+var d = new A(1)
+delete d
+commit
+for i in 0..2 {
+  let q = yes(i) and (if true { d = new A(i + 4); d.n > 4 } else { false })
+  if let x = d { print(q, x.n) } else { print(q) }
+}
+let s = sum(if true { d = new A(k); d.n * 2 } else { 0 } for k in 1..4)
+print(s, d!.n)
+//> false
+//> true 5
+//> 12 3
+=== and a part that always runs brings it back for good
+table A { n: int }
+var d = new A(1)
+delete d
+commit
+let q = (if true { d = new A(4); d.n > 3 } else { d = new A(5); false }) and len(A) > 0
+print(q, d.n)
+delete d
+commit
+for i in 0..(if true { d = new A(2); 2 } else { d = new A(3); 3 }) { print(i + d.n) }
+print(d.n)
+//> true 4
+//> 2
+//> 3
+//> 2

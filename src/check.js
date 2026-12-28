@@ -1204,6 +1204,14 @@ export class Checker {
     }
     this.fx.dead = false;
   }
+  // `f` looks at a part of an expression that may not run at all, such as the right side of `and`, or what a list is made
+  // of. So what is in doubt before it stays in doubt after it, and a `return` in it doesn't end the function
+  perhaps(f) {
+    const s = this.save(),
+      r = f();
+    this.join(s, this.save());
+    return r;
+  }
   liveVars() {
     const r = [];
     for (const s of this.fx.scopes) for (const v of s.values()) r.push(v);
@@ -1603,7 +1611,7 @@ export class Checker {
       src = this.source(g, stmt && i === gs.length - 1);
     if (g.order.length && (i < gs.length - 1 || !stmt))
       this.err('`order by` can only go on the last `for` of a list or a `for` loop', g.order[0].e.pos);
-    return this.scoped(() => {
+    const inside = () => {
       if (g.vars.length > 1) {
         src.iv = this.declare(g.vars[0], INT, g.pos);
         src.v = this.declare(g.vars[1], src.vt, g.pos);
@@ -1613,7 +1621,8 @@ export class Checker {
       if (g.where) src.where = this.filter(g.where);
       acc.push(src);
       return this.gens(gs, f, i + 1, acc, stmt);
-    });
+    };
+    return this.perhaps(() => this.scoped(inside));
   }
   // Would this question about the loop variable `i` get the same answer whenever it is asked, and can it never stop the
   // program?
@@ -2216,14 +2225,14 @@ export class Checker {
       return {
         h: op === 'and' ? 'And' : 'Or',
         a: this.fit(this.ex(e.a, BOOL), BOOL, e.a.pos),
-        b: this.fit(this.ex(e.b, BOOL), BOOL, e.b.pos),
+        b: this.perhaps(() => this.fit(this.ex(e.b, BOOL), BOOL, e.b.pos)),
         t: BOOL,
       };
     if (op === '??') {
       const a = this.maybe(this.ex(e.a, want && want.k !== 'opt' ? this.ty.opt(want) : want));
       this.asked(a);
       if (a.t.k !== 'opt') this.err(`the left side of \`??\` is never \`none\``, e.a.pos);
-      let b = this.ex(e.b, a.t.of);
+      let b = this.perhaps(() => this.ex(e.b, a.t.of));
       if (b.t !== a.t && b.t !== NONE) b = this.fit(b, a.t.of, e.b.pos);
       if (b.t === NONE) return a;
       return { h: 'Else', a, b, t: b.t === a.t ? a.t : a.t.of, soft: b.soft ?? a.soft };
@@ -3127,7 +3136,7 @@ export class Checker {
     }
     if (n === 'assert') {
       if (args.length < 1 || args.length > 2) need(1);
-      return { h: 'Assert', c: arg(0, BOOL), e: args[1] ? arg(1, TEXT) : null, t: UNIT, pos };
+      return { h: 'Assert', c: arg(0, BOOL), e: args[1] ? this.perhaps(() => arg(1, TEXT)) : null, t: UNIT, pos };
     }
     if (n === 'len') {
       need(1);
