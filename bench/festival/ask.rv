@@ -1,0 +1,62 @@
+// The festival planner of tests/festival with many acts, and one kind of question again and again. run.mjs starts it
+//   relva run bench/festival/ask.rv -- question acts stages rounds
+use Stage, Slot, Act, Crew, Soundcheck, Assignment, summary, preview_move, preview_all_moves, preview_close_stage, close_stage from "../../tests/festival/festival.rv"
+use add_stage, add_slot, add_act, add_crew, add_soundcheck, assign_crew from "../../tests/festival/festival.rv"
+
+// The same festival as `seedLarge` in tests/festival/data.mjs, which has 8 stages with 10 slots each, and 15 of the crew for
+// each stage
+fn fill(acts: int, stages: int) {
+  for s in 1..=stages {
+    let st = add_stage(s, "Stage #{s}", 550 + (s - 1) % 8 * 150)
+    for k in 0..10 {
+      let start = 540 + (s - 1) % 8 % 3 * 15 + k * 75
+      add_slot((s - 1) * 10 + k + 1, st, start, start + 60)
+    }
+  }
+  let slots = [sl for sl in Slot order by sl.id]
+  for c in 1..=stages * 15 { add_crew(c, "Crew #{c}", ["FOH Sound", "Lighting", "Stage Mgr", "Monitors", "Rigger"][c % 5], 30) }
+  let crew = [c for c in Crew order by c.id]
+  for i in 0..len(slots) {
+    let sl = slots[i]
+    add_soundcheck(i + 1, sl, crew[i % len(crew)], sl.start - 20, sl.start, "Check {sl.label}")
+  }
+  for a in 1..=acts {
+    let slot: Slot? = if a % 25 == 0 { none } else { slots[a * 7 % len(slots)] }
+    let act = add_act(a, "Act #{a}", ["Indie", "Folk", "Synth", "Jazz", "Rock", "Brass", "Electronic", "Soul"][a % 8], 250 + a * 53 % 1300, slot)
+    assign_crew(act, crew[a % len(crew)])
+    assign_crew(act, crew[(a * 11 + 5) % len(crew)])
+  }
+}
+
+// What closing a stage costs. This can't be asked in `par for`: workers can't try a `commit` yet
+pure fn cost_without(st: Stage) -> int = attempt {
+  close_stage(st)
+  reject summary().cost
+}
+// The same without the question about the whole festival: only the deletion, and taking it back
+pure fn only_close(st: Stage) -> int = attempt {
+  close_stage(st)
+  reject len(Slot)
+}
+
+let words = args()
+let what = words[0]
+let rounds = words[3].to_int()!
+fill(words[1].to_int()!, words[2].to_int()!)
+let stages = [s for s in Stage order by s.id]
+let acts = [a for a in Act order by a.id]
+let slots = [sl for sl in Slot order by sl.id]
+let t = clock()
+var h = 0
+var asked = rounds
+for i in 0..rounds {
+  let st = stages[i % len(stages)]
+  let a = acts[i * 31 % len(acts)]
+  if what == "summary" { h += summary().cost }
+  if what == "move" { h += preview_move(a, slots[i * 17 % len(slots)]).cost }
+  if what == "close" { let p = preview_close_stage(st); h += p.after.cost + len(p.orphaned_ids) + p.deleted_checks }
+  if what == "only-close" { h += only_close(st) }
+  if what == "all-moves" { h += sum(o.preview.cost for o in preview_all_moves(a)) }
+  if what == "all-closes" { for s in stages { h += cost_without(s) }; asked = rounds * len(Stage) }
+}
+print("{(clock() - t) * 1000000.0 / float(asked):.1}", h)

@@ -557,11 +557,40 @@ RT(rt_join) P rt_join(P l, P s) { rt_sb_begin(); i32 n = LLEN(l); for (i32 i = 0
 #define LT_u8(X, Y) KEYLT(u8, X, Y)
 #define LT_txt(X, Y) (rt_text_cmp(((P *)k)[X], ((P *)k)[Y]) < 0)
 PSORT(psort_i64, LT_i64) PSORT(psort_f64, LT_f64) PSORT(psort_i32, LT_i32) PSORT(psort_f32, LT_f32) PSORT(psort_u8, LT_u8) PSORT(psort_txt, LT_txt)
+// What is in order already stays as it is. With a NaN it never is, because no number is <= NaN
+#define LE_txt(X, Y) (rt_text_cmp(((P *)k)[X], ((P *)k)[Y]) <= 0)
+#define KEYLE(T, X, Y) (((T *)k)[X] <= ((T *)k)[Y])
+#define LE_i64(X, Y) KEYLE(i64, X, Y)
+#define LE_f64(X, Y) KEYLE(f64, X, Y)
+#define LE_i32(X, Y) KEYLE(i32, X, Y)
+#define LE_f32(X, Y) KEYLE(f32, X, Y)
+#define LE_u8(X, Y) KEYLE(u8, X, Y)
+#define UNLESS(T) { i32 i = 1; while (i < n && (desc ? LE_##T(a[i], a[i - 1]) : LE_##T(a[i - 1], a[i]))) i++; if (i < n) psort_##T(a, b, n, k, desc); break; }
+static void rt_psort(u32 *a, u32 *b, i32 n, P k, i32 kind, i32 desc) {
+  switch (kind) { case 0: UNLESS(i64) case 1: UNLESS(f64) case 2: UNLESS(i32) case 3: UNLESS(f32) case 4: UNLESS(u8) default: UNLESS(txt) }
+}
 RT(rt_sort_perm) P rt_sort_perm(P perm, P keys, i32 kind, i32 desc) {
   i32 n = LLEN(keys); if (!n) return perm; if (!perm) { perm = rt_list_new(4, n, 0); for (i32 i = 0; i < n; i++) ((u32 *)(perm + 8))[i] = (u32)i; }
-  P tmp = rt_alloc((i64)n * 4); u32 *a = (u32 *)(perm + 8), *b = (u32 *)tmp; P k = keys + 8;
-  switch (kind) { case 0: psort_i64(a, b, n, k, desc); break; case 1: psort_f64(a, b, n, k, desc); break; case 2: psort_i32(a, b, n, k, desc); break; case 3: psort_f32(a, b, n, k, desc); break; case 4: psort_u8(a, b, n, k, desc); break; default: psort_txt(a, b, n, k, desc); }
-  rt_free(tmp, (i64)n * 4); return perm;
+  P tmp = rt_alloc((i64)n * 4); rt_psort((u32 *)(perm + 8), (u32 *)tmp, n, keys + 8, kind, desc); rt_free(tmp, (i64)n * 4); return perm;
+}
+// `order by` with several keys sorts by the first one, and then by each of the others only where all before it are equal. In
+// `ties`, the byte of a place says if it is equal to the place before it, and the first byte if there are any such places.
+// A NaN is neither less than anything nor more, so "equal" means nothing there: see rt_sort_nan
+#define TIES(LT) for (i32 i = 1; i < n; i++) if (t[i]) { t[i] = desc ? !(LT(a[i], a[i - 1])) : !(LT(a[i - 1], a[i])); any |= t[i]; }
+RT(rt_sort_ties) P rt_sort_ties(P ties, P perm, P keys, i32 kind, i32 desc) {
+  i32 n = LLEN(keys); if (!n) return ties; if (!ties) { ties = rt_list_new(1, n, 0); memset(ties + 8, 1, (size_t)n); }
+  u8 *t = (u8 *)(ties + 8), any = 0; u32 *a = (u32 *)(perm + 8); P k = keys + 8; if (!t[0]) return ties;
+  switch (kind) { case 0: TIES(LT_i64) break; case 1: TIES(LT_f64) break; case 2: TIES(LT_i32) break; case 3: TIES(LT_f32) break; case 4: TIES(LT_u8) break; default: TIES(LT_txt) }
+  t[0] = any; return ties;
+}
+RT(rt_sort_tied) void rt_sort_tied(P ties, P perm, P keys, i32 kind, i32 desc) {
+  i32 n = LLEN(keys); if (!n || !*(u8 *)(ties + 8)) return; u8 *t = (u8 *)(ties + 8); u32 *a = (u32 *)(perm + 8); P tmp = rt_alloc((i64)n * 4);
+  for (i32 i = 0, z; i < n; i = z) { z = i + 1; while (z < n && t[z]) z++; if (z - i > 1) rt_psort(a + i, (u32 *)tmp, z - i, keys + 8, kind, desc); }
+  rt_free(tmp, (i64)n * 4);
+}
+RT(rt_sort_nan) i32 rt_sort_nan(P keys, i32 kind) { // is there a NaN in a list of floats? Then the keys are sorted by one after the other, the last one first
+  i32 n = LLEN(keys), r = 0; if (kind == 1) for (i32 i = 0; i < n; i++) { f64 v = ((f64 *)(keys + 8))[i]; r |= v != v; } else for (i32 i = 0; i < n; i++) { f32 v = ((f32 *)(keys + 8))[i]; r |= v != v; }
+  return r;
 }
 static inline u64 rt_fkey(u64 u) { return u ^ ((u64)((i64)u >> 63) | (1ull << 63)); }
 static inline u64 rt_funkey(u64 u) { return u ^ ((u64)((i64)~u >> 63) | (1ull << 63)); }

@@ -3307,6 +3307,41 @@ export class Lower {
       this.pop();
     });
   }
+  // The places of a list in the order of its keys. Each key after the first one only sorts what is equal so far
+  sortKeys(keys) {
+    const by = k => [k.p, I(SORTKIND(k.t)), I(k.desc ? 1 : 0)],
+      pm = this.loc('p'),
+      one = (p, k) => this.set(pm, this.call('rt_sort_perm', 'p', [p, ...by(k)]));
+    if (keys.length === 1) {
+      one(NULL, keys[0]);
+      return pm;
+    }
+    const ties = () => {
+        const t = this.loc('p');
+        this.set(t, NULL);
+        one(NULL, keys[0]);
+        for (let i = 1; i < keys.length; i++) {
+          this.set(t, this.call('rt_sort_ties', 'p', [t, pm, ...by(keys[i - 1])]));
+          this.callv('rt_sort_tied', [t, pm, ...by(keys[i])]);
+        }
+        this.callv('rt_list_free', [t, J(1)]);
+      },
+      nan = keys
+        .filter(k => isFloat(k.t))
+        .map(k => this.call('rt_sort_nan', 'i32', [k.p, I(SORTKIND(k.t))]))
+        .reduce((a, b) => (a ? B('or', 'i32', a, b) : b), null);
+    if (!nan) ties();
+    else
+      this.iff(
+        nan,
+        () => {
+          this.set(pm, NULL);
+          for (const k of [...keys].reverse()) one(pm, k);
+        },
+        ties,
+      );
+    return pm;
+  }
   eComp(h) {
     const el = h.t.of,
       p = this.loc('p');
@@ -3342,9 +3377,7 @@ export class Lower {
     );
     this.aggBody = save;
     if (keys.length) {
-      let pm = NULL;
-      for (const k of [...keys].reverse())
-        pm = this.call('rt_sort_perm', 'p', [pm, k.p, I(SORTKIND(k.t)), I(k.desc ? 1 : 0)]);
+      const pm = this.sortKeys(keys);
       const n = this.tmp(LEN(p));
       this.iff(n, () => {
         const st = this.layout(el).stride,
