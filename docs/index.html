@@ -296,7 +296,7 @@ print(total)</pre><pre>175000.0</pre><button class="quiet" type="button" data-n=
     <tr><td>A whole number too large for its type</td><td class="stop">Wraps, or stops with <code>--checked</code>, like Rust’s two build modes</td></tr>
     <tr><td>Rows you no longer need but never delete</td><td class="free">Not caught, they stay</td></tr>
   </tbody></table>
-  <p>How this was checked: 311 test programs, each run four ways, one of them as native code under memory detectors, and 354 more that the compiler has to refuse. Then 4,000 random programs, whose 120,772 lines of output all matched a separate model of the rules, and 1,555 random parallel loops, 448 of them with questions that take everything back. They gave the same answers on one to four processors. That is good evidence and not a proof.</p>
+  <p>How this was checked: 317 test programs, each run four ways, one of them as native code under memory detectors, and 358 more that the compiler has to refuse. Then 4,000 random programs, whose 120,772 lines of output all matched a separate model of the rules, and 1,555 random parallel loops, 448 of them with questions that take everything back. They gave the same answers on one to four processors. That is good evidence and not a proof.</p>
 </section>
 
 <section class="band deep" id="limits">
@@ -304,7 +304,7 @@ print(total)</pre><pre>175000.0</pre><button class="quiet" type="button" data-n=
     <div>
       <h2>What it is not yet</h2>
       <ul>
-        <li>It is an early version, 0.20. Nothing in it has been proven mathematically, while Rust’s rules have been studied for years.</li>
+        <li>It is an early version, 0.20.1. Nothing in it has been proven mathematically, while Rust’s rules have been studied for years.</li>
         <li>There are no packages or libraries yet, and no network of its own. A web page or Node can call a Relva program, and bring what it lacks. On a computer a program can span several files and read and write real ones. Here it runs one file at a time, and files it writes vanish when it ends.</li>
         <li>Functions cannot be stored in variables or passed around.</li>
         <li>A <code>commit</code> looks at every link that could point at a deleted row. Deleting many rows at once is cheap. Deleting one row at a time from a very large table is not.</li>
@@ -8496,8 +8496,11 @@ class Lower {
         conds(s.conds, n);
         block(s.b, n);
       } else if (s.s === 'For') {
-        ex(s.g, ++seq, nest);
+        // the list or the range is worked out once, but `where` is asked again for each item
+        const { where, ...once } = s.g;
+        ex(once, ++seq, nest);
         const n = nest + '/f' + seq++;
+        ex(where, ++seq, n);
         block(s.b, n);
       } else if (s.s === 'Attempt') {
         const n = nest + '/a' + seq++;

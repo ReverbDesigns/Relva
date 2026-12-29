@@ -2,6 +2,10 @@
 
 Versions count in hundredths now, because 0.6 sounded closer to finished than it is. What was called 0.1 to 0.6 is 0.01 to 0.06 here. Older commits and branches keep the old names. npm allows no zero in front of a number, so there 0.06 is written 0.0.6, and 0.19 is 0.1.9. From 0.20 on both are the same: 0.20.0 there is 0.20 here.
 
+## 0.20.1
+
+* **A wrong answer is fixed.** If a list, a text or a struct was used for the last time in the `where` of a `for` loop, the first round could take it away, and to all later rounds it was empty. With `var v: [int]? = [1, 2]`, the loop `for i in 0..3 where len(v!) == 2 { print(i) }` printed 0, but not 1 and 2. It also happened if `where` put a list into a struct, as in `W(v, 1)`. All versions up to 0.20 have this mistake. In those, using the variable once more after the loop avoids it, and so does asking the question with `if` in the body.
+
 ## 0.20
 
 * **A crash is fixed: a row counted as there, although nothing had brought it back.** After `delete d` and `commit`, `let q = ready() and (if true { d = new A(4); true } else { ... })` only gives `d` a new row if `ready()` says yes. Relva took it for certain, let you use `d` without a check, and the program could read memory that wasn't its own. The same went for `or`, `??`, the message of an `assert`, everything inside a list, a sum or an `order by`, and for an `if let ... and` whose first condition commits. It also happened where the program runs the parts of a line in another order than they stand, as in `l[...] += d.n` or `f(b: ..., a: d.n)`. All of these now need a check. A `return` in such a place no longer counts as the end of the function either.

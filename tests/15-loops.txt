@@ -392,3 +392,54 @@ print(kept, r.sum)
 //> Pair(a: Sum(debit: 17, credit: 0, notes: ["x", "one", "y", "z"], name: "one!!"), b: Sum(debit: 0, credit: 0, notes: ["one!"], name: "one!"))
 //> Sum(debit: 17, credit: 0, notes: ["x", "one", "y", "z", "one!!"], name: "one!!!") one!!
 //> 6 Sum(debit: 17, credit: 0, notes: ["x", "one", "y", "z", "one!!"], name: "one!!!")
+=== a variable whose last use is in the `where` of a loop is still there in the next round
+var v: [int]? = [1, 2]
+for i in 0..3 where v![0] == 1 { print(i) }
+var w: [int]? = [1, 2]
+for i in [1, 2, 3] where len(w!) == 2 { print(i) }
+let t: text? = "a text that is long enough"
+for i in [1, 2] where t! == "a text that is long enough" { print(i) }
+//> 0
+//> 1
+//> 2
+//> 1
+//> 2
+//> 3
+//> 1
+//> 2
+=== the same in `where let`, over a table, in parallel, in a function and in a `delete`
+table A { n: int }
+for i in 0..4 { new A(i) }
+let u: [int]? = [1, 2]
+for x in A where let o = u and x.n < 2 { print(x.n, o) }
+var v: [int]? = [1, 2]
+par for x in A where len(v!) == 2 { x.n += 100 }
+print([x.n for x in A])
+fn big(l: [int]?) { for x in A where x.n > l![1] + 100 { print(x.n) } }
+big([1, 2])
+fn cut(n: int) {
+  let l: [int]? = [n, 100]
+  delete x for x in A where x.n > l![1]
+}
+cut(3)
+commit
+print([x.n for x in A])
+//> 0 [1, 2]
+//> 1 [1, 2]
+//> [100, 101, 102, 103]
+//> 103
+//> [100]
+=== the same with two lists, one of them in the head, and in a loop inside a loop
+var a: [[int]]? = [[1, 2], [3, 4]]
+var b: [int]? = [3, 4]
+for l in a! where l[0] < b![0] + 1 { print(l) }
+for i in 0..2 {
+  let c: [int]? = [i, 5]
+  for j in 0..3 where c![1] == 5 and j != c![0] { print(i, j) }
+}
+//> [1, 2]
+//> [3, 4]
+//> 0 1
+//> 0 2
+//> 1 0
+//> 1 2

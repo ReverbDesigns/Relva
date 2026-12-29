@@ -860,6 +860,7 @@ Whoever can put a program there decides what `relva run` starts. So the folder i
 | `tests/share.mjs` | programs that travel in a link of the playground: there and back, thousands of damaged links, and small links that unpack to something huge |
 | `tests/festival.mjs` | a festival planner, called from JavaScript: thousands of random changes give the same answers as the same rules in plain JavaScript, and every preview says what the real change then does |
 | `tests/lib.mjs` | programs called from C and C++, also under memory detectors, and random ones that have to give the same answers and errors as in JavaScript |
+| `tests/last.mjs` | about 4,500 small programs that use a variable for the last time in a loop, each compared with a twin that uses it again |
 | `tests/moved.mjs` | random low-level code, before and after the step that moves busy loops into functions of their own |
 | `tests/checked.mjs` | with `--checked`, no whole number gets too large without a word: every operation at the edge of its type, and sums in a `par for` on 1 to 4 processors, compared with exact numbers |
 | `tests/parallel.mjs` | random parallel loops, on 1 to 4 threads and row by row, natively and as WebAssembly, and under a detector for data races |

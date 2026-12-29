@@ -460,3 +460,40 @@ for round in 0..2 {
 }
 //> [3, 7, 4]
 //> [8, 3, 4]
+=== each round ends with a function that gives both variables a new row, so both are there when the next one begins
+table A { n: int }
+fn renew(mut x: A, mut y: A) { let k = x.n + y.n; clear A; commit; x = new A(k); y = new A(k + 1) }
+var a = new A(1)
+var b = new A(2)
+for i in 0..3 {
+  let l = [x for x in 0..i where (if x == 1 { b = a; b.n > 0 } else { b = a; b.n < 0 })]
+  print(b.n, l)
+  renew(mut a, mut b)
+}
+//> 2 []
+//> 3 []
+//> 6 [1]
+=== the function gives a new row to only one of the variables
+table A { n: int }
+fn renew(mut x: A, mut y: A) { let k = x.n + y.n; clear A; commit; x = new A(k); y = new A(k + 1) }
+var a = new A(1)
+var b = new A(2)
+for i in 0..3 {
+  let l = [x for x in 0..i where (if x == 1 { b = a; b.n > 0 } else { b = a; b.n < 0 })]
+  print(b.n, l)
+  var c = new A(9)
+  renew(mut a, mut c)
+}
+//! `b` may have been deleted by a `commit`
+=== a `continue` before the function that gives both a new row
+table A { n: int }
+fn renew(mut x: A, mut y: A) { let k = x.n + y.n; clear A; commit; x = new A(k); y = new A(k + 1) }
+var a = new A(1)
+var b = new A(2)
+for i in 0..3 {
+  let l = [x for x in 0..i where (if x == 1 { b = a; b.n > 0 } else { b = a; b.n < 0 })]
+  print(b.n, l)
+  if i == 1 { clear A; commit; a = new A(4); continue }
+  renew(mut a, mut b)
+}
+//! `b` may have been deleted by a `commit`
