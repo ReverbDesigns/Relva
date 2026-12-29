@@ -8510,8 +8510,11 @@ class Lower {
         conds(s.conds, n);
         block(s.b, n);
       } else if (s.s === 'For') {
-        ex(s.g, ++seq, nest);
+        // the list or the range is worked out once, but `where` is asked again for each item
+        const { where, ...once } = s.g;
+        ex(once, ++seq, nest);
         const n = nest + '/f' + seq++;
+        ex(where, ++seq, n);
         block(s.b, n);
       } else if (s.s === 'Attempt') {
         const n = nest + '/a' + seq++;
