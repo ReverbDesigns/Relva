@@ -19,14 +19,20 @@ export function makeValues(seed, trace) {
     return r;
   };
   const use = (c, p) => { if (p.col) c.uses.add(p.col); return p; };
+  // A variable that is made just before a statement and used at one place in it, wherever that is. The compiler may then move the value instead of copying it, but not where the place is reached more than once. `once`: the statements around the place, each with what stands before it
+  const single = (ty, c, mut) => {
+    const own = pick(c.once); if (own.xs.length > 2) return null; const v = { name: `z${vid++}`, ty: ty, mut }; let ps = []; for (let i = 0; i < 4 && !ps.length; i++) { v.ty = pick(TYPES); if (v.ty !== 'I') ps = places(ty, { vars: [v], rows: [] }, mut); } if (!ps.length) return null;
+    const from = chance(50) && places(v.ty, own.c), x = from?.length ? (q => E(q.src, e => q.get(e)))(use(c, pick(from))) : gen(v.ty, { ...own.c, once: null, focus: undefined, flat: true, base: 2 }, 1, true); own.xs.push(S(`${mut || chance(50) ? 'var' : 'let'} ${v.name}: ${NAME[v.ty]} = ${x[0]}`, e => { e[v.name] = x[1](e); })); return pick(ps);
+  };
+  const before = (own, x) => x && own.xs.length ? { ...x, src: [...own.xs, x].map(y => y.src).join('\n'), run: e => { for (const y of [...own.xs, x]) y.run(e); } } : x;
   // now and then an index that itself does something
-  const place = (ty, c, mut) => { const ps = places(ty, c, mut); if (!ps.length) return null; const hot = c.focus && chance(60) ? ps.filter(p => p.src === c.focus || p.src.startsWith(c.focus + '.') || p.src.startsWith(c.focus + '[')) : [], near = ps.filter(p => !p.src.includes('[')), p = use(c, hot.length ? pick(hot) : near.length && chance(65) ? pick(near) : pick(ps)); return p; };
+  const place = (ty, c, mut) => { if (c.once && !mut && chance(25)) { const q = single(ty, c, false); if (q) return q; } const ps = places(ty, c, mut); if (!ps.length) return null; const hot = c.focus && chance(60) ? ps.filter(p => p.src === c.focus || p.src.startsWith(c.focus + '.') || p.src.startsWith(c.focus + '[')) : [], near = ps.filter(p => !p.src.includes('[')), p = use(c, hot.length ? pick(hot) : near.length && chance(65) ? pick(near) : pick(ps)); return p; };
   const fns = [];
   const callTo = (f, c, d) => {
     const taken = new Set(), args = [], order = f.ps.map((p, i) => [p, i]).sort((x, y) => !!y[0].mut - !!x[0].mut); let c2 = c;
     for (const [p, i] of order) {
       if (p.row) { const x = pick(c.rows); if (!x) return null; args[i] = { src: x, ev: e => e[x] }; continue; }
-      if (p.mut) { const ps = places(p.ty, c, true).filter(q => !(q.col && f.uses.has(q.col)) && !taken.has(q.col || root(q))); if (!ps.length) return null; const hot = ps.filter(q => c.focus && root(q) === c.focus), q = use(c, hot.length && chance(60) ? pick(hot) : pick(ps)); taken.add(q.col || root(q)); args[i] = { src: `mut ${q.src}`, q }; if (chance(75)) c2 = { ...c, focus: root(q) }; continue; }
+      if (p.mut) { const z = c.once && chance(20) && single(p.ty, c, true); if (z) { args[i] = { src: `mut ${z.src}`, q: z }; continue; } const ps = places(p.ty, c, true).filter(q => !(q.col && f.uses.has(q.col)) && !taken.has(q.col || root(q))); if (!ps.length) return null; const hot = ps.filter(q => c.focus && root(q) === c.focus), q = use(c, hot.length && chance(60) ? pick(hot) : pick(ps)); taken.add(q.col || root(q)); args[i] = { src: `mut ${q.src}`, q }; if (chance(75)) c2 = { ...c, focus: root(q) }; continue; }
       const near = c2.focus && chance(60) ? places(p.ty, c2).filter(q => root(q) === c2.focus) : [], x = near.length ? (q => E(q.src, e => q.get(e)))(use(c, pick(near))) : gen(p.ty, c2, d + 1, true); args[i] = { src: x[0], ev: x[1] };
     }
     f.uses.forEach(u => c.uses.add(u));
@@ -37,7 +43,7 @@ export function makeValues(seed, trace) {
     const k = R(100), level = d + (c.base || 0), deep = level > 3, sub = (t, x = c) => gen(t, x, d + 1), p = () => { const q = place(ty, c); if (!q) return null; const x = E(q.src, e => q.get(e)); x.late = { pre: () => 0, get: e => q.get(e) }; return x; };
     if (k < (deep ? 70 : 38)) { const q = p(); if (q) return q; }
     if (level > 4) return E(...{ I: ['7', () => 7], T: ['"z"', () => 'z'], LI: ['[1, 2]', () => [1, 2]], LT: ['["a", "b c"]', () => ['a', 'b c']], LL: ['[[1, 0], [2, 3]]', () => [[1, 0], [2, 3]]], W: ['W("w", [4, 9])', () => ({ s: 'w', l: [4, 9] })], LW: ['[W("x", [5, 6]), W("y", [7, 8])]', () => [{ s: 'x', l: [5, 6] }, { s: 'y', l: [7, 8] }]], OL: ['[[6, 7]].first()', () => [6, 7]], OT: ['["y"].first()', () => 'y'], E: ['One("e")', () => ({ v: 'One', s: 'e' })] }[ty]);
-    if (!deep && k < 52) { const fs = fns.filter(f => f.ty === ty); if (fs.length) { const x = callTo(pick(fs), c, d); if (x) return E(...x); } }
+    if (!deep && k < 52) { const fs = c.calm ? [] : fns.filter(f => f.ty === ty); if (fs.length) { const x = callTo(pick(fs), c, d); if (x) return E(...x); } }
     if (!deep && !c.flat && k < 60) { const q = cond(c, d), a = block(ty, c, d), b = block(ty, c, d); return E(`(if ${q[0]} { ${a[0]} } else { ${b[0]} })`, e => q[1](e) ? a[1](e) : b[1](e)); }
     if (!deep && !c.flat && k < 65) { const x = sub('E'), n = `m${vid++}`, a = sub(ty), b = gen(ty, bind(c, [[n, 'T']]), d + 1), g = gen(ty, bind(c, [[n, 'LI'], [n + 'w', 'W']]), d + 1); return E(`(match ${x[0]} {\n  Nil => ${a[0]}\n  One(${n}) => ${b[0]}\n  Two(${n}, ${n}w) => ${g[0]}\n})`, e => { const v = x[1](e); if (v.v === 'Nil') return a[1](e); if (v.v === 'One') { e[n] = v.s; return b[1](e); } e[n] = v.l; e[n + 'w'] = v.w; return g[1](e); }); }
     const from1 = { I: 'LI', T: 'LT', LI: 'LL', W: 'LW' }[ty];
@@ -72,9 +78,10 @@ export function makeValues(seed, trace) {
   const block = (ty, c, d) => { const n = chance(35) ? 1 + R(2) : 0, xs = []; let c2 = c; for (let i = 0; i < n; i++) { const x = stmt({ ...c2, depth: c2.depth + 1, inner: true, base: (c.base || 0) + d + 1 }); if (x) { xs.push(x); if (x.adds) c2 = { ...c2, vars: [...c2.vars, x.adds] }; } } const v = gen(ty, { ...c2, base: c.base }, d + 1); return xs.length ? [`\n${xs.map(x => x.src).join('\n')}\n${v[0]}\n`, e => { for (const x of xs) x.run(e); return v[1](e); }] : v; };
   // ---- statements
   const S = (src, run, adds) => ({ src, run: e => { spend(1); run(e); }, adds }), pad = x => x.split('\n').map(l => '  ' + l).join('\n');
-  const stmt = c => {
+  const stmt = c => { const own = { c, xs: [] }; return before(own, one({ ...c, once: [...c.once ?? [], own] })); };
+  const one = c => {
     if (!c.focus || chance(20)) { const roots = [...c.vars.filter(v => v.ty !== 'I').map(v => v.name), ...c.rows.flatMap(x => Object.keys(COL).filter(f => f !== 'n' && !c.ban?.has(f)).map(f => `${x}.${f}`))]; if (roots.length) c = { ...c, focus: pick(roots) }; }
-    const k = R(100), deep = c.depth > 3;
+    const k = R(108), deep = c.depth > 3;
     if (k < 14) { const ty = pick(TYPES), v = { name: `v${vid++}`, ty, mut: chance(75) }, x = gen(ty, c, 1, true); return S(`${v.mut ? 'var' : 'let'} ${v.name}: ${NAME[ty]} = ${x[0]}`, e => { e[v.name] = x[1](e); }, v); }
     if (k < 32) { const ty = pick(TYPES), p = place(ty, c, true); if (!p) return null; const x = gen(ty, c, 0, true); return S(`${p.src} = ${x[0]}`, e => { const v = x[1](e); p.set(e, 0, v); }); }
     if (k < 40) { const ty = pick(['T', 'LI', 'LT', 'T', 'LL']), p = place(ty, c, true); if (!p) return null; const x = gen(ty, c, 1); return S(`${p.src} += ${x[0]}`, e => { const v = x[1](e), old = p.get(e); p.set(e, 0, size(ty === 'T' ? old + v : [...old, ...v])); }); }
@@ -92,15 +99,18 @@ export function makeValues(seed, trace) {
       const [t, q] = find(c.focus, c) || [], n = `y${vid++}`; if (!ITEM[t] && t !== 'OL') return null; use(c, q); const x = change(c.focus, bind(c, [[n, ITEM[t] || 'I']])), b = body(bind(c, [[n, ITEM[t] || 'I']]), 1 + R(2)), first = chance(60);
       return x && S(`for ${n} in ${q.src}${t === 'OL' ? '!' : ''} {\n${pad((first ? [x.src, b.src] : [b.src, x.src]).join('\n'))}\n}`, e => { const xs = q.get(e); if (xs === null) throw new Stopped(); for (const v of xs) { spend(1); e[n] = v; if (first) x.run(e); b.run(e); if (!first) x.run(e); } });
     }
-    if (k < 96) { const ty = pick(['LI', 'LT', 'LL', 'LW']), n = `y${vid++}`, i = chance(30) ? `i${vid++}` : null, x = gen(ty, c, 1), q = asks(bind(c, [[n, ITEM[ty]], ...(i ? [[i, 'I']] : [])]), 1), b = body(q.c, 1 + R(3));
+    if (k < 97) { const ty = pick(['LI', 'LT', 'LL', 'LW']), n = `y${vid++}`, i = chance(30) ? `i${vid++}` : null, x = gen(ty, c, 1), q = asks(bind(c, [[n, ITEM[ty]], ...(i ? [[i, 'I']] : [])]), 1), b = body(q.c, 1 + R(3));
       // with `order by`, every item is asked before the first round, and a name keeps what was found then
-      const by = !i && chance(30) ? (([m, t]) => t === 'I' || t === 'T' ? [m, e => e[m]] : t === 'LI' ? [`${m}.len`, e => e[m].length] : [`${m}.s`, e => e[m].s])(q.y && chance(60) ? q.y : [n, ITEM[ty]]) : null, back = by && chance(50), less = (a, b) => typeof a === 'string' ? Buffer.compare(Buffer.from(a), Buffer.from(b)) : a - b;
+      const by = !i && chance(20) ? gen('I', { ...q.c, flat: true }, 2) : !i && chance(30) ? (([m, t]) => t === 'I' || t === 'T' ? [m, e => e[m]] : t === 'LI' ? [`${m}.len`, e => e[m].length] : [`${m}.s`, e => e[m].s])(q.y && chance(60) ? q.y : [n, ITEM[ty]]) : null, back = by && chance(50), less = (a, b) => typeof a === 'string' ? Buffer.compare(Buffer.from(a), Buffer.from(b)) : a - b;
       return S(`for ${i ? i + ', ' : ''}${n} in ${x[0]}${q.src}${by ? ` order by ${by[0]}${back ? ' desc' : ''}` : ''} {\n${pad(b.src)}\n}`, e => {
         let j = 0; const rounds = []; for (const v of x[1](e)) { spend(1); e[n] = v; if (i) e[i] = j++; if (!q.run(e)) continue; if (by) rounds.push([v, q.y && e[q.y[0]], by[1](e)]); else b.run(e); }
         for (const [v, o] of rounds.sort((a, b) => back ? less(b[2], a[2]) : less(a[2], b[2]))) { e[n] = v; if (q.y) e[q.y[0]] = o; b.run(e); }
       });
     }
+    if (k < 100) { const n = `w${vid++}`, most = 2 + R(3), first = chance(65) && cond(c, 1), q = asks(c, 1), b = body(q.c, 1 + R(3)); return S(`var ${n} = 0\nwhile ${n} < ${most}${first ? ` and ${first[0]}` : ''}${q.src && ` and ${q.src.slice(7)}`} {\n${pad(b.src)}\n  ${n} += 1\n}`, e => { for (let i = 0; i < most && (!first || first[1](e)) && q.run(e); i++) { spend(1); b.run(e); } }); }
     if (c.inner) return null;
+    if (k < 104 && c.once) { // rows, in turns or on all processors. What the body does is little, so that it may run anywhere
+      const r = `w${vid++}`, calm = { ...c, rows: [], calm: true, flat: true, focus: undefined }, q = cond(calm, 1), x = gen('I', calm, 2); c.uses.add('n'); return S(`${chance(60) ? 'par ' : ''}for ${r} in A where ${q[0]} { ${r}.n = ${x[0]} }`, e => { for (const row of all) { spend(1); if (q[1](e)) row.n = x[1](e); } }); }
     const q = cond(c, 1), a = body(c, 1 + R(3)), b = body(c, 1 + R(2)), z = body(c, 1); return S(`attempt {\n${pad(a.src)}\n  if ${q[0]} { reject }\n${pad(b.src)}\n} else {\n${pad(z.src)}\n}`, e => { const said = out.length, env = { ...e }, rows = Object.values(e).filter(v => v?.row).map(r => [r, { ...r }]).concat(all.map(r => [r, { ...r }])); try { a.run(e); if (q[1](e)) throw new Reject(); b.run(e); } catch (x) { if (!(x instanceof Reject)) throw x; Object.assign(e, env); out.length = said; for (const [r, was] of rows) Object.assign(r, was); z.run(e); } });
   };
   const body = (c, n) => { const xs = []; let c2 = { ...c, depth: c.depth + 1 }; for (let i = 0; i < n; i++) { const x = stmt(c2); if (x) { xs.push(x); if (x.adds) c2 = { ...c2, vars: [...c2.vars, x.adds] }; } } if (!xs.length) xs.push(S('print("-")', () => out.push('-'))); return { src: xs.map(x => x.src).join('\n'), run: e => { for (const x of xs) x.run(e); } }; };
@@ -108,8 +118,8 @@ export function makeValues(seed, trace) {
   const all = []; const nf = 2 + R(5);
   for (let i = 0; i < nf; i++) {
     const kin = pick([['LI', 'LI', 'LL', 'I'], ['T', 'T', 'LT'], ['W', 'LI', 'T', 'LW'], ['LW', 'W', 'LI'], ['LT', 'LT', 'T'], ['OL', 'LI', 'OL'], ['E', 'E', 'W', 'T'], TYPES]), ps = Array.from({ length: R(4) }, (_, j) => ({ name: `p${i}_${j}`, ty: pick(kin), mut: chance(45) })); if (chance(50)) ps.push({ name: `r${i}`, row: true }); const ty = fns.length && chance(65) ? pick(fns).ty : pick(TYPES), uses = new Set(), c = { vars: ps.filter(p => !p.row), rows: ps.filter(p => p.row).map(p => p.name), depth: 1, uses }, f = { name: `f${i}`, ps, ty, uses };
-    const b = chance(70) ? body(c, 1 + R(4)) : null, same = fns.filter(f => f.ty === ty), tail = same.length && chance(60) ? callTo(pick(same), { ...c, focus: (m => m.length ? pick(m).name : undefined)(c.vars.filter(v => v.mut)) }, 1) : null, v = tail ? E(...tail) : gen(ty, c, 1, true), word = chance(50) ? 'return ' : ''; src += `fn f${i}(${ps.map(p => p.row ? `${p.name}: A` : `${p.mut ? 'mut ' : ''}${p.name}: ${NAME[p.ty]}`).join(', ')}) -> ${NAME[ty]} ${b ? `{\n${pad(b.src)}\n  ${word}${v[0]}\n}` : `= ${v[0]}`}\n`;
-    f.run = vs => { const e = {}; ps.forEach((p, j) => { e[p.name] = vs[j]; }); b?.run(e); const r = v[1](e); return [r, ps.map(p => e[p.name])]; }; fns.push(f);
+    const b = chance(70) ? body(c, 1 + R(4)) : null, same = fns.filter(f => f.ty === ty), tail = same.length && chance(60) ? callTo(pick(same), { ...c, focus: (m => m.length ? pick(m).name : undefined)(c.vars.filter(v => v.mut)) }, 1) : null, own = { c, xs: [] }, v = tail ? E(...tail) : gen(ty, b ? { ...c, once: [own] } : c, 1, true), word = chance(50) ? 'return ' : ''; src += `fn f${i}(${ps.map(p => p.row ? `${p.name}: A` : `${p.mut ? 'mut ' : ''}${p.name}: ${NAME[p.ty]}`).join(', ')}) -> ${NAME[ty]} ${b ? `{\n${pad([b, ...own.xs].map(x => x.src).join('\n'))}\n  ${word}${v[0]}\n}` : `= ${v[0]}`}\n`;
+    f.run = vs => { const e = {}; ps.forEach((p, j) => { e[p.name] = vs[j]; }); b?.run(e); for (const x of own.xs) x.run(e); const r = v[1](e); return [r, ps.map(p => e[p.name])]; }; fns.push(f);
   }
   // the main program is made and tried line by line. A line that would stop the program is mostly left out, so that there is something to see after it
   const c = { vars: [], rows: [], depth: 0, uses: new Set() }, env = {}, main = []; let stop = false;
