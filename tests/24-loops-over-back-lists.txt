@@ -1,0 +1,64 @@
+=== a loop over a `back` list ends, although it adds to it
+table P { n: int, kids: back K.up }
+table K { k: int, up: P? }
+let p = new P(1)
+for i in 0..3 { new K(i, p) }
+for k in p.kids { new K(k.k + 10, p) }
+print([k.k for k in p.kids])
+for k in p.kids where k.k < 10 { for j in p.kids { if j.k == 11 { new K(k.k + 20, p) } } }
+print([k.k for k in p.kids])
+//> [0, 1, 2, 10, 11, 12]
+//> [0, 1, 2, 10, 11, 12, 20, 21, 22]
+=== and visits each row, wherever it goes meanwhile
+table P { n: int, kids: back K.up }
+table K { k: int, up: P? }
+fn away(x: int, to: P?) -> bool { for y in K where y.k == x + 1 { y.up = to }; return true }
+fn last(x: int) -> bool { for y in K where y.k == x { let p = y.up; y.up = none; y.up = p }; return true }
+let p = new P(1); let q = new P(2)
+for i in 0..5 { new K(i, p) }
+fn back(p: P) { for k in K { k.up = none }; for k in K { k.up = p } }
+print([k.k for k in p.kids where away(k.k, q)], len(p.kids), len(q.kids)); back(p)
+print(sum(1 for k in p.kids where away(k.k, none)), len(p.kids)); back(p)
+print(any(k.k == 4 for k in p.kids where away(k.k, q)), len(p.kids)); back(p)
+print(first(k.k for k in p.kids where away(k.k, q) and k.k > 1), len(p.kids)); back(p)
+print([k.k for k in p.kids where away(k.k, q) order by -k.k], len(p.kids)); back(p)
+print([k.k for k in p.kids where last(k.k)], [k.k for k in p.kids])
+print([k.k * 10 + j.k for k in p.kids where k.k < 2 and last(k.k) for j in p.kids where j.k > 2])
+print([k.k for k in p.kids])
+//> [0, 1, 2, 3, 4] 1 4
+//> 5 1
+//> true 1
+//> 2 2
+//> [4, 3, 2, 1, 0] 1
+//> [0, 1, 2, 3, 4] [0, 1, 2, 3, 4]
+//> [3, 4, 13, 14]
+//> [2, 3, 4, 0, 1]
+=== also in a question, and if the rows are deleted
+table P { n: int, kids: back K.up }
+table K { k: int, up: P? }
+fn away(x: int, to: P) -> bool { for y in K where y.k == x + 1 { y.up = to }; return true }
+fn kill(x: int) -> bool { for y in K where y.k == x + 1 { delete y }; return true }
+let p = new P(1); let q = new P(2)
+for i in 0..5 { new K(i, p) }
+print(attempt { let l = [k.k for k in p.kids where away(k.k, q)]; reject l }, len(p.kids))
+print([attempt { clear K; commit; new K(9, p); commit; reject len(p.kids) } + k.k for k in p.kids])
+for k in p.kids { new K(k.k + 5, p); delete k; if k.k == 2 { break } }
+print([k.k for k in p.kids where kill(k.k)])
+commit
+print([k.k for k in p.kids])
+//> [0, 1, 2, 3, 4] 5
+//> [1, 2, 3, 4, 5]
+//> [0, 1, 2, 3, 4, 5, 6, 7]
+//> []
+=== a loop that ends early lets go of what it has noted
+table P { n: int, kids: back K.up }
+table K { k: int, up: P? }
+fn away(x: int, to: P) -> bool { for y in K where y.k == x + 1 { y.up = to }; return true }
+fn find(p: P, q: P) -> int { for i in 0..3 { let n = first(k.k for k in p.kids where away(k.k, q) and k.k == i); if let n = n { return n } }; return -1 }
+let p = new P(1); let q = new P(2)
+for i in 0..5 { new K(i, p) }
+for i in 0..4 { let l = [(if k.k == i { continue } else { k.k }) for k in p.kids where away(k.k, q)]; print(l) }
+print(find(q, p), any(away(k.k, p) for k in q.kids))
+//> [0, 2, 3, 4]
+//> [0, 2]
+//> 1 true

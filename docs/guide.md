@@ -315,7 +315,7 @@ without 1 Oak Ave: 20
 | `enum Shape { Circle(r: float), Dot }` | one of several shapes, taken apart with `match` |
 | `table T { a: int, b: U? }` | rows; `new T(1)` adds one |
 | `id: int key` | fast lookup: `T[5]` gives a `T?`. A key never changes, so a link in it can only be a `U?` if no row of `U` is ever deleted for good |
-| `kids: back Person.parent` | every row that links here, always up to date, with the newest link last. A loop over `p.kids` can't change `parent`, because that would change the list it walks. Loop over a copy: `for k in [k for k in p.kids] { k.parent = none }` |
+| `kids: back Person.parent` | every row that links here, always up to date, with the newest link last. A loop over `p.kids`, a list or a sum visits the rows that were there when it began, even if some are added or deleted meanwhile. A `for` can't change `parent`, because that would change the list it walks. Loop over a copy: `for k in [k for k in p.kids] { k.parent = none }` |
 | `delete x`, `commit`, `clear T`, `doomed(x)` | mark a row, remove all marked rows, mark a whole table, ask whether a row is marked. In an `attempt` that always ends in `reject`, a `commit` is only tried |
 | `cascade()`, `doomed()` | mark every row that the next `commit` would take along; list how many rows of each table are marked, and in how many of the others a link to them would be emptied |
 | `if let`, `let ... else`, `while let`, `??`, `?.`, `!` | dealing with what may be missing |
@@ -862,6 +862,8 @@ Whoever can put a program there decides what `relva run` starts. So the folder i
 | `tests/lib.mjs` | programs called from C and C++, also under memory detectors, and random ones that have to give the same answers and errors as in JavaScript |
 | `tests/ways.mjs` | random programs with questions inside questions and values that several functions hand on, asked from JavaScript, from C and on the command line, and compared with a model |
 | `tests/last.mjs` | about 4,500 small programs that use a variable for the last time in a loop, each compared with a twin that uses it again |
+| `tests/rounds.mjs` | which rows are there in a loop: 3,000 random programs with loops in loops, `break`, `continue`, `return` and commits. A model follows every way through them, and the compiler has to refuse exactly the lines that use a row that may be gone |
+| `tests/walks.mjs` | random loops over `back` lists that add, delete and move rows meanwhile, each compared with a twin that puts the rows into a list first |
 | `tests/moved.mjs` | random low-level code, before and after the step that moves busy loops into functions of their own |
 | `tests/checked.mjs` | with `--checked`, no whole number gets too large without a word: every operation at the edge of its type, and sums in a `par for` on 1 to 4 processors, compared with exact numbers |
 | `tests/parallel.mjs` | random parallel loops, on 1 to 4 threads and row by row, natively and as WebAssembly, and under a detector for data races |

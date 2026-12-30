@@ -309,6 +309,25 @@ export class Lower {
       );
     });
   }
+  copied(P, x, f) {
+    // goes through a list whose rows may get another place meanwhile, or leave it. So it notes them all first
+    const n = this.used(x);
+    this.iff(n, () => {
+      const size = this.tmp(B('mul', 'i64', this.ext(n), J(4))),
+        p = this.call('rt_alloc', 'p', [size]),
+        at = i => ({ k: 'ea', t: 'p', p, i, st: 4 }),
+        k = this.loc('i32');
+      this.set(k, I(0));
+      this.eachIn(P, x, r => {
+        this.st('r', at(k), 0, r);
+        this.set(k, B('add', 'i32', k, I(1)));
+      });
+      this.push();
+      this.frames.at(-1).push({ fn: 'rt_free', l: [p, size] });
+      this.forN(this.tmp({ ...k }), i => f(this.tmp({ k: 'ld', t: 'r', w: 'r', p: at(i), off: 0 })), 'i32');
+      this.pop();
+    });
+  }
   pack(p, n, q, moved) {
     // copies the rows from p to q, or to where they are, without the holes. `moved` hears of each row: its old place,
     // and its new one
@@ -1166,12 +1185,19 @@ export class Lower {
         }
       } else if (!s.op) {
         const v = this.take(this.ev(s.e)).map(e => this.tmp(e));
-        if (!this.dead) this.assign(this.path(s.place, true), v);
+        if (!this.dead) {
+          const done = this.leaves(s.place) ? this.park({ t: s.place.t, l: v, own: true }) : null,
+            p = this.path(s.place, true);
+          done?.();
+          this.assign(p, v);
+        }
       } else {
         const rv = this.ev(s.e),
           r = this.heap(rv.t) && rv.src ? { t: rv.t, l: this.take(rv), own: true } : rv,
+          done = this.leaves(s.place) ? this.park(r) : null,
           p = this.path(s.place, true),
           t = s.place.t;
+        done?.();
         if (t === TEXT) {
           const x = this.load(p).l[0],
             n = this.call('rt_text_append', 'p', [x, this.use(r)[0]]);
@@ -2286,12 +2312,15 @@ export class Lower {
         this.eachIn(pool, this.tmp(CO(list, row)), each);
         return;
       }
-      // something in the loop may change the list, or move it. So the row that comes next is picked before each round,
-      // and the one after it is looked up from there, wherever that row is by then
+      const x = this.tmp(CO(list, row));
+      if (eff.writes.has(g.f.link)) return this.copied(pool, x, each);
+      // Something in the loop may add to the list, or move it to another place. So the row that comes next is picked
+      // before each round, and the one after it is looked up from there, wherever that row is by then. New rows are at
+      // the end, both of the list and of their table. So the first one that wasn't there at the start ends the loop
       const r = this.loc('r'),
         nx = this.loc('r'),
         i = this.loc('i32'),
-        x = this.tmp(CO(list, row));
+        most = eff.news.has(R.d) ? this.tmp({ ...R.n }) : null;
       this.set(i, I(0));
       this.set(r, NIL);
       this.iff(this.used(x), () => {
@@ -2302,6 +2331,7 @@ export class Lower {
       this.blk(end =>
         this.loop(top => {
           this.brif(cmp('eq', r, NIL), end);
+          if (most) this.brif(cmp('ge', r, most), end);
           this.emit({ s: 'call', f: this.afterFn(g.f.link), args: [r, i], rets: [nx.id, i.id] });
           each(this.tmp({ ...r }));
           this.set(r, nx);
@@ -2718,13 +2748,38 @@ export class Lower {
       const w = this.writesOf(hs[i]);
       if (w) acc = new Set([...(acc || []), ...w]);
     }
-    return hs.map((h, i) => {
+    // a later sibling can leave the line, for example with `break`. Then what the earlier ones made has to be released.
+    // So it is held until all of them are there
+    const last = hs.findLastIndex(h => this.leaves(h)),
+      held = [];
+    const vs = hs.map((h, i) => {
       const s = this.hazard;
       if (hz[i]) this.hazard = new Set([...(s || []), ...hz[i]]);
       const v = this.ev(h);
       this.hazard = s;
+      if (i < last) held.push(this.park(v));
       return v;
     });
+    held.forEach(done => done());
+    return vs;
+  }
+  // `v` waits for something that can leave the line, and then it has to be released. Gives what ends that
+  park(v) {
+    if (!v.own || v.fixed || !this.heap(v.t)) return () => {};
+    v.l = v.l.map(e => this.tmp(e));
+    const e = this.hold(v.t, v.l);
+    return () => (e.gone = true);
+  }
+  // Can it leave the line that it stands in? 1: with `return`, 2: with `break` or `continue`, 4: with `reject`. What is
+  // in the body of a loop only leaves that loop, and a `reject` only the `attempt` around it
+  leaves(h) {
+    if (!h || typeof h !== 'object') return 0;
+    if (Array.isArray(h)) return h.reduce((n, x) => n | this.leaves(x), 0);
+    if (h.jumps !== undefined) return h.jumps;
+    let n = { Return: 1, Break: 2, Continue: 2, Reject: 4 }[h.s] ?? 0;
+    const own = { For: ['b', 2], While: ['b', 2], Attempt: ['a', 4], Ahead: ['b', 4] }[h.s ?? h.h] ?? [];
+    for (const k in h) if (!LINKS.has(k)) n |= this.leaves(h[k]) & ~(k === own[0] ? own[1] : 0);
+    return (h.jumps = n);
   }
   writesOf(h) {
     if (h.wr !== undefined) return h.wr;
@@ -3160,6 +3215,8 @@ export class Lower {
       const w = this.writesOf(h.args[i].e);
       if (w) acc = new Set([...(acc || []), ...w]);
     }
+    const last = h.args.findLastIndex(a => this.leaves(a.e)), // as in `evs`
+      held = [];
     h.args.forEach((a, i) => {
       if (a.mut) {
         const m = new Map();
@@ -3171,7 +3228,9 @@ export class Lower {
       if (hz[i]) this.hazard = new Set([...(s || []), ...hz[i]]);
       vs[i] = this.ev(a.e);
       this.hazard = s;
+      if (i < last) held.push(this.park(vs[i]));
     });
+    held.forEach(done => done());
     // `mut q` empties q before the call if the function commits, so what the other arguments take from q is read first
     if (f.commits && h.args.some(a => a.mut)) vs.forEach(v => (v.l = v.l.map(e => this.tmp(e))));
     const args = [],

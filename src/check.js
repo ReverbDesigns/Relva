@@ -178,6 +178,8 @@ export function checkFiles(files, js) {
 
 // stands with the `attempt`s in `fx.weak`, if there really was a `commit`, and not only a loop with one that begins a round
 const TAKEN = {};
+// for `fx.dead`: nobody knows how it goes on here, because the line in front of it has a mistake
+const BROKEN = 'broken';
 
 export class Checker {
   constructor(files, again = null) {
@@ -407,7 +409,8 @@ export class Checker {
       fx.scopes.length = scopes;
       fx.loops.length = loops;
       this.load(was);
-      fx.dead = fx.warned = true;
+      fx.warned = true;
+      fx.dead = BROKEN;
       fx.failed = (fx.failed ?? 0) + 1;
       if (this.mayCommit([s]) && !this.leaves(s)) this.weaken(s.pos); // it would have been a `commit`
       // some of the calls in it were never looked at. Without a note of them, `happening` would think that nobody calls
@@ -605,22 +608,7 @@ export class Checker {
     if (this.errors.length) return this;
     this.mod = this.files[0];
     this.findCommits();
-    for (const o of this.tables)
-      for (const f of o.fields)
-        if (f.ast.def)
-          this.guard(() => {
-            this.enter({ name: 'default', params: [], decl: o });
-            f.def = this.fit(this.ex(f.ast.def, f.t), f.t, f.ast.def.pos);
-            this.leave();
-          });
-    for (const o of this.structs)
-      for (const f of o.fields)
-        if (f.ast.def)
-          this.guard(() => {
-            this.enter({ name: 'default', params: [], decl: o });
-            f.def = this.fit(this.ex(f.ast.def, f.t), f.t, f.ast.def.pos);
-            this.leave();
-          });
+    for (const o of [...this.tables, ...this.structs]) for (const f of o.fields) this.default(o, f);
     for (const m of this.files)
       for (const d of m.fns.values())
         if (d.mod === m && d.params.every(p => p.type))
@@ -907,6 +895,24 @@ export class Checker {
   }
 
   // ---- functions
+  // What a field gets if nobody says it. Another default may need it first, so it's worked out when it's asked for. It
+  // runs wherever a value is made without the field, so that is also where it deletes and calls
+  default(o, f) {
+    if (!f.ast?.def || f.def) return;
+    if (f.broken) throw Object.assign(new RelvaError('', f.ast.def.pos), { silent: true }); // this was said there
+    if (f.busy)
+      this.err(`the default value of \`${f.name}\` needs itself`, f.ast.def.pos, 'write a value there that ends');
+    f.busy = true;
+    const [struck, strikes, made] = [new Set(this.struck), this.strikes.length, this.made.length];
+    this.guard(() => {
+      this.enter({ name: 'default', params: [], decl: o });
+      f.def = this.fit(this.ex(f.ast.def, f.t), f.t, f.ast.def.pos);
+      this.leave();
+    });
+    f.broken = !f.def;
+    Object.assign(f, { strikes: this.strikes.splice(strikes), made: this.made.splice(made) });
+    this.struck = struck;
+  }
   enter(inst, mod = inst.decl.mod) {
     const old = this.fx;
     this.fx = {
@@ -1234,7 +1240,7 @@ export class Checker {
     this.doubts.length = m.doubts;
   }
   join(a, b) {
-    if (a.dead) return this.load(b);
+    if (a.dead && !(b.dead && a.dead === BROKEN)) return this.load(b);
     if (b.dead) return this.load(a);
     this.fx.weak = new Map(a.weak);
     for (const [v, at] of b.weak) {
@@ -1852,8 +1858,9 @@ export class Checker {
     const a = this.block(s.body, null, false);
     this.fx.loops.pop();
     const after = this.save(),
-      ends = after.dead;
-    l.asks = ends;
+      ends = after.dead,
+      cut = ends === BROKEN;
+    l.asks = !!ends;
     after.dead = false;
     this.load(st);
     if (l.commit && !ends)
@@ -1864,8 +1871,8 @@ export class Checker {
       );
     const b = s.els ? this.block(s.els, null, false) : null,
       dead = ends && this.fx.dead;
-    if (!ends) this.join(after, this.save());
-    this.fx.dead = dead; // the program only goes on after it if one of the two blocks does
+    if (!ends || (cut && dead)) this.join(after, this.save());
+    this.fx.dead = cut && dead ? BROKEN : dead; // the program only goes on after it if one of the two blocks does
     return { s: 'Attempt', a, b };
   }
   // `attempt { ... reject value }` as a value: takes everything back, and only the answer comes out
@@ -2549,7 +2556,12 @@ export class Checker {
       order = [...out.keys()];
     const vals = fs.map(f => {
       if (out.has(f)) return out.get(f);
-      if (f.def) return f.def;
+      this.default(d, f);
+      if (f.def) {
+        for (const s of f.strikes ?? []) this.strikes.push({ ...s, ...this.here() });
+        for (const c of f.made ?? []) this.made.push({ ...c, ...this.here() });
+        return f.def;
+      }
       if (f.t.k === 'opt') return { h: 'None', t: f.t };
       if (f.t.k === 'list') return { h: 'List', items: [], t: f.t };
       missing.push(f.name);
@@ -4066,7 +4078,7 @@ export class Checker {
   }
   loopRules(h, inst) {
     if (h.g.kind === 'back') {
-      const e = this.effOf(h.b, inst);
+      const e = this.effOf([h.g.where, h.b], inst);
       if (e.writes.has(h.g.f.link))
         this.err(
           `this loop walks \`${h.g.f.owner.name}.${h.g.f.name}\` and changes \`${h.g.f.link.owner.name}.${h.g.f.link.name}\` at the same time`,
