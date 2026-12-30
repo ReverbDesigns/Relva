@@ -1,0 +1,187 @@
+=== a default value that deletes rows counts where it is used
+table A { n: int }
+table B { k: int, m: int = (if true { clear A; 3 } else { 4 }) }
+let a = new A(1)
+new B(1)
+commit
+print(a.n)
+//! line 6:9
+//! `a` may have been deleted by a `commit`
+=== also through a function
+table A { n: int }
+fn empty() -> int { clear A; return 3 }
+table B { k: int, m: int = empty() }
+let a = new A(1)
+new B(1)
+commit
+print(a.n)
+//! line 7:9
+//! `a` may have been deleted by a `commit`
+=== and in a question
+table A { n: int }
+table B { k: int, m: int = (if true { clear A; 3 } else { 4 }) }
+let a = new A(1)
+print(attempt { new B(1); commit; reject a.n })
+//! line 4:44
+//! `a` may have been deleted by a `commit`
+=== and in a question, without a written type
+table A { n: int }
+table B { k: int, m: int = (if true { clear A; 3 } else { 4 }) }
+let a = new A(1)
+print(attempt { new B(1); commit; let q = a; reject q.n })
+//! line 4:55
+=== and in a struct
+table A { n: int }
+struct S { k: int, m: int = (if true { clear A; 3 } else { 4 }) }
+let a = new A(1)
+let s = S(1)
+commit
+print(a.n)
+//! line 6:9
+//! `a` may have been deleted by a `commit`
+=== and if the rows have to last
+lasting table A { n: int }
+table B { k: int, m: int = (if true { clear A; 3 } else { 4 }) }
+new B(1)
+print(len(A))
+//! line 2:39
+//! rows of `A` can't be deleted, because it is `lasting`
+=== but not if nobody needs the default
+table A { n: int }
+table B { k: int, m: int = (if true { clear A; 3 } else { 4 }) }
+let a = new A(1)
+new B(1, 5)
+commit
+print(a.n)
+//> 1
+=== a default value may need one from a table further down
+table A { n: int, b: B = new B(1) }
+table B { k: int, m: int = 3 }
+print(new A(1).b.m)
+//> 3
+=== or from a struct
+struct S { k: int, m: int = 3 }
+table A { n: int, s: S = S(1) }
+print(new A(1).s.m)
+//> 3
+=== but not itself
+table A { n: int, b: int = (if true { new C(5).m } else { 0 }) }
+table C { k: int, m: int = (if true { new A(1).b } else { 0 }) }
+print(new A(1).b)
+//! line 1:29
+//! the default value of `b` needs itself
+=== a mistake in a default value is said once
+table A { n: int = nobody, k: int }
+table B { a: A = new A(k: 1) }
+print(new B().a.n)
+//! line 1:20
+//! there is nothing called `nobody` here
+//0 needs
+=== `continue` in the middle of a line lets go of what the line made so far
+table W { s: text, l: [text] }
+struct S { s: text, l: [text] }
+fn two(a: text, b: text) -> text = a + b
+fn size(a: [text], b: int) -> int = len(a) + b
+fn t(k: int) -> text = "t{k}" + "!"
+var s = ""
+var l = [t(0)]
+for i in 0..3 { s += t(i) + (if i == 1 { continue } else { "-" }) }
+for i in 0..3 { s = "{t(i)}{(if i == 1 { continue } else { 1 })}" }
+for i in 0..3 { if t(i) == (if i == 1 { continue } else { "x" }) { s = "" } }
+for i in 0..3 { l = [t(i)] + (if i == 1 { continue } else { [t(2)] }) }
+for i in 0..3 { s = two(t(i), (if i == 1 { continue } else { "x" })) }
+for i in 0..3 { let z = size([t(i)], (if i == 1 { continue } else { 1 })) }
+for i in 0..3 { l[(if i == 1 { continue } else { 0 })] = t(i) }
+for i in 0..3 { l[(if i == 1 { continue } else { 0 })] += t(i) }
+for i in 0..3 { l.push(two(two(t(i), "a"), (if i == 1 { continue } else { "x" }))) }
+for i in 0..3 { s = (t(i) + "abc")[(if i == 1 { continue } else { 1 })..3] }
+for i in 0..3 { l = [t(j) + (if i == 1 { continue } else { "x" }) for j in 0..2] }
+print(s, l)
+//> 2! ["t0!x", "t1!x"]
+=== `break` as well
+table W { s: text, l: [text] }
+struct S { s: text, l: [text] }
+fn two(a: text, b: text) -> text = a + b
+fn size(a: [text], b: int) -> int = len(a) + b
+fn t(k: int) -> text = "t{k}" + "!"
+var s = ""
+for i in 0..3 { s = two(t(i), (if i == 1 { break } else { t(3) })) }
+while t(3) != (if s == "t0!t3!" { break } else { "x" }) { s = "" }
+print(s)
+//> t0!t3!
+=== and `return`
+table W { s: text, l: [text] }
+struct S { s: text, l: [text] }
+fn two(a: text, b: text) -> text = a + b
+fn size(a: [text], b: int) -> int = len(a) + b
+fn t(k: int) -> text = "t{k}" + "!"
+fn f(c: bool) -> text = "{t(1)} {(if c { return t(9) } else { t(2) })} {t(3)}"
+fn g(c: bool) -> text { let z = two(t(1), (if c { return "out" + t(9) } else { t(2) })); return z }
+print(f(true), f(false), g(true), g(false))
+//> t9! t1! t2! t3! outt9! t1!t2!
+=== and `reject`
+table W { s: text, l: [text] }
+struct S { s: text, l: [text] }
+fn two(a: text, b: text) -> text = a + b
+fn size(a: [text], b: int) -> int = len(a) + b
+fn t(k: int) -> text = "t{k}" + "!"
+var l = [t(1)]
+let r = attempt { let y = t(5) + (if len(l) == 1 { if l[0] == "t1!" { reject t(9) }; "a" } else { "b" }); reject y }
+print(r, l)
+//> t9! ["t1!"]
+=== the `else` part of an `attempt` rejects the one around it
+table W { s: text, l: [text] }
+struct S { s: text, l: [text] }
+fn two(a: text, b: text) -> text = a + b
+fn size(a: [text], b: int) -> int = len(a) + b
+fn t(k: int) -> text = "t{k}" + "!"
+let r = attempt { let y = t(5) + (if t(1) == "t1!" { attempt { if len(t(2)) == 3 { reject } } else { reject t(9) }; "a" } else { "b" }); reject y }
+print(r)
+//> t9!
+=== `where` can't change the list that the loop walks
+table P { n: int, kids: back K.up }
+table K { k: int, up: P? }
+let p = new P(1); let q = new P(2)
+for i in 0..6 { new K(i, p) }
+fn away(k: int, to: P) -> bool { for x in K where x.k == k + 1 { x.up = to }; return true }
+for k in p.kids where away(k.k, q) { print(k.k) }
+//! line 6:1
+//! this loop walks `P.kids` and changes `K.up`
+=== a mistake in one part, and the other one leaves
+table A { n: int }
+fn go(t: int) {
+  var e = new A(1)
+  clear A; commit
+  if t > 1 {
+    e = new A(30)
+    print(nobody)
+  } else {
+    return
+  }
+  print(e.n)
+}
+go(2)
+//! line 7:11
+//! there is nothing called `nobody` here
+//0 may have been deleted
+=== also in an `attempt` whose `else` leaves
+table A { n: int }
+fn go(t: int) {
+  var e = new A(1)
+  clear A; commit
+  for i in 0..3 {
+    attempt {
+      e = new A(17)
+      if t > i { reject }
+      print(nobody)
+    } else {
+      break
+    }
+    print(e.n)
+    clear A; commit
+  }
+}
+go(2)
+//! line 9:13
+//! there is nothing called `nobody` here
+//0 may have been deleted
