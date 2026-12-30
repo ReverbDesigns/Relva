@@ -45,7 +45,7 @@ jobs:
         run: node tests/rounds.mjs $((GITHUB_RUN_NUMBER * 10000)) 3000 100
       - name: The same answers with and without back lists, 1,000 random programs
         run: node tests/follow.mjs $((GITHUB_RUN_NUMBER * 1000)) 1000 50
-      - name: Lists with several keys sort like the model, 400 random programs
+      - name: Lists with several keys sort like the model, 600 random programs
         run: node tests/sort.mjs $((GITHUB_RUN_NUMBER * 1000)) 600 40
   linux-calls:
     runs-on: ubuntu-latest
