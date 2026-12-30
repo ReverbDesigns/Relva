@@ -2,7 +2,9 @@
 import fs from 'node:fs'; import path from 'node:path'; import assert from 'node:assert/strict'; import { fileURLToPath } from 'node:url'; import v8 from 'node:v8'; import vm from 'node:vm'; import { Worker } from 'node:worker_threads';
 import { check, compile, formatError } from '../src/relva.js'; import { emitJs } from '../src/emit_js.js'; import { dice } from './random/common.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url)), read = f => fs.readFileSync(path.join(here, f)), glue = read('../src/glue.js').toString(), crew = read('../src/crew.js').toString(), b64 = b => Buffer.from(b).toString('base64'), RUNTIMES = { normal: read('../runtime/rt.wasm'), checking: read('rt-check.wasm') };
-v8.setFlagsFromString('--expose-gc'); const gc = vm.runInNewContext('gc'), collect = async () => { for (let i = 0; i < 3; i++) { await new Promise(setImmediate); gc(); } await new Promise(setImmediate); }; // really throws away the rows that nothing refers to
+v8.setFlagsFromString('--expose-gc'); const gc = vm.runInNewContext('gc'), told = new FinalizationRegistry(tell => tell()), collect = async () => { // really throws away the rows that nothing refers to, and waits until Node has reported an object that was forgotten just now
+  let heard = false; (() => told.register({}, () => heard = true))(); for (let i = 0; i < 3 || !heard && i < 200; i++) { await new Promise(i < 20 ? setImmediate : r => setTimeout(r, 5)); gc(); } await new Promise(setImmediate);
+};
 // `$end` gives the number of memory blocks that are still in use after the program let go of everything, `$places` how many places for rows JavaScript has taken so far
 const load = async (src, runtime = 'normal', more = {}) => {
   const r = compile(src, { js: true, leaks: true, ...more }); if (!r.ok) throw new Error(r.errors.map(e => formatError(src, e)).join('\n')); const x = emitJs({ js: r.prog.js, bytes: r.bytes, data: r.data, files: r.files.map(f => f.name), leftOut: r.ck.leftOut, trials: r.trials }, { name: 'test.rv', crew, glue: glue.replace('return Object.freeze(world);', 'world.$end = () => { P.fini(); return Number(rt.rt_blocks()) - (data.length ? 1 : 0); }; world.$places = () => rt.rt_root_count(); return Object.freeze(world);'), runtime: RUNTIMES[runtime], base64: b64 });
@@ -241,13 +243,17 @@ pub fn sizes(xs: [text], ys: [[int]]) -> int = sum(x.len for x in xs) + sum(y.le
 pub fn long_text(n: int) -> text = "é".repeat(n)`); const w = await start(), xs = Array.from({ length: 60000 }, (_, i) => 'text number ' + i), ys = xs.map((_, i) => [i]); assert.equal(w.sizes(xs, ys), xs.join('').length + 60000);
   w.make(120000); const rows = w.all_rows(); assert.equal(rows.length, 120000); for (let i = 0; i < 120000; i += 997) assert.equal(rows[i].n, i); assert.equal(w.long_text(3000000).length, 3000000); assert.equal(w.sizes(['x'.repeat(5000000)], []), 5000000); assert.equal(w.$end(), 0);
 });
+await test('a world that is thrown away doesn’t keep others from hearing of forgotten rows', async load => {
+  const { start } = await load('pub table P { n: int }\npub fn add(n: int) -> P = new P(n)\npub fn rows() -> [P] = [p for p in P]'); let w = await start(); await collect();
+  for (let i = 0; i < 50; i++) w.add(i); await new Promise(setImmediate); gc(); w = null; gc(); await new Promise(r => setTimeout(r, 10)); // its rows are found gone, and then the world is, before anybody was told. That used to silence Node for good
+  const other = await start(); for (let i = 0; i < 50; i++) other.add(i); for (let round = 0; round < 6; round++) { await collect(); assert.equal(other.rows().length, 50); } await collect(); assert.ok(other.$places() <= 100, `${other.$places()} places for 50 rows`); assert.equal(other.$end(), 0);
+});
 await test('rows that JavaScript forgot give their places back', async load => {
   const { start } = await load(`pub table P { n: int, next: P? }
 pub fn add(n: int) -> P = new P(n, none)
 pub fn all_rows() -> [P] = [p for p in P]
 pub fn drop_odd() { for p in P where p.n % 2 == 1 { delete p }; commit }`); const w = await start(), kept = []; for (let i = 0; i < 400; i++) { const p = w.add(i); if (i % 40 === 0) kept.push(p); }
   await collect(); const before = w.$places(); assert.ok(before <= 401); for (let round = 0; round < 8; round++) { let s = 0; for (const p of w.all_rows()) s += p.n; assert.equal(s, round < 4 ? 79800 : 39800); await collect(); if (round === 3) w.drop_odd(); kept.forEach((p, i) => assert.equal(p.n, i * 40)); } // the same places serve again and again
-  for (let i = 0; i < 200 && w.$places() > 810; i++) { await new Promise(r => setTimeout(r, 10)); await collect(); } // Node hears of forgotten rows some time after they are gone, and on a busy computer that takes longer
   assert.ok(w.$places() <= 810, `${w.$places()} places for 400 rows`); assert.equal(w.all_rows()[20], kept[1]); assert.equal(w.$end(), 0);
 });
 await test('rows against a model, through thousands of deletions', async load => {
