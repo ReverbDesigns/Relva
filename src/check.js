@@ -1239,15 +1239,16 @@ export class Checker {
     this.load(m);
     this.doubts.length = m.doubts;
   }
+  // Two ways come together. One that has left doesn't count. One with a mistake only counts if no other gets here
   join(a, b) {
-    if (a.dead && !(b.dead && a.dead === BROKEN)) return this.load(b);
-    if (b.dead) return this.load(a);
+    const way = s => (s.dead === BROKEN ? 1 : s.dead ? 0 : 2);
+    if (way(a) !== way(b)) return this.load(way(a) > way(b) ? a : b);
     this.fx.weak = new Map(a.weak);
     for (const [v, at] of b.weak) {
       const other = a.weak.get(v);
       this.fx.weak.set(v, at && other ? new Set([...at, ...other]) : at || other || false);
     }
-    this.fx.dead = false;
+    this.fx.dead = a.dead;
   }
   // `f` looks at a part of an expression that may not run at all, such as the right side of `and`, or what a list is made
   // of. So what is in doubt before it stays in doubt after it, and a `return` in it doesn't end the function
@@ -1871,6 +1872,7 @@ export class Checker {
       );
     const b = s.els ? this.block(s.els, null, false) : null,
       dead = ends && this.fx.dead;
+    if (cut && dead) after.dead = BROKEN;
     if (!ends || (cut && dead)) this.join(after, this.save());
     this.fx.dead = cut && dead ? BROKEN : dead; // the program only goes on after it if one of the two blocks does
     return { s: 'Attempt', a, b };
@@ -2721,7 +2723,6 @@ export class Checker {
       : null;
     const s2 = this.save();
     this.join(s1, s2);
-    this.fx.dead = s1.dead && s2.dead;
     const soft = asStmt ? undefined : this.softIn([then.val, els.val]),
       t = asStmt ? (this.fx.dead ? NEVER : UNIT) : this.merge([then, els], want, [e.pos, e.pos], open);
     return { h: 'If', conds, then, els, t, soft };
@@ -2764,9 +2765,7 @@ export class Checker {
     this.exhaust(x.t, seen, e.pos);
     let st = ends[0];
     for (const s of ends.slice(1)) {
-      this.load(st);
       this.join(st, s);
-      this.fx.dead = st.dead && s.dead;
       st = this.save();
     }
     this.load(st);

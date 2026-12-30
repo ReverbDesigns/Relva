@@ -89,7 +89,7 @@ export function write(p) {
       case 'look': x.at = put(d, `if let x = ${x.v} { ${sum(isS(x.v) ? 'x.a' : 'x')} } else { s += 1 }`); break;
       case 'if': x.at = put(d, `if ${flips(x)} {`); block(x.a, d + 1); if (x.b) { put(d, '} else {'); block(x.b, d + 1); } put(d, '}'); break;
       case 'match': x.at = put(d, x.on ? `match ${flips(x).replace('ed(', 'ed_to(')} {` : 'match t % 3 {'); x.arms.forEach((a, i) => { put(d + 1, `${i < 2 ? i : '_'} => {`); block(a, d + 2); put(d + 1, i < 2 ? '};' : '}'); }); put(d, '}'); break;
-      case 'ask': x.at = put(d, 's += attempt {'); block(x.body, d + 1); put(d + 1, 'reject s'); put(d, '}'); break;
+      case 'ask': x.at = put(d, 's += attempt {'); block(x.body, d + 1); put(d + 1, 'reject s'); put(d, '}'); put(d, 's = s % 9973'); break;
       case 'for': x.at = put(d, `for i in 0..${x.n} {`); block(x.body, d + 1); put(d, '}'); break;
       case 'while': x.at = put(d, `while ${flips(x)} {`); block(x.body, d + 1); put(d, '}'); break;
       case 'true': x.at = put(d, 'while true {'); block(x.body, d + 1); put(d, '}'); break;
@@ -129,7 +129,7 @@ export function run(p) {
       case 'hand': { const r = of(get(x.v)); if (clears(x.how, ask)) rows.delete(r); env.v[x.v] = fresh(x.v, r.n + 5); break; }
       case 'try': { const was = save(); all(x.a, ask); if (!flip()) { all(x.b, ask); break; } back(was); return all(x.or, ask); }
       case 'look': if (there(x.v)) add(num(x.v)); else env.s += 1; break; case 'if': wipes(x, ask); return flip() ? all(x.a, ask) : x.b && all(x.b, ask); case 'match': wipes(x, ask); return all(x.arms[Math.min(env.t % 3, 2)], ask);
-      case 'ask': { const was = save(); all(x.body, true); const q = env.s; back(was); env.s += q; break; }
+      case 'ask': { const was = save(); all(x.body, true); const q = env.s; back(was); env.s = (env.s + q) % 9973; break; }
       case 'for': case 'while': case 'true': for (let i = 0; ; i++) { if (left-- < 0) throw new Long(); if (x.k === 'while') wipes(x, ask); if (x.k === 'for' ? i >= x.n : x.k === 'while' && !flip()) return; const how = all(x.body, ask); if (how === 'break') return; if (how === 'return') return how; }
       default: return x.k;
     }

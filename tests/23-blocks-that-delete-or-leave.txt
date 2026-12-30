@@ -185,3 +185,87 @@ go(2)
 //! line 9:13
 //! there is nothing called `nobody` here
 //0 may have been deleted
+=== a mistake in front of a `match`, and the arm that deletes leaves the loop
+table A { n: int }
+fn wiped(mut t: int) -> bool { clear A; commit; return t % 3 > 0 }
+var e = new A(2)
+var t = 914
+var s = 0
+for i in 0..1 {
+  e = no19()
+  match t % 3 {
+    0 => { };
+    1 => { break };
+    _ => {
+      attempt { } else { if wiped(mut t) { } }
+      break
+    }
+  }
+  s = (s * 31 + e.n) % 9973
+}
+//! line 7:7
+//! there is no function called `no19`
+//0 may have been deleted
+=== the same with `if`
+table A { n: int }
+fn wiped(mut t: int) -> bool { clear A; commit; return t % 3 > 0 }
+var e = new A(2)
+var t = 914
+var s = 0
+for i in 0..1 {
+  e = no19()
+  if t % 3 > 0 { if t % 3 == 1 { } else { break } } else {
+    if wiped(mut t) { }
+    break
+  }
+  s = (s * 31 + e.n) % 9973
+}
+//! line 7:7
+//! there is no function called `no19`
+//0 may have been deleted
+=== but if it goes on behind the arm that deletes, the row is still in doubt
+table A { n: int }
+fn wiped(mut t: int) -> bool { clear A; commit; return t % 3 > 0 }
+var e = new A(2)
+var t = 914
+var s = 0
+for i in 0..1 {
+  e = no19()
+  match t % 3 {
+    0 => { };
+    _ => {
+      attempt { } else { if wiped(mut t) { } }
+    }
+    }
+  s = (s * 31 + e.n) % 9973
+}
+//! line 7:7
+//! there is no function called `no19`
+//! line 14:19
+//! `e` may have been deleted by a `commit`
+=== and every way that goes on counts, not only the first one
+table A { n: int }
+fn flip(mut t: int) -> bool { t = (t * 17 + 5) % 1009; return t % 3 > 0 }
+fn wiped(mut t: int) -> bool { clear A; commit; return flip(mut t) }
+fn go(mut d: A, mut e: A, mut t: int) -> int {
+  var s = 0
+  if let x = d { s = (s * 31 + x.n) % 9973 } else { s += 1 }
+  while wiped(mut t) {
+  }
+  match t % 3 {
+    0 => {
+      d = new A(5)
+    };
+    1 => {
+      return s
+    };
+    _ => {
+    }
+  }
+  return s
+}
+//! line 6:14
+//! `if let` needs something that can be `none`
+//! line 19:3
+//! `d` may have been deleted by a commit, but it is handed back
+//! `e` may have been deleted by a commit, but it is handed back
