@@ -39,8 +39,8 @@ jobs:
         run: node tests/still.mjs $((GITHUB_RUN_NUMBER * 1000)) 400 40
       - name: After a commit, rows that nothing deletes are still there, and all others have to be checked
         run: node tests/stays.mjs $((GITHUB_RUN_NUMBER * 1000)) 400 40
-      - name: Loops over back lists visit the rows that were there at the start, 600 random programs
-        run: node tests/walks.mjs $((GITHUB_RUN_NUMBER * 1000)) 600 60
+      - name: Loops over back lists visit the rows that were there at the start, 400 random programs
+        run: node tests/walks.mjs $((GITHUB_RUN_NUMBER * 1000)) 400 100
       - name: Which rows are there in a loop? 3,000 random programs, compared with every way through them
         run: node tests/rounds.mjs $((GITHUB_RUN_NUMBER * 10000)) 3000 100
       - name: The same answers with and without back lists, 1,000 random programs
