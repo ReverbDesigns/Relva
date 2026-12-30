@@ -309,6 +309,25 @@ export class Lower {
       );
     });
   }
+  copied(P, x, f) {
+    // goes through a list whose rows may get another place meanwhile, or leave it. So it notes them all first
+    const n = this.used(x);
+    this.iff(n, () => {
+      const size = this.tmp(B('mul', 'i64', this.ext(n), J(4))),
+        p = this.call('rt_alloc', 'p', [size]),
+        at = i => ({ k: 'ea', t: 'p', p, i, st: 4 }),
+        k = this.loc('i32');
+      this.set(k, I(0));
+      this.eachIn(P, x, r => {
+        this.st('r', at(k), 0, r);
+        this.set(k, B('add', 'i32', k, I(1)));
+      });
+      this.push();
+      this.frames.at(-1).push({ fn: 'rt_free', l: [p, size] });
+      this.forN(this.tmp({ ...k }), i => f(this.tmp({ k: 'ld', t: 'r', w: 'r', p: at(i), off: 0 })), 'i32');
+      this.pop();
+    });
+  }
   pack(p, n, q, moved) {
     // copies the rows from p to q, or to where they are, without the holes. `moved` hears of each row: its old place,
     // and its new one
@@ -2293,12 +2312,15 @@ export class Lower {
         this.eachIn(pool, this.tmp(CO(list, row)), each);
         return;
       }
-      // something in the loop may change the list, or move it. So the row that comes next is picked before each round,
-      // and the one after it is looked up from there, wherever that row is by then
+      const x = this.tmp(CO(list, row));
+      if (eff.writes.has(g.f.link)) return this.copied(pool, x, each);
+      // Something in the loop may add to the list, or move it to another place. So the row that comes next is picked
+      // before each round, and the one after it is looked up from there, wherever that row is by then. New rows are at
+      // the end, both of the list and of their table. So the first one that wasn't there at the start ends the loop
       const r = this.loc('r'),
         nx = this.loc('r'),
         i = this.loc('i32'),
-        x = this.tmp(CO(list, row));
+        most = eff.news.has(R.d) ? this.tmp({ ...R.n }) : null;
       this.set(i, I(0));
       this.set(r, NIL);
       this.iff(this.used(x), () => {
@@ -2309,6 +2331,7 @@ export class Lower {
       this.blk(end =>
         this.loop(top => {
           this.brif(cmp('eq', r, NIL), end);
+          if (most) this.brif(cmp('ge', r, most), end);
           this.emit({ s: 'call', f: this.afterFn(g.f.link), args: [r, i], rets: [nx.id, i.id] });
           each(this.tmp({ ...r }));
           this.set(r, nx);

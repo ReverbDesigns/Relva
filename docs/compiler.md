@@ -125,6 +125,7 @@ Deleting the flock takes the bird along, because `flock: Flock` has no `?`. Noth
 | In a loop, a row needs no check if every round brings one back | `check.js`: `begins()`, `ends()`, and a further look in `checkFiles()` | | `19-loops.txt`, `stays.mjs`, `rounds.mjs` |
 | A deleted row takes along what needs it, and every link is repaired | `check.js`: `dies()`, `takesAlong()` | `lower.js`: `genCascade()`, `genCommit()`, `repair()` | `02-tables.txt`, `14-cascade.txt`, `fuzz.mjs` |
 | No row of a `lasting` table is ever deleted, except in a question that takes it back | `check.js`: `settleDeletions()`, `happening()`, `mustLast()` | | `03-refused.txt`, `17-handed-over.txt`, `stays.mjs` |
+| A loop over a `back` list visits the rows that were there when it began | | `lower.js`: `gen()`, `copied()` | `24-loops-over-back-lists.txt`, `walks.mjs` |
 | `reject` takes back every change | `check.js`: `eAttempt()`, `sReject()` | `lower.js`: `undoOf()`, `touch()`, `tryOut()` | `08-undo.txt`, `fuzz.mjs`, `trials.mjs` |
 | A `commit` that is only tried shows what a real one would | `check.js`: `sCommit()` | `lower.js`: `genHide()`, `purge()` | `16-trial-commits.txt`, `trials.mjs` |
 | A `par for` gives the same answer on any number of cores | `check.js`: `independent()` | `lower.js`: `sFor()`, `apart()`; `split.js` | `parallel.mjs`, `along.mjs` |
