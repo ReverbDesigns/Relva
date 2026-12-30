@@ -6,10 +6,17 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 10
     steps:
+      # The run is only green if each version really ran and printed what is expected of it
       - run: |
           uname -mrs
           curl -sSfO "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/repro.js"
-          for v in 18 20 22 24 25 26; do
-            echo "--- $(npx -y node@$v -v)"
-            npx -y node@$v --expose-gc repro.js
+          for want in 18:false 20:false 22:false 24:false 25:true 26:true; do
+            v=${want%:*}
+            is=$(npx -y node-bin-darwin-arm64@$v -v)
+            out=$(npx -y node-bin-darwin-arm64@$v --expose-gc repro.js)
+            echo "--- $is"
+            echo "$out"
+            case $is in v$v.*) ;; *) echo "this isn't Node $v"; exit 1 ;; esac
+            [ "$out" = "before: true
+          after: ${want#*:}" ] || { echo "expected after: ${want#*:}"; exit 1; }
           done
