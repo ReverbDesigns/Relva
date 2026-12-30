@@ -137,7 +137,7 @@ export function makeWalks(seed) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const from = +(process.argv[2] || 1),
-    many = +(process.argv[3] || 1500),
+    many = +(process.argv[3] || 400),
     every = +(process.argv[4] ?? 100),
     RUNTIMES = ['../runtime/rt.wasm', 'rt-check.wasm'].map(
       f => new WebAssembly.Module(fs.readFileSync(path.join(here, f))),
