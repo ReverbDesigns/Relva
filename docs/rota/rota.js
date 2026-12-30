@@ -61,6 +61,9 @@ const WHY = {
 const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)),
   a_ = s => `${/^[aeiou]/i.test(s) ? 'an' : 'a'} ${s}`;
 let modules, crew;
+// Rows that JavaScript forgot. One registry for all worlds, because it must never be thrown away itself: if that happens
+// between finding its rows gone and telling it, Node 22 tells no registry anything any more
+const lost = new FinalizationRegistry(({ T, place }) => T.lose(place));
 // What a row knows about itself: its table, its place in the list of links in use, and its number as of the last look.
 // Only `tableOf`, `number` and `forget` can see it, and no page can reach those
 let tableOf, number, forget;
@@ -244,13 +247,13 @@ export async function start({
         Row: { [t.name]: class extends Held {} }[t.name],
       },
       me = T.Row.prototype;
-    T.lost = new FinalizationRegistry(place => {
+    T.lose = place => {
       const n = where(place);
       if (T.at.get(n) === T.live.get(place)) T.at.delete(n);
       T.live.delete(place);
       rt.rt_root_set(place, NONE);
       T.free.push(place);
-    });
+    };
     const see = (name, get) =>
       Object.defineProperty(me, name, {
         get,
@@ -318,7 +321,7 @@ export async function start({
           const x = ref.deref();
           if (x) {
             forget(x);
-            T.lost.unregister(x);
+            lost.unregister(x);
             T.free.push(place);
           }
         }
@@ -336,7 +339,7 @@ export async function start({
       ref = new WeakRef(x);
     T.live.set(place, ref);
     T.at.set(n, ref);
-    T.lost.register(x, place, x);
+    lost.register(x, { T, place }, x);
     return Object.preventExtensions(x); // what a page hangs on a row would vanish with the object, so it isn't allowed
   };
   const text = p => (p ? chars(p + 8, mem().getInt32(p + 4, true)) : ''),

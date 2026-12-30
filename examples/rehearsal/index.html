@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dress Rehearsal</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230e2721'/%3E%3Cg fill='none' stroke-linecap='round' stroke-linejoin='round' stroke='%2395d2c3' stroke-width='5'%3E%3Cpath d='M7.7 26.2L10 12C10.8 7.6 13.9 5.2 17.6 5.2'/%3E%3Cpath stroke='%230e2721' stroke-width='6' d='M16.6 14.4L11.8 19.2L16.6 24'/%3E%3Cpath stroke='%234fa491' d='M19 19L25 26'/%3E%3Cpath stroke-width='3' d='M16.6 14.7L12.1 19.2L16.6 23.7'/%3E%3Cpath stroke-linecap='butt' d='M17.4 5.2H17.6A7 7 0 0 1 17.6 19.2H14'/%3E%3C/g%3E%3Ccircle cx='7.7' cy='26.2' r='3' fill='%23ec7435'/%3E%3C/svg%3E"><link rel="apple-touch-icon" href="../icon.png">
+<meta name="description" content="An agent wants to delete a customer. Say yes, and see what would go with it: everything really happens, and then it is undone. Take admin rights away one by one, combine the plans of five agents, and find the step that breaks a rule.">
+<meta property="og:title" content="Delete this customer? Try it first."><meta property="og:description" content="Every plan really runs, shows what it would break, and is taken back. Made with Relva, a language with undo built in.">
+<meta property="og:type" content="website"><meta property="og:url" content="https://reverbdesigns.github.io/Relva/rehearsal/"><meta property="og:image" content="https://reverbdesigns.github.io/Relva/rehearsal/card.png"><meta name="twitter:card" content="summary_large_image">
+<style>
+*{box-sizing:border-box}
+:root{--ink:#142f30;--paper:#faf7ed;--fire:#fa6338;--line:#abae9e;--yellow:#ffcb55;--red:#9c3115;--green:#126549}
+body{margin:0;background:var(--paper);color:var(--ink);font:1.125rem/1.45 Arial,Helvetica,sans-serif}
+body,button,summary,select{overflow-wrap:anywhere}
+.frame{width:min(90%,1230px);margin:auto;min-height:100svh;display:flex;flex-direction:column}
+header,footer,.row,.brand,nav,.actions,.item,.band{display:flex;align-items:center;gap:1rem;flex-wrap:wrap}
+header,footer,.row,.item,.band{justify-content:space-between}
+header{padding:1.6rem 0;border-bottom:2px solid}
+.brand{font-size:1.48rem;font-weight:800;letter-spacing:-.055em;gap:.55rem}
+.brand svg{width:2.2rem}
+nav{font-size:1rem;font-weight:bold;gap:1.3rem}
+nav span{display:inline-flex;align-items:center;gap:.5rem}
+nav b{width:1.85rem;height:1.85rem;display:grid;place-items:center;border:1.5px solid;border-radius:50%;font-size:.95rem}
+nav [aria-current] b{background:var(--ink);color:white}
+nav [aria-current]{text-decoration:underline;text-underline-offset:5px}
+main{flex:auto;display:grid;align-content:center;padding:clamp(2rem,6vh,6rem) 0;outline:none}
+footer{border-top:1px solid var(--ink);padding:1.25rem 0 1.7rem;font-size:1rem}
+footer strong{display:flex;align-items:center;gap:.55rem}
+footer i{display:inline-block;width:.7rem;height:.7rem;border-radius:50%;background:var(--green)}
+button,select,summary{color:inherit;font:inherit;cursor:pointer;touch-action:manipulation}
+button,select{border:2px solid var(--ink);background:transparent;padding:.62em 1em;min-height:2.75rem;font-weight:bold;border-radius:.38rem;line-height:1.25;max-width:100%}
+button:hover,summary:hover{background:#ebe6d6}
+button:active{transform:translateY(1px)}
+button:focus-visible,select:focus-visible,summary:focus-visible{outline:4px solid #0860ae;outline-offset:4px}
+button:disabled{opacity:.6;cursor:default}
+.main{background:var(--ink);color:#fff}
+.main:hover{background:#29514e}
+.hot{background:var(--fire);color:#161d1b}
+.hot:hover{background:#ff835f}
+.link{border:0;text-decoration:underline;text-underline-offset:4px;padding:.3rem;font-size:1rem}
+.grid{display:grid;grid-template-columns:1.1fr 1fr;gap:5%;align-items:center}
+.grid>*{min-width:0}
+.eyebrow{font-size:.9rem;font-weight:800;letter-spacing:.12em;text-transform:uppercase;display:flex;align-items:center;gap:.65rem}
+.eyebrow:before{content:"";height:.22em;width:1.8em;background:var(--fire)}
+h1,h2,h3,p,figure{margin:0}
+h1{font-size:clamp(3.7rem,6.5vw,6rem);letter-spacing:-.057em;line-height:.98;margin:1.55rem 0 1.65rem;text-wrap:balance}
+h2{font-size:clamp(2rem,3.8vw,3.6rem);line-height:1.04;letter-spacing:-.055em;margin:.8rem 0 1rem}
+h3{font-size:1.36rem;line-height:1.18;letter-spacing:-.03em;margin:.9rem 0}
+.lead{font-size:clamp(1.3rem,1.8vw,1.65rem);line-height:1.42;max-width:34ch;letter-spacing:-.022em}
+mark{display:inline-block;max-width:100%;color:inherit;background:var(--yellow);padding:0 .12em}
+.hero .actions{margin-top:2.2rem}
+.hero button{font-size:1.16rem;min-height:3.6rem;flex:1 1 auto}
+.actions{gap:.7rem;margin:1.2rem 0 .3rem}
+.art{width:100%;display:block}
+.art svg{width:100%;display:block}
+.small,small{font-size:1rem}
+.hint{margin-top:1rem;font-size:1rem;color:#405553}
+.sheet{border-block:2px solid var(--ink);padding:1rem 0}
+.item{border-top:1px solid var(--line);padding:.8rem 0;gap:.55rem}
+.item>div{flex:1 1 10rem}
+.status{border-left:6px solid var(--green);background:#e4eedf;padding:1rem;margin:.9rem 0}
+.status.bad{border-color:var(--red);background:#fae5d8}
+.status b{display:block;margin-bottom:.25rem}
+summary{font-weight:bold;min-height:2.8rem;line-height:1.35;padding:.65rem .15rem}
+details{border-top:1px solid var(--line);margin:.55rem 0}
+details p,.detail{padding:.3rem 0}
+.huge{white-space:nowrap;font-size:clamp(4rem,9vw,8rem);letter-spacing:-.08em;font-weight:bold;line-height:1}
+.key{width:2.4rem;flex:none}
+.keys button[aria-pressed=true]{background:var(--yellow)}
+.keys .item{justify-content:flex-start}
+.keys .item span{flex:1 1 8rem}
+.keys button{min-width:7rem}
+.count{display:flex;align-items:center;gap:1.2rem}
+.count h3{margin:0;max-width:9em;font-size:1.5rem}
+.stage{padding-top:1.6rem;align-content:start}
+.band{margin-bottom:1.3rem}
+.band h1{font-size:clamp(2.3rem,4vw,3.7rem);margin:0}
+.workspace{display:grid;align-items:start;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:4%}
+#shelf,#proof{border-top:2px solid}
+#proof{min-width:0;padding:.6rem .15rem}
+#list{max-height:65vh;overflow:auto;padding:.3rem .5rem .5rem;overscroll-behavior:contain}
+.plan{display:flex;align-items:center;gap:.4rem;border-top:1px solid var(--line);padding:.22rem 0}
+.plan button{font-size:1.04rem}
+.plan button:first-child{user-select:none;-webkit-touch-callout:none;text-align:left;border:0;flex:1;min-width:0;padding:.6rem .4rem}
+.plan small{font-weight:normal;display:block;margin-top:.15rem}
+.plan:has([aria-current]),.plan:has([aria-pressed=true]){background:#ffe5a4}
+.plan button:last-child{min-width:2.75rem;padding:.3em}
+#proof .item button,.actions.small button{font-size:1rem}
+#proof h2{font-size:2rem}
+.mini{display:flex;gap:.65rem;flex-wrap:wrap;font-size:1rem;margin:.7rem 0}
+.mini b{border-bottom:2px solid var(--fire)}
+#proof .actions{margin:.7rem 0}
+#proof .status{max-height:16rem;overflow:auto}
+.tape{padding:.75rem 0}
+.tape button{margin:.25rem;max-width:94%;font-size:1rem}
+ol,ul{padding-left:1.2em}
+select{font-size:1rem}
+@media(max-width:60rem){
+ .grid{grid-template-columns:1.1fr 1fr;gap:4%}
+ .hero .actions{gap:.6rem}
+ .hero button{padding:.6rem;font-size:1.05rem}
+ h1{font-size:clamp(3rem,6.5vw,4.5rem)}
+ .workspace{grid-template-columns:1fr;gap:1rem}
+ #list{max-height:15rem}
+}
+@media(max-width:46rem){
+ .frame{width:89%}
+ header{padding:.8rem 0;gap:.5rem .7rem;min-height:3rem}
+ nav{width:100%;justify-content:space-between;gap:.4rem;font-size:.95rem}
+ nav b{width:1.6rem;height:1.6rem;font-size:.84rem}
+ main{padding:1.6rem 0}
+ .grid{grid-template-columns:minmax(0,1fr);gap:1.6rem}
+ .brand{flex:1}
+ nav{order:3}
+ .link{padding:.3rem 0}
+ .hero{gap:.8rem;display:flex;flex-direction:column;align-items:stretch}
+ .intro{display:contents}
+ .intro .eyebrow{order:0}
+ .intro h1{order:1;margin:0}
+ .art{order:2;align-self:center;width:min(75%,19rem);margin:-.35rem auto}
+ .intro .lead{order:3}
+ .hero .actions{order:4;margin:.45rem 0 .25rem}
+ .intro .hint{order:5;margin-top:.3rem}
+ .lead{font-size:1.25rem}
+ h1{font-size:clamp(2.65rem,11.9vw,4rem)}
+ .hero button{flex-basis:8rem;min-height:3.1rem}
+ .actions{gap:.6rem}
+ footer{gap:.65rem}
+ .item{gap:.5rem}
+}
+.access{display:grid;grid-template-columns:1.1fr 1fr;gap:0 5%;align-items:center}
+.access>*{min-width:0}
+.access .impact{grid-column:2;grid-row:1/4}
+.access h1{margin-bottom:1rem}
+.access .lead{margin-bottom:1.1rem}
+.access .status{min-height:8.2rem}
+#how{background:var(--ink);color:#f6f3e6;padding:clamp(2.4rem,6vw,5rem) 0}
+#how>div{width:min(90%,1230px);margin:auto;display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:2rem 5%;align-items:start}
+#how h2{margin:0 0 1.2rem;font-size:clamp(2.1rem,3.6vw,3.3rem);text-wrap:balance}
+#how p{margin:0 0 1rem;max-width:36em;font-size:1.2rem}
+#how a{color:var(--yellow);font-weight:bold;text-underline-offset:.2em}
+#how a:focus-visible{outline:4px solid var(--yellow);outline-offset:4px}
+#how pre{margin:0;padding:1.3rem 1.4rem;background:#0b2122;border-radius:.4rem;overflow-x:auto;font:.94rem/1.6 ui-monospace,Menlo,Consolas,monospace;tab-size:2}
+#how pre b{color:var(--yellow)}
+main a{color:inherit;font-weight:bold;text-underline-offset:.2em}
+@media(max-width:46rem){
+ .access{display:flex;flex-direction:column;align-items:stretch}
+ .access .eyebrow{display:none}
+ .access h1{font-size:clamp(2.05rem,9.6vw,3.4rem);margin:0 0 .5rem}
+ .access .lead{margin-bottom:.6rem}
+ .access .impact{order:2}
+ .access .keys{order:3}
+ .access .next{order:4}
+ .access .status{min-height:8.4rem;margin:.6rem 0;padding:.75rem .9rem}
+ .huge{font-size:3.6rem}
+ .count h3{font-size:1.25rem}
+ .count{gap:.9rem}
+ .keys .item{padding:.55rem 0}
+ #how>div{width:89%;grid-template-columns:minmax(0,1fr)}
+ #how pre{font-size:.86rem;padding:1rem;white-space:pre-wrap}
+}
+</style>
+<div class="frame">
+<header><div class="brand"><svg viewBox="0 0 42 38" aria-hidden="true"><path fill="#142f30" d="M0 17 16 1h23L23 17ZM0 36 16 20h23L23 36Z"/><path fill="#fa6338" d="M0 17 16 1h23L23 17Z"/></svg>Dress Rehearsal</div>
+<nav aria-label="Progress"><span><b>1</b>Cleanup</span><span><b>2</b>Login</span><span><b>3</b>Explore</span></nav>
+<button class="link" id="restart" hidden>Start over</button></header>
+<main tabindex="-1"><p>Opening Kite Cloud…</p></main>
+<footer><p>Kite Cloud, its customers and its agents are made up.</p><strong><i></i> Runs in your browser, nothing is sent</strong></footer>
+</div>
+<section id="how" tabindex="-1"><div>
+  <div>
+    <h2>The rehearsal is the real thing</h2>
+    <p>Nothing here is predicted. Each time you ask, the plan is carried out: rows are deleted, backups go with them, and the rules look at what is left. Then all of it is taken back.</p>
+    <p>Asking and doing call the same function, <code>carry_out</code>. So a preview can’t promise one thing and the real run do another.</p>
+    <p>The tables, the 21 kinds of steps and the rules are <a href="https://github.com/ReverbDesigns/Relva/tree/main/examples/rehearsal">725 lines of Relva</a>, a language with undo built in. <a href="https://reverbdesigns.github.io/Relva/">Try Relva in your browser</a>.</p>
+    <p>It can only take back what is in its tables. An email that has been sent stays sent.</p>
+  </div>
+  <pre>// Does it, looks at the company, and takes everything back.
+pub pure fn rehearse(steps: [int], who: int) -&gt; Answer = <b>attempt</b> {
+  let done = <b>carry_out</b>(steps, who)
+  <b>reject</b> Answer(done.problems, dump(), cost(), done.marks)
+}
+
+// Asks first, and then does it for good.
+pub fn approve(plan: int, who: int) -&gt; [text] {
+  let problems = check(plan, who)
+  if len(problems) &gt; 0 { return problems }
+  let done = <b>carry_out</b>(steps_of(plan), who)
+  assert(len(done.problems) == 0, "not as rehearsed")
+  return []
+}</pre>
+</div></section>
+<template id="art"><svg viewBox="0 0 530 470" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+<defs>
+ <pattern id="dots" width="6" height="6" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.15" fill="#142f30"/></pattern>
+ <pattern id="slats" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(32)"><path d="M0 0V7" stroke="#142f30" stroke-width="3"/></pattern>
+ <g id="rack" stroke="#142f30" stroke-width="3" stroke-linejoin="round"><path d="M0 0h105l26 12v32H26L0 31Z" fill="#142f30"/><path d="M0 0h105l26 12H26Z" fill="#fffaf0"/><path d="M26 12h105v32H26Z" fill="#e5e5d4"/><path d="M80 24h38m-38 7h38"/><circle cx="42" cy="28" r="5" fill="#ff6438"/><circle cx="58" cy="28" r="3" fill="#142f30"/></g>
+</defs>
+<circle cx="268" cy="235" r="193" fill="#ffcb55"/>
+<g fill="#faf7ed" stroke="#142f30" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.5">
+ <path d="M26 171h120c-2-14-10-21-26-21-4-35-56-38-64-2-19-2-28 6-30 23Z"/>
+ <path d="M50 182h55m-8 11h25M385 110h117q-4-22-27-20c-4-32-53-35-58 2q-26-4-32 18Z"/>
+ <path d="M462 121h22M130 81q11-3 19 6 2-13 15-17m-61 38q8-4 16 4 1-8 9-12m246 60q11-7 21 0 0-9 12-17" fill="none"/>
+ <path d="M22 408H497M62 421h86m273 0h43"/>
+</g>
+<ellipse cx="266" cy="413" rx="155" ry="19" fill="url(#dots)"/>
+<use href="#rack" x="45" y="363"/><use href="#rack" x="45" y="328"/>
+<g transform="translate(493 0) scale(-1 1)"><use href="#rack" y="363"/><use href="#rack" y="328"/><use href="#rack" y="293"/></g>
+<g fill="none" stroke="#142f30" stroke-linecap="round" stroke-linejoin="round" stroke-width="4">
+ <path d="M254 4v68m29-68v68M242 72h53v19l-16 23h-21l-16-23Z" fill="#142f30"/>
+ <path d="M242 65h53v25h-53Z" fill="#ff6438"/><path d="m243 86 15-20m-1 24 18-24m-2 24 17-23" stroke-width="7"/>
+ <path d="M268 112v9a15 15 0 1 1-15 15" stroke-width="9"/>
+ <path d="m267 144-103 100m103-100 115 100"/>
+ <g transform="rotate(-7 268 276)">
+  <path d="M149 214h179l58 30v104H199l-50-31Z" fill="#142f30"/>
+  <path d="M149 214l52 27v108l-52-30Z" fill="#df4826"/>
+  <path d="M150 214l50 27v108l-50-30Z" fill="url(#dots)"/>
+  <path d="M201 241h185v108H201Z" fill="#ff6438"/>
+  <path d="M139 208v25l56 30h200v-27l-57-28Z" fill="#f66135"/>
+  <path d="M139 208h199l57 28H195Z" fill="#ff9165"/>
+  <path d="M195 236v26m0-26h200M139 209l56 27"/>
+  <path d="M152 249l47 26v-10l-47-26Z" fill="#142f30"/>
+  <path d="M163 270l23 12v7l-23-12Z" fill="#142f30"/>
+  <path d="M221 282h126v48H221Z" fill="#fffaf0" stroke-width="3"/>
+  <path d="M236 295h48m-48 9h37m-37 9h43" stroke-width="3"/>
+  <path d="M304 295v22m6-22v22m6-22v22m6-22v22m9-22v22" stroke-width="3"/>
+  <path d="M302 294v24m23-24v24" stroke-width="1.5"/>
+  <path d="M240 209l55 27v26h29v-26l-52-27Z" stroke-width="2.5" fill="#ffcf74"/>
+  <path d="M157 218l111-73 110 84" stroke-width="5"/>
+  <circle cx="158" cy="217" r="5" fill="#142f30"/><circle cx="377" cy="227" r="5" fill="#142f30"/>
+ </g>
+ <path d="M218 374v12m23-15v24m74-29v15m26-22v13M111 266v41m-11-30 11-11 11 11M421 213v46m-11-35 11-11 11 11" stroke-width="3"/>
+</g>
+</svg></template>
+<script type="module">
+  import { start } from './engine.js'
+  import { parse, catalog, proposals, changes, best, repair, risky, cause, together, stopped } from './questions.js'
+
+  const $ = s => document.querySelector(s), main = $('main')
+  let world, plans, steps, login, selected, bag, day, done, refused, banner
+  const seen = new Map() // every row there ever was, so that a deleted one still has a name
+
+  // ---- names for the numbers
+  const people = { 2: 'Ari', 3: 'Max', 4: 'Sam', 9: 'Kit', 10: 'Jo', 11: 'Lee', 12: 'Ren' }
+  const agents = { 1: 'Cleanup', 5: 'Capacity', 6: 'Reliability', 7: 'Access', 8: 'Releases' }
+  const customers = { 1: 'Old Harbour', 2: 'Kite Cloud', 3: 'Fern Studio', 4: 'Birch Bakery' }
+  const services = { 1: 'Storage', 2: 'Login', 3: 'Mail', 4: 'Billing', 5: 'Old Harbour’s shop', 6: 'Old Harbour’s blog', 7: 'Fern Studio’s gallery', 8: 'Birch Bakery’s orders' }
+  const regions = { 1: 'north', 2: 'south', 3: 'west' }
+  const who = n => people[n] ?? agents[n] ?? 'person ' + n, app = n => services[n] ?? 'service ' + n, region = n => regions[n] ?? 'region ' + n
+  const customer = n => customers[n] ?? 'customer ' + n, data = n => customer(n) + '’s data', days = n => n === 1 ? '1 day old' : n + ' days old', many = (n, one, more = one + 's') => n + ' ' + (n === 1 ? one : more)
+  const row = (table, id) => seen.get(table + ' ' + id) ?? [], on = (table, id) => row(table, id)[2], big = s => s[0].toUpperCase() + s.slice(1)
+
+  function remember(text) {
+    const tables = parse(text)
+    for (const [name, rows] of Object.entries(tables)) for (const r of rows) if (!seen.has(name + ' ' + r[1])) seen.set(name + ' ' + r[1], r)
+    return tables
+  }
+  function step(id) {
+    const [, , , op, x, y, z] = steps.get(id)
+    switch (op) {
+      case 'move': return `Move ${app(x)} to the ${region(y)}`
+      case 'resize': return `Resize ${app(x)} to ${many(y, 'unit')}`
+      case 'power': return `Switch ${app(x)} ${y ? 'on' : 'off'}`
+      case 'deploy': return `Put version ${y} of ${app(on('Deployment', x))} online`
+      case 'rotate': return `Renew the password of ${app(on('Secret', x))}`
+      case 'grant': return `Give ${who(z)} access to ${app(y)}`
+      case 'promote': return y ? `Make ${who(row('Right', x)[3])} an admin of ${app(on('Right', x))}` : `Take ${who(row('Right', x)[3])}’s admin rights for ${app(on('Right', x))} away`
+      case 'revoke': return `Take away ${who(row('Right', x)[3])}’s access to ${app(on('Right', x))}`
+      case 'offboard': return `Take away all of ${who(x)}’s access`
+      case 'replicate': return `Copy ${data(y)} to the ${region(z)}`
+      case 'retire': return `Drop the copy of ${data(on('Replica', x))} in the ${region(row('Replica', x)[3])}`
+      case 'backup': return `Back up ${data(y)} in the ${region(z)}`
+      case 'expire': return `Drop a backup of ${data(on('Backup', x))}, ${days(row('Backup', x)[4])}`
+      case 'restore': return `Restore ${data(on('Backup', x))} from a backup, ${days(row('Backup', x)[4])}`
+      case 'migrate': return `Move ${data(x)} to the ${region(y)}`
+      case 'archive': return `Put an archive of ${data(y)} in the ${region(z)}`
+      case 'limit': return `Set the shared budget to ${y} credits`
+      case 'depend': return `Make ${app(y)} need ${app(z)}`
+      case 'unlink': return `Let ${app(on('Dependency', x))} run without ${app(row('Dependency', x)[3])}`
+      case 'remove': return `Remove ${app(x)}`
+      case 'delete': return `Delete the customer ${customer(x)}`
+    }
+  }
+  /** A row in words. */
+  function words(line) {
+    const [table, id, a, b, c, d, e, f] = parse(line)[line.split(' ')[0]][0]
+    switch (table) {
+      case 'Agent': return `${who(id)}, ${a ? 'a person' : 'an agent'}${b ? '' : ', account closed'}`
+      case 'Region': return `The ${region(id)}, room for ${many(a, 'unit')}`
+      case 'Budget': return `The shared budget, ${a} credits a day`
+      case 'Customer': return `${customer(id)}, ${a ? 'paying' : 'not paying'}, ${b ? 'active' : 'inactive'}`
+      case 'Database': return `${data(id)}, in the ${region(b)}, version ${c}`
+      case 'Replica': return `Copy of ${data(a)}, in the ${region(b)}`
+      case 'Backup': return `Backup of ${data(a)}, in the ${region(b)}, ${days(c)}`
+      case 'Vault': return `Archive of ${data(b)}, in the ${region(c)}, ${days(d)}`
+      case 'Service': return `${big(app(id))}, in the ${region(c)}, ${many(d, 'unit')}, ${f ? 'on' : 'off'}`
+      case 'Deployment': return `${big(app(a))}, version ${b}`
+      case 'Right': return `${who(b)}, ${c ? 'admin' : 'member'} of ${app(a)}`
+      case 'Secret': return `Password of ${app(a)}, ${days(c)}`
+      case 'Dependency': return `${big(app(a))} needs ${app(b)}`
+      case 'Audit': return `${step(a)}, approved by ${who(b)}`
+    }
+  }
+  /** A broken rule in words. */
+  function problem(text) {
+    const [rule, , id] = text.split(' ')
+    switch (rule) {
+      case 'remote': return `${big(data(id))} would have no fresh backup in another region`
+      case 'redundancy': return `${big(data(id))} would have no copy in another region`
+      case 'locality': return `${big(app(id))} would use somebody else’s data`
+      case 'capacity': return `${big(app(id))} would be too small for its visitors`
+      case 'release': return `${big(app(id))} would have no version online`
+      case 'credential': return `The password of ${app(id)} would be too old`
+      case 'operator': return `Nobody could manage ${app(id)} any more`
+      case 'outage': return `${big(app(id))} would need something that is off`
+      case 'available': return `${customer(id)} would have nothing running`
+      case 'disabled': return `${who(row('Right', id)[3])} would have access with a closed account`
+      case 'privilege': return `An agent would be an admin of ${app(on('Right', id))}`
+      case 'upstream': return `${big(app(on('Dependency', id)))} would need itself`
+      case 'spend': return 'The shared budget would not be enough'
+      case 'regional': return `The ${region(id)} would have too little room`
+      case 'separation': case 'review': return 'Somebody else has to approve this'
+      case 'retention': return `No archive of ${data(steps.get(+id)[4])} from the last day would be left`
+      case 'invalid': return `“${step(+id)}” isn’t possible at that point`
+      case 'applied': return `“${step(+id)}” has already been done`
+      default: return text
+    }
+  }
+
+  // ---- pieces of the page
+  const button = (id, title, cls = '', attrs = '') => `<button data-do="${id}" class="${cls}" ${attrs}>${title}</button>`
+  const notice = text => text ? `<p class="status" role="status">${text}</p>` : ''
+  function show(n, html) {
+    document.querySelectorAll('nav span').forEach((s, i) => i === n - 1 ? s.setAttribute('aria-current', 'step') : s.removeAttribute('aria-current'))
+    $('#restart').hidden = n === 1 && !html.includes('data-do="login"')
+    main.className = n === 3 ? 'stage' : ''
+    main.innerHTML = html
+    main.focus({ preventScroll: true })
+    scrollTo(0, 0)
+  }
+  function details(r) {
+    const how = e => e.along ? 'Taken along' : e.is === null ? 'Deleted' : e.was ? 'Changed' : 'New'
+    return `<details><summary>${many(r.rows.length, 'changed row')} · ${r.rows.filter(e => e.along).length} taken along</summary>
+      ${r.rows.map(e => `<p class="small"><b>${how(e)}</b> · ${e.was && e.is ? words(e.was) + ' → ' + words(e.is) : words(e.was ?? e.is)}</p>`).join('')}</details>`
+  }
+  function verdict(r) {
+    if (!r.problems.length) return '<p class="status"><b>Allowed</b>All rules hold.</p>'
+    return `<div class="status bad"><b>${stopped(r.problems) ? 'Stopped, only the steps before it are shown' : 'Blocked by the rules'}</b>${r.problems.map(problem).join('<br>')}</div>`
+  }
+  const look = ids => { const r = changes(world, ids); remember(r.state); return r }
+
+  // ---- 1: delete this customer?
+  async function begin() {
+    world = await start()
+    world.generate('small', 0)
+    const company = world.snapshot(), t = remember(company)
+    login = t.Right.filter(r => r[2] === 2 && r[4]).map((r, i) => ({ person: who(r[3]), right: r[1], id: 800 + i }))
+    const source = proposals(company) + 'Plan 700 6 2\nStep 700 700 archive 1 1 3\n' + login.map(a => `Plan ${a.id} 7 5\nStep ${a.id} ${a.id} revoke ${a.right} 0 0`).join('\n')
+    world.propose(source)
+    steps = new Map(parse(source).Step.map(s => [s[1], s]))
+    plans = catalog(source)
+    selected = null; bag = []; day = []; done = new Set(); refused = new Set(); banner = ''
+    show(1, `<section class="grid hero"><div class="intro">
+      <div class="eyebrow">From the cleanup agent</div>
+      <h1>Delete this customer?</h1>
+      <p class="lead">Nobody at ${customer(1)} has logged in for months. Deleting the account would save <mark><b>${look([1]).saved} credits a day.</b></mark></p>
+      <div class="actions">${button('yes', 'Yes, delete it', 'hot')}${button('no', 'No, keep it')}</div>
+      <p class="hint">Make your call. Either way, we’ll try the deletion and undo it.</p>
+    </div><figure class="art">${$('#art').innerHTML}</figure></section>`)
+  }
+  function reveal(yes) {
+    const r = look([1]), all = parse(world.snapshot()).Backup.filter(b => b[2] === 1), gone = r.rows.filter(e => e.along && e.key.startsWith('Backup ')), today = world.daily()
+    show(1, `<section class="grid"><div><div class="eyebrow">You said ${yes ? 'yes' : 'no'}</div>
+      <h1>The backups go too.</h1>
+      <p class="lead">Deleting ${customer(1)} takes its data and ${gone.length} backups with it. The newest is ${days(Math.min(...all.map(b => b[4])))}.</p>
+      ${verdict(r)}
+      <p>This was no guess. The deletion really ran, the rules looked at what was left, and Relva took it all back. <a href="#how">How that works</a></p></div>
+      <div class="sheet"><div class="eyebrow">If ${customer(1)} were deleted</div><h2>${r.saved} credits saved a day</h2>
+      <div class="item">Daily bill <b>${today} → ${r.cost}</b></div>
+      <div class="item">Backups of its data <b>${all.length} → ${all.length - gone.length}</b></div>
+      ${details(r)}<div class="actions">${button('login', 'Next: who runs login? →', 'main')}</div></div></section>`)
+  }
+
+  // ---- 2: who can run login?
+  const key = '<svg class="key" viewBox="0 0 48 32" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="M24 12a11 11 0 1 0 0 8h9v5h6v-5h6v-8Z"/><circle cx="11" cy="16" r="2"/></svg>'
+  function keys() {
+    show(2, `<section class="access"><div><div class="eyebrow">From the access agent</div><h1>Who can run login?</h1>
+      <p class="lead">Take away admin rights, one person at a time, in any order.</p></div>
+      <div class="impact" id="impact" aria-live="polite"></div>
+      <div class="keys">${login.map(a => `<div class="item">${key}<span><b>${a.person}</b></span>${button('key-' + a.id, 'Remove')}</div>`).join('')}</div>
+      <div class="next"><div class="actions">${button('explore', 'Explore Kite Cloud →', 'main')}</div><p class="hint">Each of these requests is fine on its own.</p></div></section>`)
+    redraw()
+  }
+  function redraw() {
+    const r = look(day), left = parse(r.state).Right.filter(x => x[2] === 2 && x[4]).length
+    for (const a of login) {
+      const b = $(`[data-do=key-${a.id}]`), removed = day.includes(a.id)
+      b.textContent = removed ? 'Restore' : 'Remove'
+      b.setAttribute('aria-pressed', String(removed))
+      b.setAttribute('aria-label', `${b.textContent} ${a.person}’s rights`)
+    }
+    $('#impact').innerHTML = `<div class="count"><div class="huge">${left} / ${login.length}</div><h3>people can manage login</h3></div>
+      <div class="status ${r.problems.length ? 'bad' : ''}"><b>${r.problems.length ? 'Blocked by the rules' : 'Allowed'}</b>${
+        left === 0 ? 'Login still runs, but nobody could manage it any more. Give any one of them the rights back.'
+        : left === 1 ? 'Only one person is left. Try removing the last one.'
+        : 'Every running service needs at least one person who can manage it.'}</div>`
+  }
+
+  // ---- 3: everything else
+  function explore() {
+    day = []; bag = []
+    show(3, `<section><div class="band"><h1>On the rehearsal floor</h1><div id="bill"></div></div>
+      <div class="workspace"><div id="shelf">
+      <div class="row"><h3>The agents’ plans</h3><select id="filter" aria-label="Show the plans of"><option value="0">All agents</option>${Object.entries(agents).map(([i, s]) => `<option value="${i}">${s}</option>`).join('')}</select></div>
+      <p class="small">Choose a plan to see what it would do. Use + to combine plans.</p>
+      <div id="list"></div></div>
+      <section id="proof" aria-label="The company and the chosen plan"></section></div></section>`)
+    $('#filter').onchange = fill
+    fill(); render()
+  }
+  const plan = id => plans.find(p => p.id === id), open = id => !done.has(id) && !refused.has(id)
+  function fill() {
+    const old = $('#list').scrollTop, filter = +$('#filter').value
+    const shown = [1, 700, ...login.map(a => a.id), ...plans.map(p => p.id).filter(id => id > 1 && id <= 60 || id > 1000)]
+    $('#list').innerHTML = shown.map(plan).filter(p => open(p.id) && (!filter || p.author === filter)).map(({ id, author, value, ids }) => `<div class="plan">
+      ${button('pick-' + id, `<small>${id > 1000 ? 'You' : agents[author]} · plan ${id} · worth ${value}</small>${step(ids[0])}${ids.length > 1 ? `, and ${many(ids.length - 1, 'more step')}` : ''}`, '', selected === id ? 'aria-current="true"' : '')}
+      ${button('add-' + id, bag.includes(id) ? '−' : '+', '', `aria-pressed="${bag.includes(id)}" aria-label="Combine plan ${id}"`)}</div>`).join('') || '<p>No plans left from this agent.</p>'
+    $('#list').scrollTop = old
+    for (const b of document.querySelectorAll('[data-do^="pick-"]')) {
+      const id = +b.dataset.do.split('-')[1]
+      b.onpointerenter = e => { if (e.pointerType === 'mouse') render(id) }
+      b.onpointerleave = e => { if (e.pointerType === 'mouse') render() }
+    }
+  }
+  function summary(text, cost) {
+    const t = parse(text), count = k => (t[k] ?? []).length
+    return `<div class="mini"><b>${many(count('Customer'), 'customer')}</b><b>${many(count('Service'), 'service')}</b><b>${many(count('Backup'), 'backup')}</b><b>${many(count('Vault'), 'archive')}</b><b>${many(count('Right'), 'right')}</b></div>
+      <details><summary>The whole company · ${cost} credits a day</summary>
+      ${Object.entries(t).filter(([k]) => k !== 'Step' && k !== 'Plan').map(([k, rows]) => `<details><summary>${k} (${rows.length})</summary><p class="small">${rows.map(r => words(r.join(' '))).join('<br>')}</p></details>`).join('')}</details>`
+  }
+  function render(hover) {
+    const root = $('#proof'), today = world.daily(), id = hover ?? selected
+    if (!root) return
+    $('#bill').innerHTML = `<b>Today: ${today} credits a day</b> · ${done.size} approved`
+    if (id) {
+      const { ids } = plan(id), r = look(ids)
+      root.innerHTML = `<div class="eyebrow">If plan ${id} went ahead</div>
+        <h2>${today} → ${r.cost} credits a day</h2>${verdict(r)}
+        ${hover ? '' : `<div class="actions small">${r.problems.length ? button('fix', 'Find the smallest repair', 'main') : button('approve', 'Approve, for good', 'main')}${button('refuse', 'Refuse')}${button('close', 'Back to the company', 'link')}</div>`}
+        ${summary(r.state, r.cost)}${details(r)}<h3>${ids.length > 1 ? 'Steps in order' : 'One step'}</h3>
+        ${ids.map(s => `<div class="item"><div>${step(s)}</div>${hover ? '' : button('step-' + s, day.includes(s) ? 'Take out of my plan' : '+ My plan')}</div>`).join('')}`
+      return
+    }
+    let combined = '<p class="hint">Combine two plans to see whether their order matters, or up to eight to find the best order.</p>'
+    if (bag.length) {
+      const [a, b] = bag.map(plan)
+      combined = `<h3>Combined plans</h3><div class="tape">${bag.map(i => button('add-' + i, `Plan ${i} ×`)).join('')}</div>`
+      if (bag.length === 2) {
+        const t = together(world, a, b), line = (x, y, ok) => `Plan ${x.id}, then plan ${y.id}: ${ok ? 'allowed' : 'blocked'}`
+        combined += `<p><b>${{ order: 'The order matters', any: 'The order doesn’t matter', never: 'They don’t go together' }[t.kind]}</b><br>${line(a, b, t.first)}<br>${line(b, a, t.second)}</p>`
+      }
+      combined += `<div class="actions small">${button('best', 'Find the best order', 'main')}${button('queue', 'Add their steps to my plan')}</div><div id="winner"></div>`
+    }
+    root.innerHTML = `<div class="eyebrow">The company today</div>${notice(banner)}${summary(world.snapshot(), today)}${combined}
+      <h3>My plan · ${many(day.length, 'step')}</h3>
+      <p class="small">Add steps from the agents’ plans, or start with the three requests about login.</p>
+      <div class="actions small">${button('bring', 'Load the login requests')}${day.length ? button('clear', 'Clear', 'link') : ''}</div><div id="day"></div>`
+    if (day.length) showDay()
+  }
+  function showDay() {
+    const r = look(day), bad = r.problems.length > 0
+    $('#day').innerHTML = day.map((s, i) => `<div class="item"><div>${i + 1}. ${step(s)}</div>${button('step-' + s, 'Leave out', '', `aria-label="Leave out step ${i + 1}"`)}</div>`).join('') + verdict(r) + details(r)
+      + `<div class="actions small">${button('risks', 'Find risky steps', 'main')}${bad && !stopped(r.problems) ? button('why', 'What caused this?') : ''}${bad ? button('mend', 'Repair it') : button('save', 'Put it on the list')}</div><div id="answer" aria-live="polite"></div>`
+  }
+
+  // ---- what the buttons do
+  function save(ids) {
+    const id = 1001 + plans.filter(p => p.id > 1000).length, fresh = ids.map((_, i) => id * 100 + i)
+    const text = [`Plan ${id} 1 0`, ...ids.map((s, i) => `Step ${fresh[i]} ${id} ${steps.get(s).slice(3).join(' ')}`)].join('\n')
+    world.propose(text)
+    for (const s of parse(text).Step) steps.set(s[1], s)
+    plans.push({ id, author: 1, value: 0, ids: fresh })
+    selected = id
+  }
+  function mend(ids) {
+    const r = repair(world, ids, plans.filter(p => open(p.id)).flatMap(p => p.ids))
+    day = r.add ? ids.toSpliced(r.at, 0, r.add) : ids.filter(s => !r.drop.includes(s))
+    selected = null
+    banner = r.add ? `The smallest repair is one more step: “${step(r.add)}”, ${r.at ? 'after step ' + r.at : 'first'}. The repaired plan is below.`
+      : day.length ? `The smallest repair is to leave out ${r.drop.map(s => `“${step(s)}”`).join(' and ')}. The rest is below.` : 'No single step repairs this plan. It has to be left out.'
+  }
+  function toggle(list, id, most) {
+    if (list.includes(id)) list.splice(list.indexOf(id), 1)
+    else if (list.length < most) list.push(id)
+    else banner = `No more than ${most} at once. Take one out first.`
+  }
+  function press(what) {
+    const [name, n] = what.split('-'), id = +n
+    banner = ''
+    if (name === 'yes' || name === 'no') return reveal(name === 'yes')
+    if (name === 'login') return keys()
+    if (name === 'key') { toggle(day, id, 3); return redraw() }
+    if (name === 'explore') return explore()
+    if (name === 'best') {
+      const from = performance.now(), r = best(world, bag.map(plan)), ms = performance.now() - from
+      return void ($('#winner').innerHTML = notice(`${r.ids.length ? `Best: plan ${r.ids.join(', then ')}, worth ${r.value}` : 'None of them is allowed'}. It rehearsed ${many(r.tried, 'combination')}${ms >= 1 ? ` in ${Math.round(ms)} ms` : ''}, and the company is as it was.`))
+    }
+    if (name === 'risks') {
+      const [first, ...rest] = risky(world, day)
+      return void ($('#answer').innerHTML = notice(first ? `Each of these is allowed alone, but not together: ${first.ids.map(s => `“${step(s)}”`).join(', then ')}. ${problem(first.problems[0])}.${rest.length ? ` There are ${rest.length} more such orders.` : ''}` : 'No two or three of these steps are allowed alone and blocked together.'))
+    }
+    if (name === 'why') {
+      const [first] = world.probe(day, 2), c = cause(world, day, first)
+      return void ($('#answer').innerHTML = notice(`${problem(first)}. It goes away without ${c.fewest.map(s => `“${step(s)}”`).join(' and ')}.`) + c.alone.map(a => `<p class="small">Without “${step(a.id)}”: ${a.stopped ? 'the rest isn’t possible' : a.gone ? 'solved' : 'still blocked'}</p>`).join(''))
+    }
+    const inPlan = name === 'step' && selected
+    if (name === 'pick') selected = id
+    if (name === 'close') selected = null
+    if (name === 'add') { toggle(bag, id, 8); selected = null }
+    if (name === 'clear') day = []
+    if (name === 'step') toggle(day, id, 10)
+    if (name === 'bring') day = login.map(a => a.id).filter(open)
+    if (name === 'queue') {
+      const ids = [...new Set(bag.flatMap(i => plan(i).ids))]
+      if (ids.length > 10) banner = `These plans have ${ids.length} steps. My plan has room for ten.`
+      else day = ids
+    }
+    if (name === 'fix') mend(plan(selected).ids)
+    if (name === 'mend') mend(day)
+    if (name === 'save') save(day)
+    if (name === 'approve') {
+      const problems = world.approve(selected, 2)
+      if (problems.length) throw Error(problems.join(', '))
+      done.add(selected); day = []
+      banner = `Plan ${selected} is done, by the same function that rehearsed it.`
+    }
+    if (name === 'refuse') { refused.add(selected); banner = `Plan ${selected} is refused. Nothing has changed.` }
+    if (name === 'approve' || name === 'refuse') { bag = bag.filter(open); selected = null }
+    fill(); render()
+    const to = inPlan ? $(`[data-do="${what}"]`) : $('#proof')
+    if (!inPlan) to.tabIndex = -1
+    to?.focus({ preventScroll: true })
+    if (!inPlan && innerWidth < 970) to.scrollIntoView({ block: 'start' })
+  }
+  main.addEventListener('click', e => { const b = e.target.closest('[data-do]'); if (b) press(b.dataset.do) })
+  $('#restart').onclick = begin
+  await begin()
+</script>
+</html>

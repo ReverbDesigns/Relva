@@ -11,6 +11,7 @@ Versions count in hundredths now, because 0.6 sounded closer to finished than it
 * **One false message less.** If a line in a question had a mistake, Relva could also claim that a `lasting` table loses rows there for good.
 * **A missing `}` is found before a `pure fn` too.** The message pointed to `fn` a few lines later, and not to the `{` that is still open.
 * **In VS Code, `and`, `or` and `not` have the colour of a keyword,** and the braces around a value in a text stand out from the text.
+* **A new example, [`examples/rehearsal`](examples/rehearsal):** the agents of a made-up cloud company propose plans, and a web page shows what each one would take along and which rules it would break. It finds the smallest repair, the best order and the step behind a problem. Everything it shows was really done and taken back, by the function that also does it for good.
 
 ## 0.20
 

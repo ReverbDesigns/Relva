@@ -1,6 +1,6 @@
 // Calling programs from JavaScript.   node tests/js.mjs [first seed] [how many random programs]
 import fs from 'node:fs'; import path from 'node:path'; import assert from 'node:assert/strict'; import { fileURLToPath } from 'node:url'; import v8 from 'node:v8'; import vm from 'node:vm'; import { Worker } from 'node:worker_threads';
-import { check, compile, formatError } from '../src/relva.js'; import { emitJs } from '../src/emit_js.js'; import { dice } from './random/common.mjs';
+import { check, compile, formatError } from '../src/relva.js'; import { emitJs } from '../src/emit_js.js'; import { fileLoader } from '../src/disk.js'; import { dice } from './random/common.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url)), read = f => fs.readFileSync(path.join(here, f)), glue = read('../src/glue.js').toString(), crew = read('../src/crew.js').toString(), b64 = b => Buffer.from(b).toString('base64'), RUNTIMES = { normal: read('../runtime/rt.wasm'), checking: read('rt-check.wasm') };
 v8.setFlagsFromString('--expose-gc'); const gc = vm.runInNewContext('gc'), told = new FinalizationRegistry(tell => tell()), collect = async () => { // really throws away the rows that nothing refers to, and waits until Node has reported an object that was forgotten just now
   let heard = false; (() => told.register({}, () => heard = true))(); for (let i = 0; i < 3 || !heard && i < 200; i++) { await new Promise(i < 20 ? setImmediate : r => setTimeout(r, 5)); gc(); } await new Promise(setImmediate);
@@ -192,6 +192,25 @@ await test('the example with a rota: every offer is what really happens, and ask
     w.give(shifts[random(shifts.length)], random(9) ? people[random(people.length)] : null);
   }
   assert.ok(broken > 1000); assert.ok(people.every(p => !p.gone) && shifts.every(s => !s.gone)); assert.equal(w.$end(), 0);
+});
+await test('Dress Rehearsal: a plan does exactly what its rehearsal showed, and rehearsing changes nothing', async load => {
+  const here = f => new URL(`../examples/rehearsal/${f}`, import.meta.url), page = fs.readFileSync(here('index.html'), 'utf8'), source = fs.readFileSync(here('engine.rv'), 'utf8');
+  const shown = page.match(/<pre>([^]*?)<\/pre>/)[1].replace(/<\/?b>/g, '').replaceAll('&gt;', '>').split('\n\n'); assert.equal(shown.length, 2); for (const s of shown) assert.ok(source.includes(s), s);
+  let allowed = 0, blocked = 0;
+  const { start } = await load(source, { name: 'engine.rv', load: fileLoader(fileURLToPath(here('engine.rv'))) }), { proposals, catalog, business, changes, best, repair } = await import(here('questions.js'));
+  for (let seed = 0; seed < 12; seed++) {
+    const w = await start(); w.generate(seed === 11 ? 'medium' : 'small', seed); const text = proposals(w.snapshot(), seed) + 'Plan 700 6 2\nStep 700 700 archive 1 1 3\n'; w.propose(text); const plans = catalog(text);
+    if (!seed) { // the story that the page tells
+      const [first] = plans, r = changes(w, first.ids), archive = plans.at(-1); assert.deepEqual([r.saved, r.rows.length, r.rows.filter(e => e.along).length, r.problems], [37, 17, 16, ['retention Audit 1']]);
+      assert.deepEqual(w.probe([...archive.ids, ...first.ids], 2), []); assert.deepEqual(repair(w, first.ids, archive.ids), { add: 700, at: 0 }); assert.deepEqual(best(w, [first, archive]), { ids: [700, 1], value: first.value + 2, tried: 3 });
+    }
+    for (const p of plans) {
+      const before = w.snapshot(), said = w.rehearse(p.ids, 2); assert.equal(w.snapshot(), before); assert.deepEqual(w.probe(p.ids, 2), said.problems); assert.deepEqual(w.probe_all(p.ids, 2), said.problems); // the quick way sees what a look at every row sees
+      assert.deepEqual(w.approve(p.id, 2), said.problems); if (said.problems.length) { blocked++; assert.equal(w.snapshot(), before); } else { allowed++; assert.deepEqual(business(w.snapshot()), business(said.state)); assert.equal(w.daily(), said.cost); assert.deepEqual(w.issues(), []); }
+    }
+    assert.equal(w.$end(), 0);
+  }
+  assert.ok(allowed > 200 && blocked > 200, `${allowed} allowed, ${blocked} blocked`);
 });
 await test('the example with a rota: why not, and every way out, against all changes tried by hand', async load => {
   const { start } = await load(read('../examples/rota/rota.rv').toString()), w = await start(), people = w.people(), shifts = w.shifts(), names = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];

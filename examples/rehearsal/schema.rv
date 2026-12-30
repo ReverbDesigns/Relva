@@ -1,0 +1,249 @@
+// The tables, and one line of text per row to load and save them.
+pub table Agent {
+  id: int key
+  human: int
+  enabled: int
+  right_who: back Right.who
+  plan_author: back Plan.author
+  audit_reviewer: back Audit.reviewer
+}
+pub table Region {
+  id: int key
+  cap: int
+  service_region: back Service.region
+}
+pub table Budget {
+  id: int key
+  cap: int
+  customer_pool: back Customer.pool
+}
+pub table Customer {
+  id: int key
+  paying: int
+  active: int
+  pool: Budget
+  database_owner: back Database.owner
+  service_owner: back Service.owner
+}
+pub table Database {
+  id: int key
+  owner: Customer
+  region: int
+  version: int
+  replica_db: back Replica.db
+  backup_db: back Backup.db
+  service_db: back Service.db
+}
+pub table Replica {
+  id: int key
+  db: Database
+  region: int
+}
+pub table Backup {
+  id: int key
+  db: Database
+  region: int
+  age: int
+  version: int
+}
+pub table Vault {
+  id: int key
+  customerId: int
+  dbId: int
+  region: int
+  age: int
+  version: int
+}
+pub table Service {
+  id: int key
+  owner: Customer
+  db: Database
+  region: Region
+  units: int
+  demand: int
+  up: int
+  deployment_app: back Deployment.app
+  right_app: back Right.app
+  secret_app: back Secret.app
+  dependency_consumer: back Dependency.consumer
+  dependency_provider: back Dependency.provider
+}
+pub table Deployment {
+  id: int key
+  app: Service
+  release: int
+}
+pub table Right {
+  id: int key
+  app: Service
+  who: Agent
+  admin: int
+}
+pub table Secret {
+  id: int key
+  app: Service
+  generation: int
+  age: int
+}
+pub table Dependency {
+  id: int key
+  consumer: Service
+  provider: Service
+}
+pub table Plan {
+  id: int key
+  author: Agent
+  value: int
+  step_plan: back Step.plan
+}
+pub table Step {
+  id: int key
+  plan: Plan
+  op: text
+  x: int
+  y: int
+  z: int
+  audit_step: back Audit.step
+}
+pub lasting table Audit {
+  id: int key
+  step: Step
+  reviewer: Agent
+}
+
+pub fn num(t: text) -> int {
+  let n = t.to_int() ?? -1
+  assert(n >= 0 and n <= 1000000000 and not t.starts_with("+") and not t.starts_with("-"), "expected unsigned integer")
+  return n
+}
+
+fn insert(w: [text]) {
+  if w[0] == "Agent" {
+    assert(len(w) == 4, "bad Agent width")
+    let r = new Agent(num(w[1]), num(w[2]), num(w[3]))
+    assert(r.id > 0 and r.human <= 1 and r.enabled <= 1, "bad Agent fields")
+    return
+  }
+  if w[0] == "Region" {
+    assert(len(w) == 3, "bad Region width")
+    let r = new Region(num(w[1]), num(w[2]))
+    assert(r.id > 0, "bad Region fields")
+    return
+  }
+  if w[0] == "Budget" {
+    assert(len(w) == 3, "bad Budget width")
+    let r = new Budget(num(w[1]), num(w[2]))
+    assert(r.id > 0, "bad Budget fields")
+    return
+  }
+  if w[0] == "Customer" {
+    assert(len(w) == 5, "bad Customer width")
+    let r = new Customer(num(w[1]), num(w[2]), num(w[3]), Budget[num(w[4])]!)
+    assert(r.id > 0 and r.paying <= 1 and r.active <= 1, "bad Customer fields")
+    return
+  }
+  if w[0] == "Database" {
+    assert(len(w) == 5, "bad Database width")
+    let r = new Database(num(w[1]), Customer[num(w[2])]!, num(w[3]), num(w[4]))
+    assert(r.id > 0 and r.region >= 1 and r.region <= 3 and r.version > 0 and r.owner.id == r.id, "bad Database fields")
+    return
+  }
+  if w[0] == "Replica" {
+    assert(len(w) == 4, "bad Replica width")
+    let r = new Replica(num(w[1]), Database[num(w[2])]!, num(w[3]))
+    assert(r.id > 0 and r.region >= 1 and r.region <= 3, "bad Replica fields")
+    return
+  }
+  if w[0] == "Backup" {
+    assert(len(w) == 6, "bad Backup width")
+    let r = new Backup(num(w[1]), Database[num(w[2])]!, num(w[3]), num(w[4]), num(w[5]))
+    assert(r.id > 0 and r.region >= 1 and r.region <= 3 and r.version > 0, "bad Backup fields")
+    return
+  }
+  if w[0] == "Vault" {
+    assert(len(w) == 7, "bad Vault width")
+    let r = new Vault(num(w[1]), num(w[2]), num(w[3]), num(w[4]), num(w[5]), num(w[6]))
+    assert(r.id > 0 and r.customerId > 0 and r.dbId > 0 and r.region >= 1 and r.region <= 3 and r.version > 0, "bad Vault fields")
+    return
+  }
+  if w[0] == "Service" {
+    assert(len(w) == 8, "bad Service width")
+    let r = new Service(num(w[1]), Customer[num(w[2])]!, Database[num(w[3])]!, Region[num(w[4])]!, num(w[5]), num(w[6]), num(w[7]))
+    assert(r.id > 0 and r.units > 0 and r.up <= 1, "bad Service fields")
+    return
+  }
+  if w[0] == "Deployment" {
+    assert(len(w) == 4, "bad Deployment width")
+    let r = new Deployment(num(w[1]), Service[num(w[2])]!, num(w[3]))
+    assert(r.id > 0 and r.release > 0, "bad Deployment fields")
+    return
+  }
+  if w[0] == "Right" {
+    assert(len(w) == 5, "bad Right width")
+    let r = new Right(num(w[1]), Service[num(w[2])]!, Agent[num(w[3])]!, num(w[4]))
+    assert(r.id > 0 and r.admin <= 1, "bad Right fields")
+    return
+  }
+  if w[0] == "Secret" {
+    assert(len(w) == 5, "bad Secret width")
+    let r = new Secret(num(w[1]), Service[num(w[2])]!, num(w[3]), num(w[4]))
+    assert(r.id > 0 and r.generation > 0, "bad Secret fields")
+    return
+  }
+  if w[0] == "Dependency" {
+    assert(len(w) == 4, "bad Dependency width")
+    let r = new Dependency(num(w[1]), Service[num(w[2])]!, Service[num(w[3])]!)
+    assert(r.id > 0, "bad Dependency fields")
+    return
+  }
+  if w[0] == "Plan" {
+    assert(len(w) == 4, "bad Plan width")
+    let r = new Plan(num(w[1]), Agent[num(w[2])]!, num(w[3]))
+    assert(r.id > 0, "bad Plan fields")
+    return
+  }
+  if w[0] == "Step" {
+    assert(len(w) == 7, "bad Step width")
+    let r = new Step(num(w[1]), Plan[num(w[2])]!, w[3], num(w[4]), num(w[5]), num(w[6]))
+    assert(r.id > 0 and not any(len(s.audit_step) > 0 for s in r.plan.step_plan), "bad Step fields")
+    return
+  }
+  if w[0] == "Audit" {
+    assert(len(w) == 4, "bad Audit width")
+    let r = new Audit(num(w[1]), Step[num(w[2])]!, Agent[num(w[3])]!)
+    assert(r.id > 0 and r.step.id == r.id, "bad Audit fields")
+    return
+  }
+  fail("unknown table {w[0]}")
+}
+
+pub fn load(data: text, proposals: bool) {
+  for line in data.lines() {
+    let w = line.words()
+    if len(w) == 0 { continue }
+    if proposals { assert(w[0] == "Plan" or w[0] == "Step", "expected proposal") }
+    insert(w)
+  }
+  assert(len(Customer) == len(Database) and len(Region) == 3 and Region[1] != none and Region[2] != none and Region[3] != none, "missing database or region")
+}
+
+pub fn dump() -> text {
+  var rows: [text] = []
+  for r in Agent { rows.push("Agent {r.id} {r.human} {r.enabled}") }
+  for r in Region { rows.push("Region {r.id} {r.cap}") }
+  for r in Budget { rows.push("Budget {r.id} {r.cap}") }
+  for r in Customer { rows.push("Customer {r.id} {r.paying} {r.active} {r.pool.id}") }
+  for r in Database { rows.push("Database {r.id} {r.owner.id} {r.region} {r.version}") }
+  for r in Replica { rows.push("Replica {r.id} {r.db.id} {r.region}") }
+  for r in Backup { rows.push("Backup {r.id} {r.db.id} {r.region} {r.age} {r.version}") }
+  for r in Vault { rows.push("Vault {r.id} {r.customerId} {r.dbId} {r.region} {r.age} {r.version}") }
+  for r in Service { rows.push("Service {r.id} {r.owner.id} {r.db.id} {r.region.id} {r.units} {r.demand} {r.up}") }
+  for r in Deployment { rows.push("Deployment {r.id} {r.app.id} {r.release}") }
+  for r in Right { rows.push("Right {r.id} {r.app.id} {r.who.id} {r.admin}") }
+  for r in Secret { rows.push("Secret {r.id} {r.app.id} {r.generation} {r.age}") }
+  for r in Dependency { rows.push("Dependency {r.id} {r.consumer.id} {r.provider.id}") }
+  for r in Plan { rows.push("Plan {r.id} {r.author.id} {r.value}") }
+  for r in Step { rows.push("Step {r.id} {r.plan.id} {r.op} {r.x} {r.y} {r.z}") }
+  for r in Audit { rows.push("Audit {r.id} {r.step.id} {r.reviewer.id}") }
+  return rows.join("\n") + "\n"
+}

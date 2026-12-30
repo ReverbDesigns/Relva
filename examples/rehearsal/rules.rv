@@ -1,0 +1,103 @@
+// What must hold at the end of a plan. Each rule names the row that breaks it.
+use Customer, Database, Service, Dependency, Right, Audit, Budget, Region, Vault from "schema.rv"
+
+fn charge(c: Customer) -> int {
+  let d = Database[c.id]!
+  return 10 + 3 * len(d.replica_db) + len(d.backup_db) + 2 * sum(s.units for s in c.service_owner where s.up == 1)
+}
+pub fn spend(b: Budget) -> int = sum(charge(c) for c in b.customer_pool)
+pub fn loadUnits(z: Region) -> int = sum(s.units for s in z.service_region where s.up == 1)
+pub fn cost() -> int {
+  var total = 0
+  par for c in Customer { total += charge(c) }
+  return total
+}
+
+fn outage(s: Service) -> bool {
+  var seen = [s.id]
+  var i = 0
+  while i < len(seen) {
+    for e in Service[seen[i]]!.dependency_consumer {
+      if e.provider.up == 0 { return true }
+      if not seen.contains(e.provider.id) { seen.push(e.provider.id) }
+    }
+    i += 1
+  }
+  return false
+}
+
+fn database(d: Database, mut bad: [text]) {
+  if d.owner.paying == 0 { return }
+  if not any(b.region != d.region and b.age <= 7 for b in d.backup_db) { bad.push("remote Database {d.id}") }
+  if not any(r.region != d.region for r in d.replica_db) { bad.push("redundancy Database {d.id}") }
+}
+fn service(s: Service, mut bad: [text]) {
+  if s.owner != s.db.owner { bad.push("locality Service {s.id}") }
+  if s.up == 0 { return }
+  if s.units < s.demand { bad.push("capacity Service {s.id}") }
+  if len(s.deployment_app) != 1 { bad.push("release Service {s.id}") }
+  if not any(k.age <= 30 for k in s.secret_app) { bad.push("credential Service {s.id}") }
+  if not any(r.admin == 1 and r.who.human == 1 and r.who.enabled == 1 for r in s.right_app) { bad.push("operator Service {s.id}") }
+  if outage(s) { bad.push("outage Service {s.id}") }
+}
+fn customer(c: Customer, mut bad: [text]) {
+  if c.active == 1 and not any(s.up == 1 for s in c.service_owner) { bad.push("available Customer {c.id}") }
+}
+fn right(r: Right, mut bad: [text]) {
+  if r.who.enabled == 0 { bad.push("disabled Right {r.id}") }
+  if r.admin == 1 and r.who.human == 0 { bad.push("privilege Right {r.id}") }
+}
+fn edge(d: Dependency, mut bad: [text]) {
+  if d.consumer == d.provider { bad.push("upstream Dependency {d.id}") }
+}
+fn budget(b: Budget, mut bad: [text]) {
+  if spend(b) > b.cap { bad.push("spend Budget {b.id}") }
+}
+fn region(z: Region, mut bad: [text]) {
+  if loadUnits(z) > z.cap { bad.push("regional Region {z.id}") }
+}
+fn audit(a: Audit, mut bad: [text]) {
+  let p = a.step.plan
+  if a.reviewer == p.author { bad.push("separation Plan {p.id}") }
+  if a.reviewer.human == 0 or a.reviewer.enabled == 0 { bad.push("review Plan {p.id}") }
+  if a.step.op == "delete" and not any(v.customerId == a.step.x and v.dbId == a.step.x and v.age <= 1 for v in Vault) { bad.push("retention Audit {a.id}") }
+}
+
+pub struct Scope {
+  db: [int], apps: [int], customers: [int], rights: [int], edges: [int],
+  pools: [int], regions: [int], audits: [int]
+}
+pub fn empty() -> Scope = Scope([], [], [], [], [], [], [], [])
+fn unique(lines: [text]) -> [text] {
+  var sorted = lines
+  sorted.sort()
+  var out: [text] = []
+  for line in sorted where out.last() != line { out.push(line) }
+  return out
+}
+
+pub pure fn violations() -> [text] {
+  var bad: [text] = []
+  for d in Database { database(d, mut bad) }
+  for s in Service { service(s, mut bad) }
+  for c in Customer { customer(c, mut bad) }
+  for r in Right { right(r, mut bad) }
+  for e in Dependency { edge(e, mut bad) }
+  for b in Budget { budget(b, mut bad) }
+  for z in Region { region(z, mut bad) }
+  for a in Audit { audit(a, mut bad) }
+  return unique(bad)
+}
+
+pub fn local(t: Scope) -> [text] {
+  var bad: [text] = []
+  for id in t.db where let d = Database[id] { database(d, mut bad) }
+  for id in t.apps where let s = Service[id] { service(s, mut bad) }
+  for id in t.customers where let c = Customer[id] { customer(c, mut bad) }
+  for id in t.rights where let r = Right[id] { right(r, mut bad) }
+  for id in t.edges where let e = Dependency[id] { edge(e, mut bad) }
+  for id in t.pools where let b = Budget[id] { budget(b, mut bad) }
+  for id in t.regions where let z = Region[id] { region(z, mut bad) }
+  for id in t.audits where let a = Audit[id] { audit(a, mut bad) }
+  return unique(bad)
+}

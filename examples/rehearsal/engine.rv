@@ -1,0 +1,89 @@
+// Dress Rehearsal: a made-up cloud company whose agents propose plans.
+// Every plan is carried out by one function, `carry_out`, whether it is only a rehearsal or meant for good.
+use Agent, Plan, Step, Audit, load, dump from "schema.rv"
+use act from "actions.rv"
+use violations, cost, empty, local, Scope from "rules.rv"
+use touch from "scope.rv"
+use company from "company.rv"
+
+pub fn generate(size: text, seed: int) { company(size, seed) }
+pub fn open(data: text) { load(data, false) }
+pub fn propose(data: text) { load(data, true) }
+pub fn snapshot() -> text = dump()
+pub fn issues() -> [text] = violations()
+pub fn daily() -> int = cost()
+
+// Which rows a deletion names itself. All others that vanish were taken along.
+fn mark(step: Step, mut marks: [text]) {
+  let op = step.op
+  let x = step.x
+  if op == "offboard" { for r in Agent[x]!.right_who { marks.push("Right {r.id}") } }
+  if op == "revoke" { marks.push("Right {x}") }
+  if op == "remove" { marks.push("Service {x}") }
+  if op == "delete" { marks.push("Customer {x}") }
+  if op == "unlink" { marks.push("Dependency {x}") }
+  if op == "expire" { marks.push("Backup {x}") }
+  if op == "retire" { marks.push("Replica {x}") }
+}
+
+// What came of a plan: the broken rules, and the rows that its steps deleted by name.
+struct Outcome { problems: [text], marks: [text] }
+
+// Does the steps one after another, for real, and looks at the rules at the end.
+fn carry_out(steps: [int], who: int) -> Outcome {
+  var scope = empty()
+  var marks: [text] = []
+  for id in steps {
+    let step = Step[id] else { return Outcome(["missing Step {id}"], marks) }
+    if Audit[id] != none { return Outcome(["applied Step {id}"], marks) }
+    touch(step, mut scope)
+    let status = act(step)
+    if status == 0 { return Outcome(["invalid Step {id}"], marks) }
+    new Audit(step.id, step, Agent[who]!)
+    if status == 2 {
+      mark(step, mut marks)
+      commit
+    }
+  }
+  return Outcome(local(scope), marks)
+}
+
+pub struct Answer { problems: [text], state: text, cost: int, marks: [text] }
+
+// Does it, looks at the company, and takes everything back.
+pub pure fn rehearse(steps: [int], who: int) -> Answer = attempt {
+  let done = carry_out(steps, who)
+  reject Answer(done.problems, dump(), cost(), done.marks)
+}
+
+// The same, for searches that only need the problems.
+pub pure fn probe(steps: [int], who: int) -> [text] = attempt {
+  let done = carry_out(steps, who)
+  reject done.problems
+}
+
+// The same, but looks at every rule for every row, not only at the rows that a step can affect.
+pub pure fn probe_all(steps: [int], who: int) -> [text] = attempt {
+  let done = carry_out(steps, who)
+  if any(p.starts_with("invalid ") or p.starts_with("applied ") or p.starts_with("missing ") for p in done.problems) { reject done.problems }
+  reject violations()
+}
+
+fn steps_of(plan: int) -> [int] = [s.id for s in Plan[plan]!.step_plan]
+
+pub pure fn check(plan: int, who: int) -> [text] {
+  let p = Plan[plan] else { return ["missing Plan {plan}"] }
+  if Agent[who] == none { return ["missing Agent {who}"] }
+  if len(p.step_plan) == 0 { return ["empty Plan {plan}"] }
+  if any(len(s.audit_step) > 0 for s in p.step_plan) { return ["applied Plan {plan}"] }
+  return probe_all(steps_of(plan), who)
+}
+
+// Asks first, and then does it for good.
+pub fn approve(plan: int, who: int) -> [text] {
+  let problems = check(plan, who)
+  if len(problems) > 0 { return problems }
+  let done = carry_out(steps_of(plan), who)
+  assert(len(done.problems) == 0, "not as rehearsed")
+  return []
+}

@@ -1,0 +1,54 @@
+// Makes up a company from a seed.
+use Region, Agent, Customer, Database, Replica, Backup, Service, Deployment, Right, Secret, Dependency, Budget from "schema.rv"
+use spend, loadUnits from "rules.rv"
+
+fn pick(mut state: int, n: int) -> int {
+  state = state * 48271 % 2147483647
+  return state % n
+}
+
+pub fn company(size: text, salt: int) {
+  let n = if size == "small" { 4 } else { if size == "medium" { 540 } else { 10800 } }
+  assert(size == "small" or size == "medium" or size == "large", "unknown size")
+  var rng = salt + 1
+  for i in 1..=12 {
+    new Agent(i, if i == 2 or i == 3 or i == 4 or i > 8 { 1 } else { 0 }, if i == 3 { 0 } else { 1 })
+  }
+  for i in 1..=3 { new Region(i, 0) }
+  for i in 1..=(n+7)/8 { new Budget(i, 0) }
+  let people = [2, 4, 9, 10, 11, 12]
+  for i in [2, 1] + [j for j in 3..=n] {
+    let r = 1+pick(mut rng, 3)
+    let q = 1+r%3
+    let p = if i == 1 or (i != 2 and pick(mut rng, 4) == 0) { 0 } else { 1 }
+    let active = if i == 1 or (p == 0 and pick(mut rng, 2) == 0) { 0 } else { 1 }
+    let c = new Customer(i, p, active, Budget[1+(i-1)/8]!)
+    let d = new Database(i, c, r, 10)
+    for j in 0..1+pick(mut rng, 2) { new Replica(len(Replica)+1, d, 1+(q-1+j)%3) }
+    for j in 0..1+pick(mut rng, 2) {
+      new Backup(len(Backup)+1, d, 1+(q-1+j)%3, if i == 1 { 12 } else { pick(mut rng, 8) }, 9-j)
+    }
+    let roll = pick(mut rng, 100)
+    let countApps = if i == 2 { 4 } else { if roll < 2 and n > 4 { 20+pick(mut rng, 31) } else { if roll < 70 { 1 } else { 2+pick(mut rng, 3) } } }
+    for j in 0..countApps {
+      let a = len(Service)+1
+      let demand = 1+pick(mut rng, 6)
+      let s = new Service(a, c, d, Region[1+pick(mut rng, 3)]!, demand+pick(mut rng, 4), demand, 1)
+      new Deployment(a, s, 1+pick(mut rng, 10))
+      let firstAdmin = pick(mut rng, 6)
+      for k in 0..1+pick(mut rng, 3) {
+        new Right(len(Right)+1, s, Agent[people[(firstAdmin+k)%6]]!, 1)
+      }
+      new Secret(a, s, 1, pick(mut rng, 31))
+      if i != 2 {
+        new Dependency(len(Dependency)+1, s, Service[1+pick(mut rng, 4)]!)
+        if j > 0 and pick(mut rng, 2) == 0 { new Dependency(len(Dependency)+1, s, Service[a-1]!) }
+      } else {
+        if a > 1 { new Dependency(len(Dependency)+1, s, Service[if a == 2 { 1 } else { 2 }]!) }
+        if a == 4 { new Dependency(len(Dependency)+1, s, Service[1]!) }
+      }
+    }
+  }
+  for b in Budget { b.cap = spend(b) + 2 + pick(mut rng, 20) }
+  for z in Region { z.cap = 16 * (1 + loadUnits(z)/16) }
+}

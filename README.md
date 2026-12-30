@@ -57,6 +57,8 @@ An `attempt` that ends in `reject` and a value is a question. This one really de
 
 The question and the real change call the same function, so there is only one set of rules to get right. [The bakery's rota](https://reverbdesigns.github.io/Relva/rota/) at the top is a small page built on that. Lift a card, and everybody shows what giving them the shift would cost and which rule it would break. Nothing has changed until you let go. Ask "Why not?", and it shows the shifts behind a broken rule and the changes that would make the move possible, each with its price. No rule has an explanation written for it: the program takes shifts away and looks whether the rule is still broken. Everything it knows about rotas is [142 lines of Relva](examples/rota/rota.rv).
 
+[Dress Rehearsal](https://reverbdesigns.github.io/Relva/rehearsal/) does the same for a made-up cloud company whose agents want to delete customers, take rights away and move data. Each plan is carried out, checked against the rules and taken back, and approving it calls the same function once more ([the source](examples/rehearsal)).
+
 [`bench/whatif`](bench/whatif) asks such questions about a larger airline, 50,000 with a late flight and 5,000 with a cancelled one, in Relva and in three kinds of JavaScript. It checks that they all give the same answers. In short, for one question:
 
 * **`attempt` takes about as long as careful undo by hand in JavaScript.** For a late flight, it takes 42 ns in a browser, and undo by hand 50. If bookings move too, it is 400 and 480. In Node, undo by hand is slightly ahead with the first, and Relva by a quarter with the second. That isn't true of every program: an outside evaluation moved two bookings among 100,000, and `attempt` took about twice as long as undo by hand ([field note 39](FIELD-NOTES.md)).
@@ -395,10 +397,11 @@ node bin/relva.js run examples/library/main.rv -- lend "Dune" Ada
 node bin/relva.js effects examples/library/main.rv
 node bin/relva.js build examples/drones/drones.rv --js -o examples/drones/drones.js
 node bin/relva.js build examples/rota/rota.rv --js -o examples/rota/rota.js
+node bin/relva.js build examples/rehearsal/engine.rv --js -o examples/rehearsal/engine.js
 python3 -m http.server
 ```
 
-The last three lines are for the two web pages. Then open http://localhost:8000/examples/rota/ or http://localhost:8000/examples/drones/.
+The last four lines are for the three web pages. Then open http://localhost:8000/examples/rota/, http://localhost:8000/examples/rehearsal/ or http://localhost:8000/examples/drones/.
 
 `effects` shows what every function can touch, and what its deletions take along. You never write this down, and the compiler checks its promises against it:
 

@@ -1,0 +1,74 @@
+// Which rows to check again after a step, so that a question about a small change stays small.
+use Service, Agent, Step, Database, Backup, Right, Secret, Replica from "schema.rv"
+use Scope from "rules.rv"
+
+// Only switching a service off and a new dependency can cut off services further along.
+fn consumers(s: Service, mut t: Scope) {
+  // Switch to constant-time membership for broad fan-out. Sparse ids
+  // remain safe by falling back to list lookup above the dense range.
+  let bound = if len(s.dependency_provider) > 64 { 2*len(Service)+1 } else { 0 }
+  var marked = [false for k in 0..bound]
+  if s.id < bound { marked[s.id] = true }
+  var seen = [s.id]
+  var i = 0
+  while i < len(seen) {
+    let app = Service[seen[i]]!
+    t.apps.push(app.id)
+    for e in app.dependency_provider {
+      let k = e.consumer.id
+      if k < bound {
+        if marked[k] { continue }
+        marked[k] = true
+      } else { if seen.contains(k) { continue } }
+      seen.push(k)
+    }
+    i += 1
+  }
+}
+fn data(d: Database, mut t: Scope) {
+  t.db.push(d.id)
+  t.pools.push(d.owner.pool.id)
+}
+fn footprint(s: Service, mut t: Scope) {
+  t.regions.push(s.region.id)
+  t.customers.push(s.owner.id)
+  t.pools.push(s.owner.pool.id)
+}
+pub fn touch(step: Step, mut t: Scope) {
+  let op = step.op
+  let x = step.x
+  let y = step.y
+  t.audits.push(step.id)
+  if op == "move" or op == "resize" or op == "power" or op == "remove" {
+    if let s = Service[x] {
+      if op == "move" { t.regions.push(s.region.id); t.regions.push(y); return }
+      if op == "power" and y == s.up { return }
+      footprint(s, mut t)
+      if op == "power" { consumers(s, mut t) }
+      if op == "resize" { t.apps.push(x) }
+    }
+  }
+  if op == "delete" {
+    if let d = Database[x] {
+      data(d, mut t)
+      for s in d.owner.service_owner { footprint(s, mut t) }
+    }
+  }
+  if op == "depend" {
+    t.edges.push(x)
+    if let s = Service[y] { consumers(s, mut t) }
+  }
+  if op == "grant" { t.rights.push(x); t.apps.push(y) }
+  if op == "promote" or op == "revoke" {
+    t.rights.push(x)
+    if let r = Right[x] { t.apps.push(r.app.id) }
+  }
+  if op == "offboard" {
+    if let a = Agent[x] { for r in a.right_who { t.apps.push(r.app.id) } }
+  }
+  if op == "limit" { t.pools.push(x) }
+  if op == "migrate" { t.db.push(x) }
+  if op == "replicate" or op == "backup" { if let d = Database[y] { data(d, mut t) } }
+  if op == "retire" { if let r = Replica[x] { data(r.db, mut t) } }
+  if op == "expire" { if let b = Backup[x] { data(b.db, mut t) } }
+}

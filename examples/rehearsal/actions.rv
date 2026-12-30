@@ -1,0 +1,156 @@
+// Everything an agent can propose. There is no second version for previews.
+use Region, Customer, Service, Database, Replica, Backup, Vault, Deployment, Right, Secret, Dependency, Budget, Agent, Step from "schema.rv"
+
+fn region(n: int) -> bool = n >= 1 and n <= 3
+
+fn move(x: int, y: int) -> bool {
+  let s = Service[x] else { return false }
+  if not region(y) { return false }
+  s.region = Region[y]!
+  return true
+}
+fn resize(x: int, y: int) -> bool {
+  let s = Service[x] else { return false }
+  if y == 0 { return false }
+  s.units = y
+  return true
+}
+fn power(x: int, y: int) -> bool {
+  let s = Service[x] else { return false }
+  if y > 1 { return false }
+  s.up = y
+  return true
+}
+fn deploy(x: int, y: int) -> bool {
+  let d = Deployment[x] else { return false }
+  if y == 0 { return false }
+  d.release = y
+  return true
+}
+fn rotate(x: int) -> bool {
+  let k = Secret[x] else { return false }
+  if k.generation == 1000000000 { return false }
+  k.generation += 1
+  k.age = 0
+  return true
+}
+fn grant(x: int, y: int, z: int) -> bool {
+  if Right[x] != none or Service[y] == none or Agent[z] == none { return false }
+  new Right(x, Service[y]!, Agent[z]!, 0)
+  return true
+}
+fn promote(x: int, y: int) -> bool {
+  let r = Right[x] else { return false }
+  if y > 1 { return false }
+  r.admin = y
+  return true
+}
+fn offboard(x: int) -> bool {
+  let a = Agent[x] else { return false }
+  if a.human == 0 { return false }
+  for r in a.right_who { delete r }
+  return true
+}
+fn revoke(x: int) -> bool {
+  let r = Right[x] else { return false }
+  delete r
+  return true
+}
+fn replicate(x: int, y: int, z: int) -> bool {
+  let d = Database[y] else { return false }
+  if Replica[x] != none or not region(z) { return false }
+  new Replica(x, d, z)
+  return true
+}
+fn retire(x: int) -> bool {
+  let r = Replica[x] else { return false }
+  delete r
+  return true
+}
+fn backup(x: int, y: int, z: int) -> bool {
+  let d = Database[y] else { return false }
+  if Backup[x] != none or not region(z) { return false }
+  new Backup(x, d, z, 0, d.version)
+  return true
+}
+fn expire(x: int) -> bool {
+  let b = Backup[x] else { return false }
+  delete b
+  return true
+}
+fn restore(x: int) -> bool {
+  let b = Backup[x] else { return false }
+  b.db.version = b.version
+  return true
+}
+fn migrate(x: int, y: int) -> bool {
+  let d = Database[x] else { return false }
+  if not region(y) { return false }
+  d.region = y
+  return true
+}
+fn archive(x: int, y: int, z: int) -> bool {
+  let d = Database[y] else { return false }
+  if Vault[x] != none or not region(z) { return false }
+  new Vault(x, d.owner.id, d.id, z, 0, d.version)
+  return true
+}
+fn limit(x: int, y: int) -> bool {
+  let b = Budget[x] else { return false }
+  b.cap = y
+  return true
+}
+fn depend(x: int, y: int, z: int) -> bool {
+  if Dependency[x] != none or Service[y] == none or Service[z] == none { return false }
+  new Dependency(x, Service[y]!, Service[z]!)
+  return true
+}
+fn unlink(x: int) -> bool {
+  let d = Dependency[x] else { return false }
+  delete d
+  return true
+}
+fn remove(x: int) -> bool {
+  let s = Service[x] else { return false }
+  delete s
+  return true
+}
+fn drop_customer(x: int) -> bool {
+  let c = Customer[x] else { return false }
+  if c.active == 1 or c.paying == 1 { return false }
+  delete c
+  return true
+}
+
+// 0 invalid, 1 complete, 2 marked for commit. No commits in this dispatcher.
+pub fn act(s: Step) -> int {
+  let op = s.op
+  let x = s.x
+  let y = s.y
+  let z = s.z
+  if x == 0 { return 0 }
+  if op == "grant" and grant(x, y, z) { return 1 }
+  if op == "replicate" and replicate(x, y, z) { return 1 }
+  if op == "backup" and backup(x, y, z) { return 1 }
+  if op == "archive" and archive(x, y, z) { return 1 }
+  if op == "depend" and depend(x, y, z) { return 1 }
+  if z != 0 { return 0 }
+  if op == "move" and move(x, y) { return 1 }
+  if op == "resize" and resize(x, y) { return 1 }
+  if op == "power" and power(x, y) { return 1 }
+  if op == "deploy" and deploy(x, y) { return 1 }
+  if op == "promote" and promote(x, y) { return 1 }
+  if op == "migrate" and migrate(x, y) { return 1 }
+  if op == "limit" and limit(x, y) { return 1 }
+  if y != 0 { return 0 }
+  if op == "rotate" and rotate(x) { return 1 }
+  if op == "restore" and restore(x) { return 1 }
+  if op == "offboard" and offboard(x) { return 2 }
+  if op == "revoke" and revoke(x) { return 2 }
+  if op == "retire" and retire(x) { return 2 }
+  if op == "expire" and expire(x) { return 2 }
+  if op == "unlink" and unlink(x) { return 2 }
+  if op == "remove" and remove(x) { return 2 }
+  if op == "delete" and drop_customer(x) { return 2 }
+  return 0
+}
