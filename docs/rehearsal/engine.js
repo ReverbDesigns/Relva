@@ -52,7 +52,7 @@ const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)),
   a_ = s => `${/^[aeiou]/i.test(s) ? 'an' : 'a'} ${s}`;
 let modules, crew;
 // Rows that JavaScript forgot. One registry for all worlds, because it must never be thrown away itself: if that happens
-// between finding its rows gone and telling it, Node 22 tells no registry anything any more
+// between finding its rows gone and telling it, Node up to 24 tells no registry anything any more
 const lost = new FinalizationRegistry(({ T, place }) => T.lose(place));
 // What a row knows about itself: its table, its place in the list of links in use, and its number as of the last look.
 // Only `tableOf`, `number` and `forget` can see it, and no page can reach those
