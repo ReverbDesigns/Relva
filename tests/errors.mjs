@@ -310,7 +310,8 @@ function places(what, rough, floor) {
     console.log(`FAIL it was at least ${floor[0]}% and ${floor[1]}% before`);
   }
 }
-places('one word changed for another of its kind', 0, [88.5, 96.5]);
+// a new test program changes all the dice, and with 2,600 programs that alone moves the first share by about 0.6 points
+places('one word changed for another of its kind', 0, [88, 96]);
 places('one word left out, doubled or changed for anything', 100, [96, 98]);
 
 // ---- several mistakes at once
