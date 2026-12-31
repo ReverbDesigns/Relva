@@ -3742,8 +3742,7 @@ class Checker {
   // What a field gets if nobody says it. Another default may need it first, so it's worked out when it's asked for. It
   // runs wherever a value is made without the field, so that is also where it deletes and calls
   default(o, f) {
-    if (!f.ast?.def || f.def) return;
-    if (f.broken) throw Object.assign(new RelvaError('', f.ast.def.pos), { silent: true }); // this was said there
+    if (!f.ast?.def || f.def || f.broken) return;
     if (f.busy)
       this.err(`the default value of \`${f.name}\` needs itself`, f.ast.def.pos, 'write a value there that ends');
     f.busy = true;
@@ -5403,6 +5402,7 @@ class Checker {
     const vals = fs.map(f => {
       if (out.has(f)) return out.get(f);
       this.default(d, f);
+      if (f.broken) this.echo();
       if (f.def) {
         for (const s of f.strikes ?? []) this.strikes.push({ ...s, ...this.here() });
         for (const c of f.made ?? []) this.made.push({ ...c, ...this.here() });

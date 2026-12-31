@@ -269,3 +269,21 @@ fn go(mut d: A, mut e: A, mut t: int) -> int {
 //! line 19:3
 //! `d` may have been deleted by a commit, but it is handed back
 //! `e` may have been deleted by a commit, but it is handed back
+
+=== a mistake in a default value that another one needs is told once
+table A { n: int, b: B = new B(1) }
+table B { k: int, m: A = 3 }
+//! line 2:26
+//! expected `A`, found `int`
+//0 needs `m`
+print(new A(1).b.m)
+
+=== and so are the ones in the default values of structs
+struct P { n: int, q: Q = Q(1) }
+struct Q { k: int, m: int = nobody, r: text = 4 }
+//! line 2:29
+//! there is nothing called `nobody` here
+//! line 2:47
+//! expected `text`, found `int`
+//0 needs `
+print(P(1).q.k, Q(2).m)
