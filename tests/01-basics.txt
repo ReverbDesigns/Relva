@@ -437,6 +437,39 @@ for i in 0..3 { print("item", i); print(xs[i]) }
 //> 20
 //> item 2
 //x index 2 is outside a list of length 2
+=== recursion that has a way out somewhere
+table N { n: int, next: N?, kids: back K.up }
+table K { up: N, down: N }
+fn a(n: int) -> int = if n == 0 { 0 } else { a(n - 1) }
+fn b(x: N) -> int = x.n + sum(b(k.down) for k in x.kids)
+fn c(n: int) -> bool = n > 9 or c(n + 1)
+fn d(x: N) -> int { let y = x.next else { return 1 }; return d(y) }
+fn e(x: N) -> int = (if let y = x.next { some_(e(y)) } else { none }) ?? 3
+fn some_(n: int) -> int? = n
+fn f(n: int) { if n > 3 { fail("enough") }; f(n + 1) }
+fn g(n: int) { assert(n < 5); g(n + 1) }
+fn h(n: int) { while n > 3 { h(n - 1); return } }
+fn i(n: int) { for k in 0..n { i(k) } }
+fn j(x: N) -> int = attempt { if x.n > 3 { reject 0 }; reject j(x) }
+fn k(x: N) { attempt { if x.n < 3 { reject }; x.n -= 1 } else { return }; k(x) }
+fn l(n: int) -> int { while true { if n > 3 { return 1 }; return l(n + 1) } }
+fn m(n: int) -> int = match n { 0 => 0, 1 | 2 => m(0), _ => m(n - 1) }
+fn o(n: int) -> int { if n < 0 { return 1 }; return p(n - 1) }
+fn p(n: int) -> int = o(n) + o(n - 1)
+fn q(n: int) { while true { if n > 2 { break }; q(n + 1); break } }
+fn r(xs: [int]) -> [int] = if xs.len < 2 { xs } else { r(xs[1..]) + [xs[0]] }
+print(a(9), c(3), m(7), l(1), o(5), r([1, 2, 3]))
+i(4)
+h(6)
+q(0)
+let z = new N(4)
+new K(z, new N(5, z))
+print(b(z), d(z), e(z), j(z))
+k(z)
+print(z.n)
+//> 0 true 0 1 21 [3, 2, 1]
+//> 9 1 3 0
+//> 2
 === recursion without a value
 table Step { n: int }
 fn down(n: int) { new Step(n); if n > 0 { down(n - 1) } }

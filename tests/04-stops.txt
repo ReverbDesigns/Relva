@@ -74,7 +74,7 @@ xs.insert(4, 2)
 //> [1, 2]
 //x index 4 is outside
 === runaway recursion keeps what was printed
-fn down(n: int) -> text { return "{n}" + down(n + 1) + "{n}" }
+fn down(n: int) -> text { if n < 0 { return "" }; return "{n}" + down(n + 1) + "{n}" }
 print("start")
 print(len(down(0)))
 //> start

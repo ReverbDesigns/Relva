@@ -1,6 +1,7 @@
 // Relva: names, types, and the safety rules.  Syntax tree -> typed tree ("HIR").
 //   HIR expressions have {h, t}; statements have {s}; patterns have {p}; loops sources have {gen}.
 import { RelvaError } from './syntax.js';
+import { endless } from './endless.js';
 import { TYPE_HINTS, CALL_HINTS, METHOD_HINTS, VALUE_HINTS } from './habits.js';
 import {
   Types,
@@ -660,9 +661,30 @@ export class Checker {
       this.effects();
       this.contracts();
       this.constants();
+      this.returns();
     }
     if (this.forJs && !this.errors.length) this.guard(() => this.doors());
     return this;
+  }
+
+  // A function that calls itself on every way through it never returns. In WebAssembly it runs out of stack, but a C
+  // compiler may turn it into a loop, and then the program would hang without a word
+  returns() {
+    for (const { fns, calls } of endless([...this.insts.values()], LINKS)) {
+      const names = [...new Set(fns.map(f => `\`${f.name}\``))],
+        n = names.length,
+        [f] = names,
+        last = n > 5 ? `${n - 3} more` : names.pop();
+      this.guard(() =>
+        this.err(
+          n > 1
+            ? `${names.slice(0, n > 5 ? 3 : n).join(', ')} and ${last} always call each other, so ${n > 2 ? 'none of them' : 'neither'} can ever return`
+            : `every way through ${f} calls ${f} again, so it can never return`,
+          calls[0].pos,
+          'it needs a way to end without that call, such as an `if` with a `return`. What should go on for ever is a `while true { ... }`',
+        ),
+      );
+    }
   }
 
   // A constant is worked out wherever it is used, so it has to come out the same every time. One that is made of another

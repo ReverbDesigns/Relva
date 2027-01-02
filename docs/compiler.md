@@ -12,6 +12,7 @@ program.rv
    │  check.js       syntax tree → typed tree, or messages with a line and a hint
    │                   names and types · what may be gone after a `commit`
    │                   what each function touches · which loops may run in parallel
+   │  endless.js     functions that can never return
    │  follow.js      questions over a table that can follow a `back` list
    │  layout.js      which fields sit side by side in memory
    │  lower.js       typed tree → steps: tables, links, `commit`, `attempt`
@@ -126,6 +127,7 @@ Deleting the flock takes the bird along, because `flock: Flock` has no `?`. Noth
 | A deleted row takes along what needs it, and every link is repaired | `check.js`: `dies()`, `takesAlong()` | `lower.js`: `genCascade()`, `genCommit()`, `repair()` | `02-tables.txt`, `14-cascade.txt`, `fuzz.mjs` |
 | No row of a `lasting` table is ever deleted, except in a question that takes it back | `check.js`: `settleDeletions()`, `happening()`, `mustLast()` | | `03-refused.txt`, `17-handed-over.txt`, `stays.mjs` |
 | A loop over a `back` list visits the rows that were there when it began | | `lower.js`: `gen()`, `copied()` | `24-loops-over-back-lists.txt`, `walks.mjs` |
+| A function that can never return is refused | `endless.js`: `endless()`, called by `returns()` in `check.js` | | `01-basics.txt`, `03-refused.txt` |
 | `reject` takes back every change | `check.js`: `eAttempt()`, `sReject()` | `lower.js`: `undoOf()`, `touch()`, `tryOut()` | `08-undo.txt`, `fuzz.mjs`, `trials.mjs` |
 | A `commit` that is only tried shows what a real one would | `check.js`: `sCommit()` | `lower.js`: `genHide()`, `purge()` | `16-trial-commits.txt`, `trials.mjs` |
 | A `par for` gives the same answer on any number of cores | `check.js`: `independent()` | `lower.js`: `sFor()`, `apart()`; `split.js` | `parallel.mjs`, `along.mjs` |

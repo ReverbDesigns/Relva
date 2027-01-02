@@ -106,7 +106,7 @@ par for p in P { s += ahead(p) }
 === a trial that calls itself for ever, in a worker
 table P { n: int }
 for i in 0..20 { new P(i) }
-fn dig(p: P) -> int = attempt { p.n += 1; reject 1 + dig(p) }
+fn dig(p: P) -> int = attempt { p.n += 1; if p.n < 0 { reject 0 }; reject 1 + dig(p) }
 par for p in P { p.n = if p.n == 9 { dig(p) } else { 0 } }
 //x too much recursion
 === a worker stops with an error while another one is in a row that never ends

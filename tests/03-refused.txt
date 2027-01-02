@@ -293,6 +293,43 @@ let x: byte = 300
 === recursion without a type
 fn f(n: int) = if n == 0 { 1 } else { f(n - 1) }
 //! needs a written return type
+=== a function that always calls itself
+table N { n: int }
+enum E { A, B(n: int) }
+fn plain(n: int) -> int = plain(n + 1) + 1
+fn both(n: int) -> int { if n > 3 { return both(n - 1) } else { return both(n + 1) } }
+fn arms(e: E) -> int = match e { A => arms(E.B(1)), B(n) => arms(E.A) + n }
+fn shown(n: int) -> text = "{n} {shown(n + 1)}"
+fn asks(x: N) -> int = attempt { delete x; reject asks(x) }
+fn again(x: N) { attempt { delete x; reject } else { again(x) } }
+fn turns(n: int) { while true { print(n); turns(n + 1) } }
+fn upto(n: int) -> int { var s = 0; for i in 0..upto(n) { s += i }; return s }
+fn added(n: int) -> int = sum(i for i in 0..added(n - 1))
+fn left(n: int) -> bool = left(n - 1) and n > 3
+fn untyped(x) { print(x); untyped(x) }
+untyped("a")
+//! every way through `plain` calls `plain` again, so it can never return
+//! every way through `both` calls
+//! every way through `arms` calls
+//! every way through `shown` calls
+//! every way through `asks` calls
+//! every way through `again` calls
+//! every way through `turns` calls
+//! every way through `upto` calls
+//! every way through `added` calls
+//! every way through `left` calls
+//! every way through `untyped` calls
+=== functions that always call each other
+fn one(n: int) -> int = two(n) + 1
+fn two(n: int) -> int { let x = one(n - 1); return x * 2 }
+fn a(n: int) { b(n) }
+fn b(n: int) { if n > 0 { c(n) } else { a(n) } }
+fn c(n: int) { a(n) }
+fn outside(n: int) { a(n) }
+outside(3)
+//! `one` and `two` always call each other, so neither can ever return
+//! `a`, `b` and `c` always call each other, so none of them can ever return
+//0 outside
 === wrong type in a call
 fn f(x: text) { }
 f(5)

@@ -791,7 +791,7 @@ This is an argument, not a mathematical proof. You also have to trust the compil
 
 An index outside a list, a whole number divided by zero, `!` on nothing, two rows with one key, running out of memory, and runaway recursion. The program prints what it had printed so far, says what went wrong, and on which line, and ends with exit code 101. If that line isn't in the main file, it names the file too.
 
-Calls inside each other need room. A native program and `relva run --wasm` have enough for some hundred thousand, a browser for some thousand. There is one gap: if a function does little or nothing after calling itself, as in `fn f(n: int) -> int = f(n + 1)`, the C compiler can turn it into a loop. Then a native program goes on and on, and doesn't stop with an error.
+Calls inside each other need room. A native program and `relva run --wasm` have enough for some hundred thousand, a browser for some thousand. A function that calls itself on every way through it can never return, so the compiler refuses it, and the same goes for functions that always call each other. What should go on for ever is a `while true { ... }`. One gap is left: in `fn f(n: int) -> int = if n == 0 { 0 } else { f(n + 1) }` there is a way out, but `f(1)` won't find it for ages. The C compiler can turn such a function into a loop, and then a native program goes on and on instead of stopping with an error.
 
 A `float` behaves the same everywhere: a program prints the same digits as a native program, in a browser and in Node, on any number of processors.
 
@@ -895,7 +895,7 @@ Whoever can put a program there decides what `relva run` starts. So the folder i
 | | |
 |---|---|
 | `src/syntax.js` | text to syntax tree |
-| `src/types.js`, `src/check.js` | types, safety rules, what each function touches |
+| `src/types.js`, `src/check.js`, `src/endless.js` | types, safety rules, what each function touches |
 | `src/habits.js` | how to say it here, for words and signs from other languages. It is only used for hints |
 | `src/layout.js`, `src/show_layout.js` | which fields sit side by side in memory, and `relva layout`, which says why |
 | `src/show_profile.js`, `runtime/profile.h` | `relva profile`: the program notes where it is, and this finds the lines |
