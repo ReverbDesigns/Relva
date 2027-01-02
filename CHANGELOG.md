@@ -2,6 +2,10 @@
 
 Versions count in hundredths now, because 0.6 sounded closer to finished than it is. What was called 0.1 to 0.6 is 0.01 to 0.06 here. Older commits and branches keep the old names. npm allows no zero in front of a number, so there 0.06 is written 0.0.6, and 0.19 is 0.1.9. From 0.20 on both are the same: 0.20.0 there is 0.20 here.
 
+## After 0.21
+
+* **The speed numbers are new.** They came from December 22 and an older Relva. Measured again with 0.21, on another processor, Relva is ahead of safe Rust in four of the seven tests, level in one and behind in two. The fourth is web pages, where Relva needs 19% less time than in December. Part of that lead comes from the processor. Trees went the other way: 4.1 times as fast as safe Rust, and no longer 5.2.
+
 ## 0.21
 
 * **A crash is fixed: a default value that deletes rows counts where it is used.** With `table B { k: int, m: int = (if true { clear A; 3 } else { 4 }) }`, `new B(1)` deletes all rows of `A`. Relva overlooked that. If nothing else in the program deleted such rows, the compiler stopped with "rows of A go for good, and nobody knew". The same went for a function that the default value calls, and for a struct. Now such rows have to be checked after a `commit`, as after any other deletion, and those of a `lasting` table can't go.

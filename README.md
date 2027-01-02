@@ -325,7 +325,7 @@ The [guide](docs/guide.md) has the whole language on one page, the safety argume
   </picture>
 </p>
 
-Shorter is faster, and each test has its own scale. Against Rust written the usual safe way, Relva was faster in three of the seven tests, level in two and slower in two. Against Rust tuned by hand, partly with `unsafe`, it was level or ahead in two of five, up to a quarter slower in two, and 2.4 times slower at counting words.
+Shorter is faster, and each test has its own scale. Against Rust written the usual safe way, Relva was faster in four of the seven tests, level in one and slower in two. Against Rust tuned by hand, partly with `unsafe`, it was level or ahead in three of five, a sixth slower at trees, and 2.4 times slower at counting words.
 
 **[Next to Bevy, Flecs, Odin and SQLite](bench/peers/README.md)**, the game world and the what-if questions have a page of their own. In the game world, Relva is in the fastest group, but not first, and on a processor from AMD the safe Rust version was a quarter faster. At what-if questions, Bevy and Flecs are 2.5 to 6 times as fast once somebody tunes them and writes the undo by hand, and Odin is ahead too. The first versions for Bevy and Flecs, also with undo by hand, took about 2 to 10 times as long as Relva. `attempt` is for everybody who would rather not write that code.
 
@@ -336,24 +336,26 @@ It is quick because the compiler sees every use of every field, and no program c
 
 <br>
 
-Best of 41 runs, taken in turns, on a two-core Intel Xeon server at 2.3 GHz. rustc 1.97 (`opt-level=3`, `target-cpu=native`, one codegen unit) and gcc 13 (`-O3 -march=native`), standard library only. Size counts words and symbols in the source.
+Relva 0.21 on December 31, 2026. Best of 41 runs, taken in turns, on a four-core Intel Xeon server at 2.1 GHz. rustc 1.97 (`opt-level=3`, `target-cpu=native`, one codegen unit) and gcc 13 (`-O3 -march=native`), standard library only. Size counts words and symbols in the source.
 
 <!-- results -->
 | | Relva | Safe Rust | Tuned Rust | Size, Relva / safe Rust |
 |---|---|---|---|---|
-| Move a million particles | 172 ms, 46 MB | 355 ms, 44 MB | 171 ms, 50 MB | 150 / 342 |
-| Build and walk trees | 176 ms, 36 MB | 913 ms, 66 MB | 156 ms, 18 MB | 148 / 235 |
-| Rank a million web pages | 1,681 ms, 97 MB | 1,791 ms, 179 MB | 1,371 ms, 110 MB | 230 / 376 |
-| A game world | 339 ms, 12 MB | 411 ms, 16 MB | 398 ms, 17 MB | 391 / 1,096 |
-| Count three million words | 85 ms, 52 MB | 72 ms, 21 MB | 35 ms, 21 MB | 154 / 263 |
-| Primes below 50 million | 275 ms, 49 MB | 271 ms, 50 MB | not written | 95 / 142 |
-| Orbits of five planets | 247 ms, 10 MB | 164 ms, 10 MB | not written | 476 / 801 |
+| Move a million particles | 174 ms, 44 MB | 335 ms, 44 MB | 174 ms, 44 MB | 150 / 342 |
+| Build and walk trees | 178 ms, 35 MB | 728 ms, 66 MB | 152 ms, 18 MB | 148 / 235 |
+| Rank a million web pages | 1,095 ms, 93 MB | 1,852 ms, 147 MB | 1,505 ms, 86 MB | 230 / 376 |
+| A game world | 323 ms, 13 MB | 423 ms, 16 MB | 387 ms, 13 MB | 391 / 1,096 |
+| Count three million words | 78 ms, 34 MB | 64 ms, 21 MB | 32 ms, 21 MB | 154 / 263 |
+| Primes below 50 million | 242 ms, 49 MB | 225 ms, 50 MB | not written | 95 / 142 |
+| Orbits of five planets | 226 ms, 10 MB | 150 ms, 10 MB | not written | 476 / 801 |
 | All seven | | | | 1,644 / 3,255 |
 <!-- /results -->
 
 Relva loses at orbits because it follows links where Rust uses a small fixed array, and at words because it copies each word before looking it up. No tuned version was written for the last two tests.
 
-The server is shared, so times vary, and small differences mean little. With the median of the 41 runs in place of the best one, most results stay the same. But safe Rust is 2% ahead at web pages (2,163 ms, and Relva 2,208), and Relva is ahead of safe Rust at words (101 ms, and Rust 116). Both numbers are in [`bench/results.json`](bench/results.json). Up to version 0.03 this table showed web pages a quarter ahead of safe Rust. Sixty direct comparisons with the same code now put the two level.
+The server is shared, so times vary, and small differences mean little. With the median of the 41 runs in place of the best one, every test ends the same way. Both numbers are in [`bench/results.json`](bench/results.json).
+
+Until version 0.21 this table came from December 22, from an older Relva on another Xeon. There, web pages were level with safe Rust, and trees were 5.2 times as fast. The December version takes 1,345 ms for the web pages on the processor used now, so that lead is partly the processor's. The rest is Relva, which needs 19% less time for them than in December. The other six tests take about as long as before.
 
 `python3 bench/measure.py 41` repeats the measurement.
 

@@ -1,149 +1,149 @@
 {
  "particles": {
   "relva": {
-   "build": 0.5,
+   "build": 0.08,
    "tokens": 150,
-   "ms": 171.6,
-   "median": 198.7,
-   "mb": 45.6
+   "ms": 173.9,
+   "median": 184.6,
+   "mb": 43.7
   },
   "rust": {
-   "build": 0.43,
+   "build": 0.11,
    "tokens": 342,
-   "ms": 355.4,
-   "median": 501.6,
-   "mb": 43.9
+   "ms": 334.5,
+   "median": 403.8,
+   "mb": 44.1
   },
   "rust_expert": {
-   "build": 0.18,
+   "build": 0.12,
    "tokens": 505,
-   "ms": 170.9,
-   "median": 199.3,
-   "mb": 50.3
+   "ms": 173.9,
+   "median": 186.9,
+   "mb": 44.1
   }
  },
  "trees": {
   "relva": {
-   "build": 0.58,
+   "build": 0.09,
    "tokens": 148,
-   "ms": 176.0,
-   "median": 255.9,
-   "mb": 35.6
+   "ms": 177.6,
+   "median": 210.7,
+   "mb": 35.3
   },
   "rust": {
-   "build": 0.11,
+   "build": 0.09,
    "tokens": 235,
-   "ms": 913.1,
-   "median": 1386.5,
-   "mb": 66.1
+   "ms": 728.2,
+   "median": 842.2,
+   "mb": 66.2
   },
   "rust_expert": {
-   "build": 0.13,
+   "build": 0.09,
    "tokens": 329,
-   "ms": 156.4,
-   "median": 207.2,
+   "ms": 152.4,
+   "median": 185.2,
    "mb": 18.1
   }
  },
  "graph": {
   "relva": {
-   "build": 0.76,
+   "build": 0.08,
    "tokens": 230,
-   "ms": 1681.1,
-   "median": 2208.3,
-   "mb": 97.2
+   "ms": 1095.2,
+   "median": 1258.9,
+   "mb": 93.3
   },
   "rust": {
-   "build": 0.31,
+   "build": 0.2,
    "tokens": 376,
-   "ms": 1790.6,
-   "median": 2162.8,
-   "mb": 178.9
+   "ms": 1852.0,
+   "median": 1976.5,
+   "mb": 147.1
   },
   "rust_expert": {
-   "build": 0.18,
+   "build": 0.16,
    "tokens": 420,
-   "ms": 1370.6,
-   "median": 1792.3,
-   "mb": 110.3
+   "ms": 1504.7,
+   "median": 1606.9,
+   "mb": 86.0
   }
  },
  "world": {
   "relva": {
-   "build": 0.72,
+   "build": 0.09,
    "tokens": 391,
-   "ms": 339.0,
-   "median": 403.7,
-   "mb": 12.2
+   "ms": 323.0,
+   "median": 379.2,
+   "mb": 12.5
   },
   "rust": {
-   "build": 0.17,
+   "build": 0.18,
    "tokens": 1096,
-   "ms": 411.2,
-   "median": 451.0,
+   "ms": 422.5,
+   "median": 492.9,
    "mb": 15.8
   },
   "rust_expert": {
-   "build": 0.31,
+   "build": 0.25,
    "tokens": 1220,
-   "ms": 398.1,
-   "median": 459.3,
-   "mb": 16.9
+   "ms": 387.3,
+   "median": 457.2,
+   "mb": 12.9
   }
  },
  "words": {
   "relva": {
-   "build": 0.97,
+   "build": 0.08,
    "tokens": 154,
-   "ms": 84.6,
-   "median": 101.1,
-   "mb": 51.7
+   "ms": 77.5,
+   "median": 97.8,
+   "mb": 33.6
   },
   "rust": {
-   "build": 0.42,
+   "build": 0.38,
    "tokens": 263,
-   "ms": 71.5,
-   "median": 116.4,
-   "mb": 20.7
+   "ms": 64.4,
+   "median": 82.4,
+   "mb": 20.5
   },
   "rust_expert": {
-   "build": 0.37,
+   "build": 0.36,
    "tokens": 627,
-   "ms": 35.1,
-   "median": 52.0,
+   "ms": 31.7,
+   "median": 39.5,
    "mb": 20.6
   }
  },
  "sieve": {
   "relva": {
-   "build": 0.44,
+   "build": 0.07,
    "tokens": 95,
-   "ms": 275.2,
-   "median": 420.1,
+   "ms": 242.4,
+   "median": 289.9,
    "mb": 49.0
   },
   "rust": {
-   "build": 0.12,
+   "build": 0.1,
    "tokens": 142,
-   "ms": 271.2,
-   "median": 400.1,
+   "ms": 224.7,
+   "median": 270.8,
    "mb": 49.7
   }
  },
  "nbody": {
   "relva": {
-   "build": 0.58,
+   "build": 0.09,
    "tokens": 476,
-   "ms": 247.3,
-   "median": 320.9,
-   "mb": 9.6
+   "ms": 225.6,
+   "median": 287.5,
+   "mb": 9.7
   },
   "rust": {
-   "build": 0.14,
+   "build": 0.12,
    "tokens": 801,
-   "ms": 163.7,
-   "median": 190.8,
-   "mb": 9.6
+   "ms": 149.5,
+   "median": 189.3,
+   "mb": 9.7
   }
  }
 }
