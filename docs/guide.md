@@ -77,7 +77,7 @@ sell(Property)
 
 A lease needs its property, so it goes too. A receipt may exist without a lease, so it stays. Had the field been `lease: Lease`, then `Receipt` would be listed under `with it`, and the record of the payment would be gone.
 
-After a `commit`, or a call that may commit, a link in a variable counts as possibly empty. `if let`, `??`, `?.` and `!` all deal with that. If nothing in the whole program can delete a row of that table, not even along with another one, the row is surely still there, and you can go on using it. What only goes in a [question](#rows-that-are-never-deleted) doesn't count, because it comes back. In a loop, a variable can be used directly if every way through a round leaves a new row in it. The same goes for a new name, as in `let q = x`, and for a list such as `[x, y]`. There is one exception: if only a question can take such rows away, a list written after a `commit` counts as `[A?]`. To hand it on as an `[A]`, write the type: `let rows: [A] = [x, y]`.
+After a `commit`, or a call that may commit, a link in a variable counts as possibly empty. `if let`, `??`, `?.` and `!` all deal with that. If nothing in the whole program can delete a row of that table, not even along with another one, the row is surely still there, and you can go on using it. What only goes in a [question](#rows-that-are-never-deleted) doesn't count, because it comes back. In a loop, a variable can be used directly if every way through a round leaves a new row in it. The same goes for a new name, as in `let q = x`, and for a list such as `[x, y]`. There is one exception: a list of such names, written after a `commit`, can count as `[A?]`, above all if only a question can take the rows away. To hand it on as an `[A]`, write the type: `let rows: [A] = [x, y]`. The type also decides what a later `commit` does: an `[A]` loses the entry of a row that goes, and an `[A?]` keeps it as `none`.
 
 `commit` is refused where a row number could be in use: inside a loop over a table, a `back` list or a list with links in it, inside `par`, and in the middle of an expression. In a `while`, or a loop over numbers or texts, it is fine. Inside an `attempt` it works if the block always ends in `reject`. Then it is [only tried](#a-commit-that-is-only-tried).
 
@@ -313,7 +313,7 @@ without 1 Oak Ave: 20
 | `int float bool text byte i32 f32`, `T?`, `[T]` | types; numbers never convert by themselves, so write `float(n)` |
 | `struct V { x: float, y: float }` | a value; `+ - * /` work on structs of numbers |
 | `enum Shape { Circle(r: float), Dot }` | one of several shapes, taken apart with `match`. It has to name every case, or end with `_ =>` for all the others |
-| `table T { a: int, b: U?, c: int = 0 }` | rows; `new T(1)` adds one. What you leave out gets its default, and `none` if it is optional. A default can use constants and functions, but no other field. Structs can have them too |
+| `table T { a: int, b: U?, c: int = 0 }` | rows; `new T(1)` adds one. What you leave out gets its default. Without one, an optional field starts as `none` and a list empty, and everything else has to be given. A default can use constants and functions, but no other field. Structs can have them too |
 | `id: int key` | fast lookup: `T[5]` gives a `T?`. A key never changes, so a link in it can only be a `U?` if no `commit` ever takes a row of `U`, not even one that is only tried |
 | `kids: back Person.parent` | every row that links here, always up to date, with the newest link last. A loop over `p.kids`, a list or a sum visits the rows that were there when it began, even if some are added or deleted meanwhile. A `for` can't change `parent`, because that would change the list it walks. Loop over a copy: `for k in [k for k in p.kids] { k.parent = none }` |
 | `delete x`, `commit`, `clear T`, `doomed(x)` | mark a row, remove all marked rows, mark a whole table, ask whether a row is marked. In an `attempt` that always ends in `reject`, a `commit` is only tried |
@@ -335,6 +335,51 @@ without 1 Oak Ave: 20
 | `use area from "shapes.rv"`, `pub fn` | bring in a name from another file, share one |
 | `read_file write_file append_file args` | files, and the words the program was started with |
 
+### More ways to write it
+
+| | |
+|---|---|
+| `row: int key, no: int key` | a key of several parts, looked up with all of them: `Seat[3, 12]`. Only the whole has to be unique |
+| `x in xs`, `xs[1..]`, `xs[..2]`, `[0; 8]` | whether a list has it, all from place 1, the first two, and a list of eight zeros. Slices work for texts too |
+| `if a { 1 } else if b { 2 } else { 3 }` | a value as well. The last line of each block is its value, and there can be others before it |
+| `fn f(a: int) -> int { let b = a * 2; b + 1 }` | so is the last line of a function that says what it returns |
+| `match n { 1 => "one", 2 \| 3 => "few", x if x < 0 => "below", _ => "many" }` | works for numbers and texts too, with several values for one line, and with a condition |
+| `match x { some(v) => v, none => 0 }` | takes an optional apart |
+| `Done => { print("done"); n = 0 }` | a case can have a whole block, and a `match` that gives no value can stand alone |
+| `enum Op { Push(int), Stop }`, `Op.Stop` | what a case holds needs no name. If two enums have a case of the same name, put the enum before it |
+| `t.raise(4)` | the same as `raise(t, 4)`, for every function. If the first value is `mut`, the dot form doesn't say so again |
+| `text(x)` | any value as text, as `print` would show it |
+| `6 & 3`, `6 \| 3`, `6 ^ 3`, `~6`, `1 << 4`, `n >> 1` | the bits of whole numbers. All of them but `~` work like `+=` too, as in `n <<= 1` |
+| `fn main() { }` | can stand in place of lines outside of functions. A file has one or the other |
+
+`- ~` bind most tightly, then `* / % & << >>`, then `+ - | ^`, then `??`, then `== != < <= > >= in`, then `not`, `and` and `or`. So `a ?? 1 + 2` falls back to 3, and brackets make it plain.
+
+```rust relva
+table Seat { row: int key, no: int key, who: [text] }
+enum Op { Push(int), Stop }
+
+fn raise(s: Seat, name: text) { s.who.push(name) }
+fn word(n: int) -> text = match n { 1 => "one", 2 | 3 => "few", x if x < 0 => "below", _ => "many" }
+fn twice(n: int) -> int { let m = n; m * 2 }
+
+let s = new Seat(3, 12)
+s.raise("Ada")
+print(Seat[3, 12]!.who, "Ada" in s.who, Seat[12, 3] == none)
+print([word(n) for n in [1, 3, -1, 9]], 4.twice(), [0; 3], "hello"[..2])
+let op = Push(5)
+let size = if s.who.len > 1 { "full" } else if s.who.len > 0 { let n = s.who.len; "{n} there" } else { "empty" }
+match op { Push(n) => { print("push", n, size) }, Stop => print("stop") }
+let missing: int? = none
+print(6 & 3, 6 | 3, 6 ^ 3, ~6, 1 + 2 << 1, missing ?? 1 + 2, text(1.5) + "!")
+```
+
+```text prints
+["Ada"] true true
+["one", "few", "below", "many"] 8 [0, 0, 0] he
+push 5 1 there
+2 7 5 -7 5 3 1.5!
+```
+
 ### What is built in
 
 `and`, `or` and `not` join conditions. `while c { }` repeats as long as `c` is true, `break` leaves a loop, and `continue` goes on with the next round.
@@ -350,7 +395,7 @@ without 1 Oak Ave: 20
 | `t.split(",")`, `t.lines()`, `t.words()`, `t.chars()` | a list of texts |
 | `t.contains("a")`, `t.starts_with("a")`, `t.ends_with("a")`, `t.find("a")`, `t[0..3]` | look into a text. `find` gives the place, or `none`. Places and `len(t)` count bytes, and `t.chars()` gives the letters |
 | `t.to_int()`, `t.to_float()` | a number, or `none` if the text isn't one |
-| `abs min max clamp(x, low, high) floor ceil round sqrt pow exp ln sin cos tan atan2` | numbers. The first four take either kind, and the others give a `float`. `pow(x, y)` and `atan2(y, x)` take two |
+| `abs min max clamp(x, low, high) floor ceil round sqrt pow exp ln sin cos tan atan2` | numbers. The first four take either kind, and the others give a `float`, or an `f32` for an `f32`. `pow(x, y)` and `atan2(y, x)` take two |
 | `dot(a, b)` | the dot product of two structs of numbers |
 | `rand()`, `rand_int(6)` | luck: from 0.0 up to 1.0, or from 0 to 5. The numbers are the same in every run. `seed(2)` picks others, and `seed(int(clock() * 1000000.0))` new ones each time |
 | `print(a, b)`, `input()`, `clock()` | write a line with both, read a line that was typed (`""` at the end), and the time in seconds, to measure with |
@@ -479,7 +524,7 @@ A few things that other languages do differently:
 
 * **Whole numbers:** `/` rounds down, and `%` has the sign of the number behind it.
 * **The right side comes first.** In `a[i] = f(mut i)`, the place is looked up after the call, with the new `i`. And `i += f(mut i)` adds to the new `i`.
-* **`len` of a text counts bytes,** and so does the number in `s[0]`. Text is UTF-8, where `é` takes two. `s.chars()` is a list of the characters. A width such as `{name:8}` counts characters.
+* **`len` of a text counts bytes,** and so does the number in `s[0]`. Text is UTF-8, where `é` takes two. `s.chars()` is a list of the characters. A width such as `{name:8}` counts characters. In a text, `\n` and `\t` are a new line and a tab, `\{` is a plain bracket, and `\u{e9}` is the `é`.
 * **What counts as a space:** the space, the tab and the two line ends `\n` and `\r`. `words()`, `trim()`, `to_int()` and `to_float()` go by that. A no-break space is a character like any other.
 * **`to_int()` and `to_float()` ignore spaces around the number.** If there is anything else, or the number is too big for an `int`, the answer is `none`.
 * **`print` shows a `float` with as few digits as it takes to tell it from every other one.** There is an exponent only from `1e21` on, and below 0.000001.
@@ -737,7 +782,7 @@ A call takes 5 to 10 ns, reading a field 2 to 3 ns, and handing over 10,000 posi
 3. **`commit` sees everything.** The compiler lists every column, list, enum and live variable that can hold a link. `commit` first works out all the rows that must go, then repairs every link, then closes the gaps and renumbers.
 4. **You must look again.** After a `commit`, each link variable counts as possibly empty, unless nothing in the program can delete such a row.
 5. **No surprise in the middle.** `commit` is refused wherever a row number could be in use.
-6. **Parallel loops** are accepted only if each turn changes nothing but its own row, reads no changing column of another row, and touches shared totals only with `+=`. It can't read the clock or draw random numbers either, because then the answer would depend on the timing.
+6. **Parallel loops** are accepted only if each turn changes nothing but its own row, reads no changing column of another row, and touches shared totals only with `+=`. A total of `float`s is the same on any number of processors, but its last digits can differ from those of a plain `for`. It can't read the clock or draw random numbers either, because then the answer would depend on the timing.
 7. **What can't be known early** stops the program with a clear message.
 
 This is an argument, not a mathematical proof. You also have to trust the compiler (about 12,000 lines of JavaScript, most of them short), the runtime (about 1,000 lines of C, and 200 more for a C library), and `gcc` or your browser.
