@@ -77,9 +77,9 @@ sell(Property)
 
 A lease needs its property, so it goes too. A receipt may exist without a lease, so it stays. Had the field been `lease: Lease`, then `Receipt` would be listed under `with it`, and the record of the payment would be gone.
 
-After a `commit`, or a call that may commit, a link in a variable counts as possibly empty. `if let`, `??`, `?.` and `!` all deal with that. If nothing in the whole program can delete a row of that table, not even along with another one, the row is surely still there, and you can go on using it. What only goes in a [question](#rows-that-are-never-deleted) doesn't count, because it comes back. In a loop, a variable can be used directly if every way through a round leaves a new row in it. The same goes for a new name, as in `let q = x`, and for a list such as `[x, y]`. Only for a list of rows that a question can take away, write the type: `let rows: [A] = [x, y]`.
+After a `commit`, or a call that may commit, a link in a variable counts as possibly empty. `if let`, `??`, `?.` and `!` all deal with that. If nothing in the whole program can delete a row of that table, not even along with another one, the row is surely still there, and you can go on using it. What only goes in a [question](#rows-that-are-never-deleted) doesn't count, because it comes back. In a loop, a variable can be used directly if every way through a round leaves a new row in it. The same goes for a new name, as in `let q = x`, and for a list such as `[x, y]`. There is one exception: if only a question can take such rows away, a list written after a `commit` counts as `[A?]`. To hand it on as an `[A]`, write the type: `let rows: [A] = [x, y]`.
 
-`commit` is refused where a row number could be in use: inside a loop over a table, inside `par`, and in the middle of an expression. Inside an `attempt` it works if the block always ends in `reject`. Then it is [only tried](#a-commit-that-is-only-tried).
+`commit` is refused where a row number could be in use: inside a loop over a table, a `back` list or a list with links in it, inside `par`, and in the middle of an expression. In a `while`, or a loop over numbers or texts, it is fine. Inside an `attempt` it works if the block always ends in `reject`. Then it is [only tried](#a-commit-that-is-only-tried).
 
 ### Rows that are never deleted
 
@@ -309,23 +309,23 @@ without 1 Oak Ave: 20
 
 | | |
 |---|---|
-| `let x = 1`, `var x = 1`, `const x = 1` | fixed, changeable, and the same everywhere: a function sees a `const`, and it can't depend on luck, the time, input, files or tables |
+| `let x = 1`, `var x = 1`, `const x = 1` | fixed, changeable, and the same everywhere: a function sees a `const`, and it can't depend on luck, the time, input, files or tables. A second `let x` is a new variable, which hides the first one until its block ends |
 | `int float bool text byte i32 f32`, `T?`, `[T]` | types; numbers never convert by themselves, so write `float(n)` |
 | `struct V { x: float, y: float }` | a value; `+ - * /` work on structs of numbers |
-| `enum Shape { Circle(r: float), Dot }` | one of several shapes, taken apart with `match` |
-| `table T { a: int, b: U? }` | rows; `new T(1)` adds one |
-| `id: int key` | fast lookup: `T[5]` gives a `T?`. A key never changes, so a link in it can only be a `U?` if no row of `U` is ever deleted for good |
+| `enum Shape { Circle(r: float), Dot }` | one of several shapes, taken apart with `match`. It has to name every case, or end with `_ =>` for all the others |
+| `table T { a: int, b: U?, c: int = 0 }` | rows; `new T(1)` adds one. What you leave out gets its default, and `none` if it is optional. A default can use constants and functions, but no other field. Structs can have them too |
+| `id: int key` | fast lookup: `T[5]` gives a `T?`. A key never changes, so a link in it can only be a `U?` if no `commit` ever takes a row of `U`, not even one that is only tried |
 | `kids: back Person.parent` | every row that links here, always up to date, with the newest link last. A loop over `p.kids`, a list or a sum visits the rows that were there when it began, even if some are added or deleted meanwhile. A `for` can't change `parent`, because that would change the list it walks. Loop over a copy: `for k in [k for k in p.kids] { k.parent = none }` |
 | `delete x`, `commit`, `clear T`, `doomed(x)` | mark a row, remove all marked rows, mark a whole table, ask whether a row is marked. In an `attempt` that always ends in `reject`, a `commit` is only tried |
 | `cascade()`, `doomed()` | mark every row that the next `commit` would take along; list how many rows of each table are marked, and in how many of the others a link to them would be emptied |
 | `if let`, `let ... else`, `while let`, `??`, `?.`, `!` | dealing with what may be missing |
 | `for x in T where ... order by ... desc` | loops over tables, lists, ranges and back links. `where let y = x.next` takes only those that have one, and names it |
-| `for i in 0..10 order by i desc` | from 9 down to 0; `0..=10` starts at 10, and `where i % 2 == 0` takes every second number |
+| `for i in 0..10 order by i desc` | from 9 down to 0; `0..=10` starts at 10, and `where i % 2 == 0` takes every second number. If the end lies before the start, there are no rounds, and a range like `3..1` is refused |
 | `[x.a for x in T where ...]` | the same, as a list |
 | `sum count min max any all first argmin argmax` | the same, as one answer; `argmin(x.a for x in T)` is the row with the smallest `a` |
 | `first(T)`, `len(T)` | the first row of a table, or `none`, and how many rows it has |
-| `fn f(a: int) -> int { }`, `fn f(a: int) -> int = a + 1` | functions; leave the types out and it works for any type that fits |
-| `fn f(mut a: int)`, called as `f(mut x)` | the function may change your variable, and both sides say so |
+| `fn f(a: int) -> int { }`, `fn f(a: int) -> int = a + 1` | functions; leave the types out and it works for any type that fits. A call can name its values, as in `f(a: 1)`, and it has to give all of them: there are no defaults here |
+| `fn f(mut a: int)`, called as `f(mut x)` | the function may change your variable, and both sides say so. A field or a place in a list works as well: `f(mut p.n)`, `f(mut xs[0])` |
 | `lasting table T { ... }` | [none of its rows is ever deleted](#rows-that-are-never-deleted), and the compiler checks it. With other files it is `pub lasting table` |
 | `pure fn` | promises to change nothing, and the compiler checks it. What it only tries and takes back is fine |
 | `par for x in T { }` | runs on all processors, if the compiler can prove that is safe; the answer is the same on any number of them. It may [ask what if](#what-if) for every row. Its rows can't add to one list. Keep each answer in a field of the row, and collect them after the loop |
@@ -484,6 +484,11 @@ A few things that other languages do differently:
 * **`to_int()` and `to_float()` ignore spaces around the number.** If there is anything else, or the number is too big for an `int`, the answer is `none`.
 * **`print` shows a `float` with as few digits as it takes to tell it from every other one.** There is an exponent only from `1e21` on, and below 0.000001.
 * **A fixed number of decimals rounds the exact middle away from zero,** and shows no minus in front of a zero.
+* **Places count from the start.** A negative one stops the program, and so does a slice that reaches past the end or runs backwards.
+* **From a `float` to a whole number,** the fraction is cut off, and what is too big or too small becomes the nearest number that fits. From one whole number to a smaller type, it wraps around: `byte(300)` is 44, and `byte(300.0)` is 255.
+* **`lower()` and `upper()` change only the letters from A to Z.** `split("")` leaves the text in one piece, and `replace("", x)` changes nothing. `repeat` of a negative number stops the program, and so does `rand_int(0)`.
+* **`order by` needs a number, a text or a `bool`,** and `sort()` a list of numbers or texts. For something that may be missing, say where it goes: `order by x.n ?? 0`. Equal ones keep their order.
+* **`print` shows a row as its table and its place,** such as `City#0`. The place can change with a `commit`, so it is no name to keep.
 
 ```rust relva
 fn next(mut i: int) -> int { i += 1; return i }
@@ -500,6 +505,28 @@ print(1e20, 1e21, 0.000001, 1e-7, 0.1 + 0.2, "{1.25:.1} {-0.04:.1}")
 -2 1 [0, 1] 4
 2 1 [  é] 12 none
 100000000000000000000.0 1e+21 0.000001 1e-7 0.30000000000000004 1.3 0.0
+```
+
+```rust relva
+struct Size { w: int, h: int = 1 }
+enum Mark { Star, Note(text: text), Gone }
+table City { name: text, rank: int? }
+
+fn show(m: Mark) -> text = match m { Note(t) => t, _ => "-" }
+
+let ulm = new City("Ulm", 2)
+let bonn = new City("Bonn")
+let rank = 7
+let rank = "no. {rank}"
+print(ulm, bonn.rank, Size(3), show(Note("new")), show(Gone), rank)
+print([c.name for c in City order by c.rank ?? 9 desc])
+print(int(-2.9), byte(300), byte(300.0), "ÀB".lower(), "abc".split(""), "ab".replace("", "x"))
+```
+
+```text prints
+City#0 none Size(w: 3, h: 1) new - no. 7
+["Bonn", "Ulm"]
+-2 44 255 Àb ["abc"] ab
 ```
 
 ## Several files
@@ -719,7 +746,7 @@ This is an argument, not a mathematical proof. You also have to trust the compil
 
 An index outside a list, a whole number divided by zero, `!` on nothing, two rows with one key, running out of memory, and runaway recursion. The program prints what it had printed so far, says what went wrong, and on which line, and ends with exit code 101. If that line isn't in the main file, it names the file too.
 
-Calls inside each other need room. A native program and `relva run --wasm` have enough for some hundred thousand, a browser for some thousand.
+Calls inside each other need room. A native program and `relva run --wasm` have enough for some hundred thousand, a browser for some thousand. There is one gap: if a function does little or nothing after calling itself, as in `fn f(n: int) -> int = f(n + 1)`, the C compiler can turn it into a loop. Then a native program goes on and on, and doesn't stop with an error.
 
 A `float` behaves the same everywhere: a program prints the same digits as a native program, in a browser and in Node, on any number of processors.
 

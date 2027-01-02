@@ -4,6 +4,7 @@ Versions count in hundredths now, because 0.6 sounded closer to finished than it
 
 ## After 0.21
 
+* **The guide says more.** It now answers what somebody who knows only the guide would have to guess: where a `commit` may stand in a loop, what a second `let` with the same name does, which defaults there are, how `_ =>` works, and what happens to negative places, numbers that are too big, and letters beyond A to Z. It also admits that a native program may not stop at endless recursion if the C compiler turns it into a loop. The language is the same.
 * **The speed numbers are new.** They came from December 22 and an older Relva. Measured again with 0.21, on another processor, Relva is ahead of safe Rust in four of the seven tests, level in one and behind in two. The fourth is web pages, where Relva needs 19% less time than in December. Part of that lead comes from the processor. Trees went the other way: 4.1 times as fast as safe Rust, and no longer 5.2.
 
 ## 0.21
